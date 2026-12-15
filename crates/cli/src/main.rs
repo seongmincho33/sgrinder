@@ -1,0 +1,350 @@
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use sgrinder_engine::runner::CancelToken as CancellationToken;
+use sgrinder_engine::{parse_duration, run, script::read_options, Report, RunConfig, Tick};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+#[derive(Parser)]
+#[command(name = "sgrinder", version, about = "Fast, reliable load testing")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Run a Lua test script.
+    Run(RunArgs),
+    /// Check a script for errors without generating load.
+    Check { script: PathBuf },
+    /// Start a small HTTP server to test against (query: delay_ms, status, size).
+    Target {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: SocketAddr,
+    },
+}
+
+#[derive(clap::Args)]
+struct RunArgs {
+    script: PathBuf,
+    /// Number of virtual users (overrides the script's options).
+    #[arg(short = 'u', long)]
+    vusers: Option<u64>,
+    /// Test duration, e.g. 30s, 5m.
+    #[arg(short, long, value_parser = parse_duration)]
+    duration: Option<Duration>,
+    /// Start vusers gradually over this period.
+    #[arg(long, value_parser = parse_duration)]
+    ramp_up: Option<Duration>,
+    /// Iterations per vuser.
+    #[arg(short, long)]
+    iterations: Option<u64>,
+    /// Time allowed for in-flight iterations to finish when the test ends.
+    #[arg(long, value_parser = parse_duration)]
+    graceful_stop: Option<Duration>,
+    /// Default request timeout.
+    #[arg(long, value_parser = parse_duration)]
+    timeout: Option<Duration>,
+    /// Skip TLS certificate verification.
+    #[arg(long)]
+    insecure: bool,
+    /// Write the full report (summary and per-second timeline) as JSON.
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+    /// Do not print per-second progress.
+    #[arg(short, long)]
+    quiet: bool,
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let code = match rt.block_on(real_main(cli)) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            1
+        }
+    };
+    // Exit right away: nothing left behind (e.g. a cut-off request) may delay the exit.
+    std::process::exit(code);
+}
+
+async fn real_main(cli: Cli) -> Result<i32> {
+    match cli.cmd {
+        Cmd::Target { listen } => {
+            let srv = sgrinder_engine::target::start(listen).await?;
+            eprintln!("target server listening on {}", srv.url());
+            eprintln!("try: {}/?delay_ms=50&status=200&size=1024", srv.url());
+            tokio::signal::ctrl_c().await?;
+            Ok(0)
+        }
+        Cmd::Check { script } => {
+            let (source, name) = load(&script)?;
+            let opts = read_options(&source, &name)?;
+            opts.validate()?;
+            println!(
+                "{} is valid: {} vusers, duration {}",
+                script.display(),
+                opts.vusers,
+                humantime::format_duration(opts.duration)
+            );
+            Ok(0)
+        }
+        Cmd::Run(a) => cmd_run(a).await,
+    }
+}
+
+fn load(path: &PathBuf) -> Result<(String, String)> {
+    let source =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let name = format!("@{}", path.display());
+    Ok((source, name))
+}
+
+async fn cmd_run(a: RunArgs) -> Result<i32> {
+    let (source, name) = load(&a.script)?;
+    let mut o = read_options(&source, &name)?;
+    if let Some(v) = a.vusers {
+        o.vusers = v;
+    }
+    if let Some(v) = a.duration {
+        o.duration = v;
+    }
+    if let Some(v) = a.ramp_up {
+        o.ramp_up = v;
+    }
+    if let Some(v) = a.iterations {
+        o.iterations = Some(v);
+        if a.duration.is_none() {
+            o.duration = Duration::ZERO;
+        }
+    }
+    if let Some(v) = a.graceful_stop {
+        o.graceful_stop = v;
+    }
+    if let Some(v) = a.timeout {
+        o.timeout = v;
+    }
+    if a.insecure {
+        o.insecure = true;
+    }
+    o.validate()?;
+
+    eprintln!(
+        "sgrinder {} | {} | {} vusers | duration {}{}{}",
+        env!("CARGO_PKG_VERSION"),
+        a.script.display(),
+        o.vusers,
+        if o.duration.is_zero() {
+            "-".into()
+        } else {
+            humantime::format_duration(o.duration).to_string()
+        },
+        if o.ramp_up.is_zero() {
+            String::new()
+        } else {
+            format!(" | ramp-up {}", humantime::format_duration(o.ramp_up))
+        },
+        o.iterations
+            .map(|n| format!(" | {n} iterations/vuser"))
+            .unwrap_or_default(),
+    );
+
+    let interrupt = CancellationToken::new();
+    let it = interrupt.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            eprintln!("\nstopping... (press Ctrl-C again to quit immediately)");
+            it.cancel();
+            if tokio::signal::ctrl_c().await.is_ok() {
+                std::process::exit(130);
+            }
+        }
+    });
+
+    let quiet = a.quiet;
+    let report = run(
+        RunConfig {
+            source,
+            chunk_name: name,
+            options: o,
+        },
+        interrupt,
+        move |t: &Tick| {
+            for e in &t.new_script_errors {
+                eprintln!("  script error: {e}");
+            }
+            if !quiet {
+                eprintln!("{}", progress_line(t));
+            }
+        },
+    )
+    .await?;
+
+    print_report(&report);
+    if let Some(path) = a.out {
+        std::fs::write(&path, serde_json::to_vec_pretty(&report)?)
+            .with_context(|| format!("cannot write {}", path.display()))?;
+        eprintln!("report written to {}", path.display());
+    }
+    Ok(0)
+}
+
+fn progress_line(t: &Tick) -> String {
+    let err_pct = if t.requests > 0 {
+        t.errors as f64 * 100.0 / t.requests as f64
+    } else {
+        0.0
+    };
+    format!(
+        "[{:>6.1}s] vusers {:>6}/{:<6} rps {:>10} err {:>6} ({:>5.2}%)  p50 {:>8}  p95 {:>8}  p99 {:>8}{}",
+        t.elapsed_secs,
+        t.active_vusers,
+        t.target_vusers,
+        group(t.rps.round() as u64),
+        t.errors,
+        err_pct,
+        ms(t.p50_ms),
+        ms(t.p95_ms),
+        ms(t.p99_ms),
+        if t.failed_checks > 0 { format!("  failed checks {}", t.failed_checks) } else { String::new() }
+    )
+}
+
+fn ms(v: f64) -> String {
+    if v >= 1000.0 {
+        format!("{:.2}s", v / 1000.0)
+    } else {
+        format!("{v:.2}ms")
+    }
+}
+
+fn group(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn print_report(r: &Report) {
+    let t = &r.total;
+    println!();
+    println!("== sgrinder report ==");
+    println!(
+        "ended by {}{} after {:.1}s, {} iterations",
+        r.end_reason,
+        if r.hard_stopped {
+            " (in-flight iterations were cut off after graceful stop)"
+        } else {
+            ""
+        },
+        r.duration_secs,
+        group(r.iterations)
+    );
+    let err_pct = if t.count > 0 {
+        t.errors as f64 * 100.0 / t.count as f64
+    } else {
+        0.0
+    };
+    println!(
+        "requests {}  rps {:.1}  errors {} ({:.2}%)  received {}",
+        group(t.count),
+        r.rps,
+        group(t.errors),
+        err_pct,
+        bytes(t.bytes)
+    );
+    println!();
+    println!(
+        "{:<40} {:>10} {:>8} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+        "name", "count", "err%", "mean", "p50", "p90", "p95", "p99", "max"
+    );
+    let mut rows: Vec<_> = r.requests.iter().collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1.count));
+    for (name, s) in rows
+        .iter()
+        .map(|(n, s)| (n.as_str(), *s))
+        .chain(std::iter::once(("TOTAL", t)))
+    {
+        let e = if s.count > 0 {
+            s.errors as f64 * 100.0 / s.count as f64
+        } else {
+            0.0
+        };
+        let name: String = if name.chars().count() > 40 {
+            name.chars().take(39).collect::<String>() + "…"
+        } else {
+            name.to_string()
+        };
+        println!(
+            "{:<40} {:>10} {:>7.2}% {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+            name,
+            group(s.count),
+            e,
+            ms(s.mean_ms),
+            ms(s.p50_ms),
+            ms(s.p90_ms),
+            ms(s.p95_ms),
+            ms(s.p99_ms),
+            ms(s.max_ms)
+        );
+    }
+    if !t.error_kinds.is_empty() {
+        println!();
+        println!("errors:");
+        for (k, v) in &t.error_kinds {
+            println!("  {:<38} {:>10}", k, group(*v));
+        }
+    }
+    if !r.checks.is_empty() {
+        println!();
+        println!("checks:");
+        for (k, c) in &r.checks {
+            let total = c.passes + c.fails;
+            let pct = if total > 0 {
+                c.passes as f64 * 100.0 / total as f64
+            } else {
+                0.0
+            };
+            println!(
+                "  {} {:<36} {:>6.2}% ({} / {})",
+                if c.fails == 0 { "✓" } else { "✗" },
+                k,
+                pct,
+                group(c.passes),
+                group(total)
+            );
+        }
+    }
+    if !r.script_errors.is_empty() {
+        println!();
+        println!("script errors:");
+        for (k, v) in &r.script_errors {
+            println!("  {:>8}x  {}", group(*v), k);
+        }
+    }
+}
+
+fn bytes(b: u64) -> String {
+    let f = b as f64;
+    if f >= 1e9 {
+        format!("{:.2} GB", f / 1e9)
+    } else if f >= 1e6 {
+        format!("{:.2} MB", f / 1e6)
+    } else if f >= 1e3 {
+        format!("{:.1} KB", f / 1e3)
+    } else {
+        format!("{b} B")
+    }
+}
