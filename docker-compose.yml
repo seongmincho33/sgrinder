@@ -19,6 +19,9 @@ services:
     environment:
       # true: new agents wait for approval in the Agents screen (like nGrinder).
       SGRINDER_REQUIRE_APPROVAL: ${SGRINDER_REQUIRE_APPROVAL:-false}
+      # Encrypts the AI assistant's Claude API key at rest (openssl rand -base64 32).
+      # Empty: a key file is generated in the data volume.
+      SGRINDER_SECRET_KEY: ${SGRINDER_SECRET_KEY:-}
     ports:
       - "${SGRINDER_PORT:-7777}:7777"
     volumes:

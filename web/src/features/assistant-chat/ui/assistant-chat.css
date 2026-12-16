@@ -1,0 +1,43 @@
+.chat-msg { display: grid; gap: 4px; }
+.chat-msg--user { justify-items: end; }
+.chat-msg__page { font-size: 11px; color: var(--text-3); }
+.chat-msg__bubble { background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-msg--assistant { line-height: 1.6; }
+
+.chat-thinking { font-size: 12px; color: var(--text-3); }
+.chat-thinking > summary { cursor: pointer; }
+.chat-thinking > div { white-space: pre-wrap; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
+
+.chat-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-2); }
+.chat-tool__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+.chat-tool__name { color: var(--text-1); font-weight: 500; }
+.chat-tool__arg { font-family: var(--mono); font-size: 11px; color: var(--text-2); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tool__status { margin-left: auto; }
+.chat-tool__summary { flex-basis: 100%; color: var(--text-2); }
+.chat-tool--ok .chat-tool__dot { background: var(--good); }
+.chat-tool--running .chat-tool__dot { background: var(--accent); animation: chat-pulse 1s infinite alternate; }
+.chat-tool--waiting .chat-tool__dot { background: var(--warning); }
+.chat-tool--error .chat-tool__dot, .chat-tool--rejected .chat-tool__dot { background: var(--critical); }
+.chat-tool--error .chat-tool__summary { color: var(--critical-text); }
+@keyframes chat-pulse { to { opacity: 0.3; } }
+
+.chat-notice { font-size: 12px; color: var(--text-2); text-align: center; padding: 4px 8px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+
+.confirm-card { display: grid; gap: 10px; padding: 12px; border: 1px solid color-mix(in oklab, var(--warning) 60%, transparent); background: color-mix(in oklab, var(--warning) 9%, var(--surface-1)); border-radius: 10px; font-size: 13px; }
+.confirm-card--heavy { border-color: color-mix(in oklab, var(--critical) 55%, transparent); background: color-mix(in oklab, var(--critical) 7%, var(--surface-1)); }
+.confirm-card__head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.confirm-card__badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--warning); color: #1a1a1a; }
+.confirm-card--heavy .confirm-card__badge { background: var(--critical); color: #fff; }
+.confirm-card__details { margin: 0; display: grid; gap: 4px; }
+.confirm-card__details > div { display: grid; grid-template-columns: 130px 1fr; gap: 8px; }
+.confirm-card__details dt { color: var(--text-2); }
+.confirm-card__details dd { margin: 0; overflow-wrap: anywhere; }
+.confirm-card__label { color: var(--text-2); margin-bottom: 4px; }
+.confirm-card__targets ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.confirm-card__targets code { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.confirm-card__new { margin-left: 6px; background: var(--warning); color: #1a1a1a; border-color: transparent; }
+.confirm-card__muted { color: var(--text-3); }
+.confirm-card__warn { color: var(--critical-text); font-size: 12px; }
+.confirm-card__script > summary { cursor: pointer; color: var(--accent); }
+.confirm-card__script pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-family: var(--mono); font-size: 11px; background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.confirm-card__actions { display: flex; gap: 8px; }

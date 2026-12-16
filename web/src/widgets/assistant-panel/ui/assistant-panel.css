@@ -1,0 +1,41 @@
+.assistant-fab {
+  position: fixed; right: 20px; bottom: 20px; z-index: 40;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
+  background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.assistant-fab:hover { background: var(--accent-hover); }
+.assistant-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.assistant-panel {
+  position: fixed; right: 16px; bottom: 16px; top: 68px; z-index: 40;
+  width: min(440px, calc(100vw - 32px));
+  display: flex; flex-direction: column;
+  background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+.assistant-panel__head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.assistant-panel__head > svg { color: var(--accent); flex: none; }
+.assistant-panel__title { display: grid; flex: 1; min-width: 0; }
+.assistant-panel__title span { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.assistant-panel__body { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.assistant-panel__intro { color: var(--text-2); font-size: 13px; display: grid; gap: 6px; }
+.assistant-panel__intro p { margin: 0; }
+.assistant-panel__legal { font-size: 12px; color: var(--text-3); }
+.assistant-panel__setup { display: grid; gap: 12px; justify-items: start; color: var(--text-2); }
+.assistant-panel__setup p { margin: 0; }
+.assistant-panel__setup .btn { text-decoration: none; display: inline-flex; align-items: center; }
+.assistant-panel__typing { font-size: 12px; color: var(--text-3); }
+.assistant-panel__foot { border-top: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 8px; }
+.assistant-panel__suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistant-panel__suggest .chip { white-space: normal; text-align: left; color: var(--text-1); }
+.assistant-panel__suggest .chip:hover { background: var(--surface-3); }
+.assistant-panel__form { display: flex; gap: 8px; align-items: flex-end; }
+.assistant-panel__form textarea { flex: 1; min-height: 44px; max-height: 160px; }
+
+@media (min-width: 1100px) {
+  body.assistant-open { padding-right: 472px; }
+}
+@media print { .assistant-fab, .assistant-panel { display: none !important; } }

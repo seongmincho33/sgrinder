@@ -37,6 +37,8 @@ npm run dev:engine   # 실제 엔진 컨트롤 API(기본 127.0.0.1:7777)에 붙
 | `/scripts` 스크립트 | 폴더 이동, 새 스크립트(URL, 메서드, 헤더, 쿠키, 파라미터, 본문으로 생성), 폴더 만들기, 리소스 올리기, 선택 삭제 |
 | `/scripts/edit` 편집 | Lua 편집기, 커밋 메시지와 저장(리비전 증가), 리비전 보기·되돌리기, 검증(vuser 1명으로 한 번 실행한 로그), 이 스크립트로 테스트 |
 | `/agents` 에이전트 | 상태, IP·포트, 리전, 버전(업데이트 필요 표시), CPU·메모리·네트워크, 실행 중인 테스트, 승인, 중지·업데이트, 새로고침 간격 |
+| `/settings` 설정 | Claude API 키(확인 후 컨트롤러에 암호화 저장, 끝 4자리만 표시)·모델(Sonnet 5.5 기본, Opus 5.5), AI 도우미 안전 장치 설명 |
+| 모든 화면 | 오른쪽 아래 AI 도우미: 현재 화면·테스트를 함께 보내는 채팅, 화면별 추천 질문, 도구 실행 표시, 트래픽을 보내는 작업의 승인 카드(대상 서버, 규모, 허가 확인 체크) |
 | `/agents/:id` | 에이전트 정보와 최근 5분 CPU·메모리·네트워크 차트 |
 
 차트는 서로 커서를 공유하고, 드래그로 확대, 더블클릭으로 전체 보기입니다. 타임라인 차트에는 표 보기가 있고, 축은 차트마다 하나뿐입니다.
@@ -136,6 +138,21 @@ src/
 | GET | `/api/agents/:id/monitor` | | `MonitorSample[]` (최근 5분) |
 
 에러 응답은 `4xx/5xx` + `{ "error": "사람이 읽을 메시지" }` 입니다.
+
+### AI 도우미
+
+| 메서드 | 경로 | 요청 | 응답 |
+|---|---|---|---|
+| GET | `/api/assistant/settings` | | `{ configured, key_hint, model, models[{id, label}], persisted }`. 키 자체는 내려오지 않음 |
+| PUT | `/api/assistant/settings` | `{ api_key?, model? }` | `{ settings, warning }`. 키는 Claude API 로 확인한 뒤 암호화해 저장. 틀린 키는 `400` |
+| DELETE | `/api/assistant/settings/key` | | 설정 |
+| POST | `/api/assistant/chat` | `{ messages, input?, context?, decisions? }` | NDJSON 스트림 (아래). 키가 없으면 `412` |
+
+대화(`messages`, Claude Messages API 형식)는 브라우저가 들고 있다가 매번 통째로 보냅니다. 컨트롤러는 대화 상태를 갖지 않고, 키를 붙여 Claude 에 스트리밍으로 묻고, 도구를 자기 API 로 실행해서 결과를 이어 붙입니다. `context` 는 지금 화면(`path`, `title`, `test_id`, `script_path`, `agent_id`)으로, 사용자 메시지 앞에 `<page_context>` 로 붙습니다.
+
+스트림의 줄마다 JSON 하나: `text`·`thinking`(조각), `tool_start`(`id`, `name`, `input`), `tool_end`(`id`, `name`, `ok`, `summary`), `confirm`(`items`), `notice`, `error`, 마지막에 `done`(`messages`, `pending`, `model`).
+
+트래픽을 보내는 도구(`save_script`, `validate_script`, `create_test`)를 Claude 가 부르면 실행하지 않고 `confirm` 으로 승인 카드(`title`, `details`, 스크립트에서 읽은 `targets`·`new_targets`, `warnings`, `script`)를 보낸 뒤 `pending: true` 로 끝냅니다. 사용자가 고르면 `decisions: [{ id, approved }]` 로 다시 보내고, 승인된 것만 실행됩니다. 결정 없이 새 메시지를 보내면 그 작업은 실행되지 않은 것으로 Claude 에 알립니다. 조회 도구와 `stop_test` 는 바로 실행합니다.
 
 ### WebSocket 메시지
 

@@ -10,3 +10,14 @@ export { ApiError } from './client'
 export type { ConnectionState, LiveHandlers, LiveSubscription, SgrinderApi } from './client'
 export { createMockApi } from './mock'
 export { defaultTestConfig } from './defaults'
+export { assistantApi, splitNdjson } from './assistant'
+export type {
+  AssistantBlock,
+  AssistantMessage,
+  AssistantModel,
+  AssistantSettings,
+  ChatEvent,
+  ChatRequest,
+  ConfirmItem,
+  PageContext,
+} from './assistant'

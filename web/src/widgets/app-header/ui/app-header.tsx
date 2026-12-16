@@ -21,6 +21,7 @@ export function AppHeader() {
         <NavLink to="/scripts">스크립트</NavLink>
         <NavLink to="/agents">에이전트</NavLink>
         <NavLink to="/glossary">용어 사전</NavLink>
+        <NavLink to="/settings">설정</NavLink>
       </nav>
       <button
         type="button"

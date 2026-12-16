@@ -42,6 +42,7 @@ const OFFLINE_TTL: Duration = Duration::from_secs(300);
 
 pub struct App {
     st: Mutex<St>,
+    pub(crate) assistant: crate::assistant::Assistant,
     data_dir: Option<PathBuf>,
     require_approval: bool,
 }
@@ -129,7 +130,7 @@ fn set_status(e: &mut TestEntry, status: TestStatus, error: Option<String>) {
 
 // ── errors ─────────────────────────────────────────────────────────────
 
-struct ApiErr(StatusCode, String);
+pub(crate) struct ApiErr(pub(crate) StatusCode, pub(crate) String);
 
 impl IntoResponse for ApiErr {
     fn into_response(self) -> Response {
@@ -144,7 +145,7 @@ fn not_found(what: &str) -> ApiErr {
     ApiErr(StatusCode::NOT_FOUND, format!("{what} 가 없습니다"))
 }
 
-type ApiResult<T> = Result<T, ApiErr>;
+pub(crate) type ApiResult<T> = Result<T, ApiErr>;
 
 // ── server ─────────────────────────────────────────────────────────────
 
@@ -197,6 +198,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
             scripts,
             seq: 0,
         }),
+        assistant: crate::assistant::Assistant::open(cfg.data_dir.as_deref())?,
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
     });
@@ -221,6 +223,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .route("/api/agents/update", post(update_agents))
         .route("/api/agents/{id}/approved", put(set_approved))
         .route("/api/agents/{id}/monitor", get(agent_monitor))
+        .merge(crate::assistant::routes())
         .with_state(app.clone());
 
     let router = match &cfg.web_dir {
@@ -285,15 +288,18 @@ fn persist(app: &App, run: &TestRun) {
 // ── tests API ──────────────────────────────────────────────────────────
 
 #[derive(Deserialize)]
-struct ListQuery {
-    q: Option<String>,
-    tag: Option<String>,
-    filter: Option<String>,
-    page: Option<usize>,
-    size: Option<usize>,
+pub(crate) struct ListQuery {
+    pub(crate) q: Option<String>,
+    pub(crate) tag: Option<String>,
+    pub(crate) filter: Option<String>,
+    pub(crate) page: Option<usize>,
+    pub(crate) size: Option<usize>,
 }
 
-async fn list_tests(State(app): State<Arc<App>>, Query(q): Query<ListQuery>) -> Json<TestListPage> {
+pub(crate) async fn list_tests(
+    State(app): State<Arc<App>>,
+    Query(q): Query<ListQuery>,
+) -> Json<TestListPage> {
     let st = app.lock();
     let mut all: Vec<&TestRun> = st.tests.values().map(|e| &e.run).collect();
     all.sort_by_key(|r| std::cmp::Reverse(r.created_at_unix_ms));
@@ -340,7 +346,10 @@ async fn list_tests(State(app): State<Arc<App>>, Query(q): Query<ListQuery>) -> 
     })
 }
 
-async fn get_test(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<TestRun>> {
+pub(crate) async fn get_test(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<TestRun>> {
     let st = app.lock();
     let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
     Ok(Json(e.run.clone()))
@@ -379,7 +388,7 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
     Ok(o)
 }
 
-async fn create_test(
+pub(crate) async fn create_test(
     State(app): State<Arc<App>>,
     Json(req): Json<CreateTestRequest>,
 ) -> ApiResult<Json<TestRun>> {
@@ -438,7 +447,10 @@ async fn create_test(
     Ok(Json(run))
 }
 
-async fn stop_test(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub(crate) async fn stop_test(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let st = app.lock();
     let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
     e.cancel.cancel();
@@ -1022,17 +1034,17 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
 
 // ── scripts API ────────────────────────────────────────────────────────
 
-async fn list_scripts(State(app): State<Arc<App>>) -> Json<Vec<ScriptEntry>> {
+pub(crate) async fn list_scripts(State(app): State<Arc<App>>) -> Json<Vec<ScriptEntry>> {
     Json(app.lock().scripts.list())
 }
 
 #[derive(Deserialize)]
-struct FileQuery {
-    path: String,
-    revision: Option<u64>,
+pub(crate) struct FileQuery {
+    pub(crate) path: String,
+    pub(crate) revision: Option<u64>,
 }
 
-async fn get_script(
+pub(crate) async fn get_script(
     State(app): State<Arc<App>>,
     Query(q): Query<FileQuery>,
 ) -> ApiResult<Json<ScriptFile>> {
@@ -1044,14 +1056,14 @@ async fn get_script(
 }
 
 #[derive(Deserialize)]
-struct SaveBody {
-    path: String,
-    content: String,
+pub(crate) struct SaveBody {
+    pub(crate) path: String,
+    pub(crate) content: String,
     #[serde(default)]
-    message: String,
+    pub(crate) message: String,
 }
 
-async fn save_script(
+pub(crate) async fn save_script(
     State(app): State<Arc<App>>,
     Json(b): Json<SaveBody>,
 ) -> ApiResult<Json<serde_json::Value>> {
@@ -1106,15 +1118,15 @@ async fn script_revisions(
 }
 
 #[derive(Deserialize)]
-struct ValidateBody {
-    content: String,
+pub(crate) struct ValidateBody {
+    pub(crate) content: String,
     #[serde(default)]
     #[allow(dead_code)]
-    target_hosts: Vec<TargetHost>,
+    pub(crate) target_hosts: Vec<TargetHost>,
 }
 
 /// Runs the script once with one vuser on the controller (like nGrinder's Validate).
-async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptValidation> {
+pub(crate) async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptValidation> {
     let mut log = vec!["vuser 1명으로 init(), run() 을 한 번 실행합니다".to_string()];
     let opts = match read_options(&b.content, "@script").and_then(|o| {
         o.validate()?;
@@ -1208,7 +1220,7 @@ async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptValidation> 
 
 // ── agents API ─────────────────────────────────────────────────────────
 
-async fn list_agents(State(app): State<Arc<App>>) -> Json<Vec<Agent>> {
+pub(crate) async fn list_agents(State(app): State<Arc<App>>) -> Json<Vec<Agent>> {
     Json(app.lock().agents.values().map(|a| a.info.clone()).collect())
 }
 
@@ -1463,5 +1475,17 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
                 None => log(e, LogLevel::Info, id, format!("끝남 ({end_reason})")),
             }
         }
+    }
+}
+
+// ── read access for the assistant ──────────────────────────────────────
+
+impl App {
+    /// The test and its most recent `last` timeline points.
+    pub(crate) fn test_with_recent(&self, id: &str, last: usize) -> Option<(TestRun, Vec<Tick>)> {
+        let st = self.lock();
+        let e = st.tests.get(id)?;
+        let skip = e.timeline.len().saturating_sub(last);
+        Some((e.run.clone(), e.timeline[skip..].to_vec()))
     }
 }

@@ -1,0 +1,125 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { assistantApi, type AssistantMessage, type ChatEvent, type ChatRequest, type ConfirmItem, type PageContext } from '@/shared/api'
+import { appendLive, type ChatItem } from './history'
+
+const STORAGE = 'sgrinder.assistant.v1'
+const MUTATING = new Set(['create_test', 'stop_test', 'save_script'])
+
+interface Saved {
+  messages: AssistantMessage[]
+  confirm: ConfirmItem[]
+}
+
+function load(): Saved {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(STORAGE) ?? '') as Saved
+    if (Array.isArray(s.messages)) return { messages: s.messages, confirm: s.confirm ?? [] }
+  } catch {
+    /* 없거나 깨짐 */
+  }
+  return { messages: [], confirm: [] }
+}
+
+/** AI 도우미 대화 상태. 대화는 이 탭의 sessionStorage 에 남아서 화면을 옮겨도 이어집니다. */
+export function useAssistantChat() {
+  const qc = useQueryClient()
+  const [saved, setSaved] = useState<Saved>(load)
+  const [live, setLive] = useState<ChatItem[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const abort = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    sessionStorage.setItem(STORAGE, JSON.stringify(saved))
+  }, [saved])
+
+  const run = useCallback(
+    async (req: Omit<ChatRequest, 'messages'>, optimistic?: ChatItem) => {
+      if (busy) return
+      setBusy(true)
+      setError(null)
+      setLive(optimistic ? [optimistic] : [])
+      setSaved((s) => ({ ...s, confirm: [] }))
+      const ctl = new AbortController()
+      abort.current = ctl
+      let changed = false
+      const onEvent = (e: ChatEvent) => {
+        switch (e.type) {
+          case 'text':
+            setLive((l) => appendLive(l, 'assistant', e.text))
+            break
+          case 'thinking':
+            setLive((l) => appendLive(l, 'thinking', e.text))
+            break
+          case 'tool_start':
+            setLive((l) => [...l, { kind: 'tool', id: e.id, name: e.name, input: e.input, status: 'running' }])
+            break
+          case 'tool_end':
+            if (e.ok && MUTATING.has(e.name)) changed = true
+            setLive((l) => {
+              const i = l.findIndex((x) => x.kind === 'tool' && x.id === e.id)
+              const item: ChatItem = {
+                kind: 'tool',
+                id: e.id,
+                name: e.name,
+                input: i >= 0 && l[i].kind === 'tool' ? l[i].input : undefined,
+                status: e.ok ? 'ok' : /거부|승인하지 않고/.test(e.summary) ? 'rejected' : 'error',
+                summary: e.ok ? undefined : e.summary,
+              }
+              return i >= 0 ? l.map((x, j) => (j === i ? item : x)) : [...l, item]
+            })
+            break
+          case 'confirm':
+            setSaved((s) => ({ ...s, confirm: e.items }))
+            break
+          case 'notice':
+            setLive((l) => [...l, { kind: 'notice', text: e.message }])
+            break
+          case 'error':
+            setError(e.message)
+            break
+          case 'done':
+            setSaved((s) => ({ messages: e.messages, confirm: e.pending ? s.confirm : [] }))
+            setLive((l) => l.filter((x) => x.kind === 'notice'))
+            break
+        }
+      }
+      try {
+        await assistantApi.chat({ ...req, messages: saved.messages }, onEvent, ctl.signal)
+      } catch (e) {
+        if (ctl.signal.aborted) setLive([{ kind: 'notice', text: '응답을 중단했습니다. 이미 실행된 작업은 되돌려지지 않습니다.' }])
+        else {
+          setError(e instanceof Error ? e.message : String(e))
+          setLive((l) => l.filter((x) => x.kind !== 'user'))
+        }
+      } finally {
+        setBusy(false)
+        abort.current = null
+        if (changed) void qc.invalidateQueries()
+      }
+    },
+    [busy, saved.messages, qc],
+  )
+
+  const send = useCallback(
+    (text: string, context: PageContext) => run({ input: text, context }, { kind: 'user', text, page: context.title }),
+    [run],
+  )
+
+  const decide = useCallback(
+    (decisions: { id: string; approved: boolean }[]) => run({ decisions }),
+    [run],
+  )
+
+  const stop = useCallback(() => abort.current?.abort(), [])
+
+  const reset = useCallback(() => {
+    abort.current?.abort()
+    setSaved({ messages: [], confirm: [] })
+    setLive([])
+    setError(null)
+  }, [])
+
+  return { messages: saved.messages, confirm: saved.confirm, live, busy, error, send, decide, stop, reset }
+}
