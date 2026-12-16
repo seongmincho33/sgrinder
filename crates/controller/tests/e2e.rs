@@ -197,6 +197,29 @@ async fn distributed_test_merges_agents_and_can_stop() {
     assert_eq!(t["status"], "stopped");
     assert!(t["report"]["duration_secs"].as_f64().unwrap() < 15.0);
 
+    // A script whose init always fails (e.g. a wrong login) ends early as failed.
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(
+            serde_json::json!({
+                "path": "ci/bad-login.lua",
+                "content": "function init(vu) error(\"login failed\") end\nfunction run(vu) end\n",
+                "message": "ci"
+            })
+            .to_string(),
+        ),
+    )
+    .await;
+    let mut v: serde_json::Value = serde_json::from_str(&config(2, "1m")).unwrap();
+    v["config"]["script_path"] = serde_json::json!("ci/bad-login.lua");
+    let t = json(&c, "POST", format!("{base}/api/tests"), Some(v.to_string())).await;
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "failed", "{t}");
+    assert_eq!(t["report"]["end_reason"], "init_failed", "{t}");
+    assert!(t["report"]["duration_secs"].as_f64().unwrap() < 15.0);
+
     // Agents are free again.
     let agents = json(&c, "GET", format!("{base}/api/agents"), None).await;
     for a in agents.as_array().unwrap() {

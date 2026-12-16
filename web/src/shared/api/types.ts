@@ -83,7 +83,7 @@ export interface CheckSummary {
   fails: number
 }
 
-export type EndReason = 'duration' | 'iterations' | 'interrupted'
+export type EndReason = 'duration' | 'iterations' | 'interrupted' | 'too_many_errors' | 'init_failed'
 
 export interface Report {
   options: TestOptions

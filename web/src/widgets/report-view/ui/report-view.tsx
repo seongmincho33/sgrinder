@@ -21,6 +21,7 @@ const END_REASON: Record<string, string> = {
   iterations: '반복 횟수를 모두 채워서 종료',
   interrupted: '사용자가 중지',
   too_many_errors: '에러가 너무 많아 자동 중지',
+  init_failed: 'vuser 시작(init) 실패로 자동 중지',
 }
 
 /**

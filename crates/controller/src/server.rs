@@ -817,6 +817,10 @@ async fn drive(
         let mut stop_reason: Option<String> = None;
         if cancel.is_cancelled() {
             stop_reason = Some("사용자가 중지했습니다".into());
+        } else if exec.done.values().any(|r| r.end_reason == "init_failed") {
+            // One agent's vusers could not start (e.g. a wrong password in `init`), so
+            // the others would fail the same way: stop them instead of running to the end.
+            stop_reason = Some("vuser 시작(init)이 계속 실패해 테스트를 중지합니다".into());
         } else if expected_end.is_some_and(|d| started.elapsed() > d + grace) {
             stop_reason = Some("예정 시간이 지나도 끝나지 않아 중지합니다".into());
         } else if !ignore_too_many_errors && exec.ticks >= 10 {
@@ -1043,8 +1047,11 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         .filter_map(|(a, r)| r.error.as_ref().map(|m| format!("{a}: {m}")))
         .collect();
     let all_failed = !exec.done.is_empty() && exec.done.values().all(|r| r.error.is_some());
+    let init_failed = exec.done.values().any(|r| r.end_reason == "init_failed");
     let end_reason = if user_stopped {
         "interrupted".to_string()
+    } else if init_failed {
+        "init_failed".to_string()
     } else {
         exec.done
             .values()
@@ -1105,6 +1112,15 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
     e.run.report = Some(report.clone());
     let (status, err) = if all_failed {
         (TestStatus::Failed, Some(errors.join("; ")))
+    } else if end_reason == "init_failed" {
+        (
+            TestStatus::Failed,
+            Some(
+                "vuser 를 시작하지 못했습니다. 스크립트의 init (로그인 등)에서 계속 에러가 났어요. \
+                 스크립트 에러를 확인하세요."
+                    .into(),
+            ),
+        )
     } else if end_reason == "interrupted" {
         (TestStatus::Stopped, None)
     } else {

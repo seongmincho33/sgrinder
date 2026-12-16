@@ -225,6 +225,13 @@ pub async fn run_with_intervals(
             }
         }
     };
+    // When every vuser fails in `init`, they all finish too, so `all_done` can win the
+    // race above. The init failure is the real reason the test ended.
+    let end_reason = if end_reason != "interrupted" && init_gate.abort.is_cancelled() {
+        "init_failed"
+    } else {
+        end_reason
+    };
 
     // Step 1: graceful stop.
     stop.cancel();
