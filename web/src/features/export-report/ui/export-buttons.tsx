@@ -1,5 +1,6 @@
 import type { TestRun } from '@/shared/api'
 import { Button } from '@/shared/ui'
+import { timelineCsv } from '../model/csv'
 
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }))
@@ -11,26 +12,27 @@ function download(name: string, text: string, type: string) {
 }
 
 const safe = (s: string) => s.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60)
-
-/** CLI 의 --out 과 같은 형식의 JSON, 그리고 1초 타임라인 CSV. */
+/** 리포트 JSON (CLI 의 --out 과 같은 형식), 구간별 CSV, 로그, 인쇄. */
 export function ExportButtons({ test }: { test: TestRun }) {
   const r = test.report
   if (!r) return null
   const base = `sgrinder_${safe(test.name)}_${test.id}`
-  const csv = () => {
-    const head = 'elapsed_secs,active_vusers,requests,errors,rps,p50_ms,p95_ms,p99_ms,failed_checks'
-    const rows = r.timeline.map((t) =>
-      [t.elapsed_secs, t.active_vusers, t.requests, t.errors, t.rps, t.p50_ms, t.p95_ms, t.p99_ms, t.failed_checks].join(','),
+  const logs = () =>
+    download(
+      `${base}_logs.txt`,
+      test.logs.map((l) => `${new Date(l.at_unix_ms).toISOString()} ${l.level.toUpperCase()} [${l.source}] ${l.message}`).join('\n'),
+      'text/plain',
     )
-    download(`${base}_timeline.csv`, [head, ...rows].join('\n'), 'text/csv')
-  }
   return (
-    <span style={{ display: 'inline-flex', gap: 8 }}>
+    <span className="toolbar">
       <Button size="sm" onClick={() => download(`${base}.json`, JSON.stringify(r, null, 2), 'application/json')}>
         JSON
       </Button>
-      <Button size="sm" onClick={csv}>
+      <Button size="sm" onClick={() => download(`${base}.csv`, timelineCsv(test), 'text/csv')}>
         CSV
+      </Button>
+      <Button size="sm" onClick={logs}>
+        로그
       </Button>
       <Button size="sm" onClick={() => window.print()}>
         인쇄 / PDF

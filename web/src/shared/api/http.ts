@@ -66,11 +66,35 @@ function subscribe(id: string, h: LiveHandlers): LiveSubscription {
   }
 }
 
+const enc = encodeURIComponent
+const qs = (o: object) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') p.set(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
 export const httpApi: SgrinderApi = {
-  listTests: () => request('GET', '/api/tests'),
-  getTest: (id) => request('GET', `/api/tests/${encodeURIComponent(id)}`),
+  listTests: (q) => request('GET', `/api/tests${qs(q)}`),
+  getTest: (id) => request('GET', `/api/tests/${enc(id)}`),
   createTest: (req) => request('POST', '/api/tests', req),
-  stopTest: (id) => request('POST', `/api/tests/${encodeURIComponent(id)}/stop`),
-  checkScript: (script) => request('POST', '/api/scripts/check', { script }),
+  stopTest: (id) => request('POST', `/api/tests/${enc(id)}/stop`),
+  deleteTests: (ids) => request('POST', '/api/tests/delete', { ids }),
+  setComment: (id, comment) => request('PUT', `/api/tests/${enc(id)}/comment`, { comment }),
   subscribe,
+
+  listScripts: () => request('GET', '/api/scripts'),
+  getScript: (path, revision) => request('GET', `/api/scripts/file${qs({ path, revision })}`),
+  saveScript: (path, content, message) =>
+    request<{ revision: number }>('PUT', '/api/scripts/file', { path, content, message }).then((r) => r.revision),
+  createFolder: (path) => request('POST', '/api/scripts/folder', { path }),
+  deleteScripts: (paths) => request('POST', '/api/scripts/delete', { paths }),
+  listRevisions: (path) => request('GET', `/api/scripts/revisions${qs({ path })}`),
+  validateScript: (content, target_hosts) => request('POST', '/api/scripts/validate', { content, target_hosts }),
+
+  listAgents: () => request('GET', '/api/agents'),
+  setAgentApproved: (id, approved) => request('PUT', `/api/agents/${enc(id)}/approved`, { approved }),
+  stopAgents: (ids) => request('POST', '/api/agents/stop', { ids }),
+  updateAgents: (ids) => request('POST', '/api/agents/update', { ids }),
+  agentMonitor: (id) => request('GET', `/api/agents/${enc(id)}/monitor`),
 }

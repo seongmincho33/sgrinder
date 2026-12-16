@@ -40,3 +40,30 @@ function run(vu)
   check(res.ok, "ok")
 end
 `
+
+export const LOGIN_SCRIPT = `-- 로그인 후 상품 조회. resources/users.csv 의 계정을 vuser 마다 나눠 씀
+options = {
+  vusers = 20,
+  duration = "2m",
+}
+
+local BASE = "http://127.0.0.1:8080"
+
+function init(vu)
+  vu.token = "user-" .. vu.id
+end
+
+function run(vu)
+  local res = http.post(BASE .. "/login", json.encode({ id = vu.token }), { name = "login" })
+  check(res.status == 200, "login ok")
+  local list = http.get(BASE .. "/products?delay_ms=20", { name = "products" })
+  check(list.ok, "products ok")
+  sleep(0.5)
+end
+`
+
+export const USERS_CSV = `id,password
+user1,pass1
+user2,pass2
+user3,pass3
+`

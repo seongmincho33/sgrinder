@@ -1,7 +1,18 @@
 import { ApiError, type LiveHandlers, type SgrinderApi } from '../client'
-import type { LiveEvent, TestOptions, TestRun, TestRunSummary, TestStatus } from '../types'
-import { BASIC_SCRIPT, MAX_RPS_SCRIPT } from './examples'
-import { applyOverrides, checkScript } from './script'
+import { defaultTestConfig } from '../defaults'
+import type {
+  Agent,
+  LiveEvent,
+  MonitorSample,
+  ScriptEntry,
+  ScriptRevision,
+  TestConfig,
+  TestRun,
+  TestRunSummary,
+  TestStatus,
+} from '../types'
+import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
+import { applyOverrides, checkScript, configToOverrides, fakeValidationLog } from './script'
 import { Simulator } from './simulator'
 
 interface Entry {
@@ -9,13 +20,20 @@ interface Entry {
   sim: Simulator
   listeners: Set<LiveHandlers>
   timer?: ReturnType<typeof setInterval>
+  startTimer?: ReturnType<typeof setTimeout>
+}
+
+interface StoredScript {
+  kind: 'file' | 'dir'
+  revisions: (ScriptRevision & { content: string })[]
 }
 
 const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms))
 const clone = <T>(v: T): T => structuredClone(v)
+const GB = 1024 ** 3
 
 /**
- * 브라우저 안에서 도는 가짜 엔진. 실제 서버와 같은 계약(SgrinderApi)을 지키므로
+ * 브라우저 안에서 도는 가짜 컨트롤러. 실제 서버와 같은 계약(SgrinderApi)을 지키므로
  * 화면 코드는 어느 쪽에 붙었는지 모릅니다. tickMs 를 줄이면 빨리 감기처럼 돌아갑니다.
  */
 export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): SgrinderApi {
@@ -23,6 +41,78 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   const tests = new Map<string, Entry>()
   let seq = 0
 
+  // ── 스크립트 저장소 ──
+  const scripts = new Map<string, StoredScript>()
+  const putFile = (path: string, content: string, message: string, at = Date.now()) => {
+    const parts = path.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const dir = parts.slice(0, i).join('/')
+      if (!scripts.has(dir)) scripts.set(dir, { kind: 'dir', revisions: [] })
+    }
+    const s = scripts.get(path) ?? { kind: 'file' as const, revisions: [] }
+    const revision = (s.revisions.at(-1)?.revision ?? 0) + 1
+    s.revisions.push({ revision, at_unix_ms: at, message, content })
+    scripts.set(path, s)
+    return revision
+  }
+  const readFile = (path: string, revision?: number | null) => {
+    const s = scripts.get(path)
+    if (!s || s.kind !== 'file') throw new ApiError(404, `스크립트 ${path} 가 없습니다`)
+    const r = revision ? s.revisions.find((x) => x.revision === revision) : s.revisions.at(-1)
+    if (!r) throw new ApiError(404, `${path} 에 리비전 ${revision} 이 없습니다`)
+    return r
+  }
+  const now0 = Date.now()
+  putFile('examples/basic.lua', BASIC_SCRIPT.replace('sleep(0.1)', 'sleep(0.2)'), '첫 버전', now0 - 3 * 86_400_000)
+  putFile('examples/basic.lua', BASIC_SCRIPT, '대기 시간 0.1초로', now0 - 2 * 86_400_000)
+  putFile('examples/max_rps.lua', MAX_RPS_SCRIPT, '최대 처리량 측정', now0 - 2 * 86_400_000)
+  putFile('shop/login.lua', LOGIN_SCRIPT, '로그인 시나리오', now0 - 86_400_000)
+  putFile('shop/resources/users.csv', USERS_CSV, '테스트 계정', now0 - 86_400_000)
+
+  // ── 에이전트 ──
+  const agents: Agent[] = [1, 2, 3, 4, 5].map((i) => ({
+    id: `a${i}`,
+    name: `agent-${i}`,
+    host: `10.0.1.${10 + i}`,
+    port: 12000 + i,
+    region: i <= 3 ? 'seoul' : 'tokyo',
+    version: i === 5 ? '0.0.9' : '0.1.0',
+    state: i === 4 ? 'offline' : 'ready',
+    approved: i !== 5,
+    cpu_pct: 0,
+    mem_used_bytes: 0.4 * GB,
+    mem_total_bytes: 8 * GB,
+    rx_bps: 0,
+    tx_bps: 0,
+    test_id: null,
+  }))
+  const agentHistory = new Map<string, MonitorSample[]>(agents.map((a) => [a.id, []]))
+  let agentClock = 0
+  let agentTimer: ReturnType<typeof setInterval> | undefined
+  const sampleAgents = () => {
+    agentClock++
+    for (const a of agents) {
+      if (a.state === 'offline') continue
+      if (a.state !== 'busy') {
+        a.cpu_pct = 1 + Math.random() * 3
+        a.mem_used_bytes = (0.4 + Math.random() * 0.02) * GB
+        a.rx_bps = Math.random() * 2000
+        a.tx_bps = Math.random() * 2000
+      }
+      const h = agentHistory.get(a.id)!
+      h.push({ elapsed_secs: agentClock, cpu_pct: a.cpu_pct, mem_used_bytes: a.mem_used_bytes, mem_total_bytes: a.mem_total_bytes, rx_bps: a.rx_bps, tx_bps: a.tx_bps })
+      if (h.length > 300) h.shift()
+    }
+  }
+  const ensureAgentClock = () => {
+    if (!agentTimer) {
+      for (let i = 0; i < 60; i++) sampleAgents()
+      agentTimer = setInterval(sampleAgents, 1000)
+    }
+  }
+  const usable = () => agents.filter((a) => a.approved && a.state === 'ready')
+
+  // ── 테스트 ──
   const emit = (e: Entry, ev: LiveEvent) => {
     for (const l of e.listeners) l.onEvent(clone(ev))
   }
@@ -31,40 +121,85 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     e.run.error = error
     emit(e, { type: 'status', status, error })
   }
+  const releaseAgents = (id: string) => {
+    for (const a of agents) if (a.test_id === id) Object.assign(a, { state: 'ready', test_id: null })
+  }
   const finish = (e: Entry) => {
     clearInterval(e.timer)
+    releaseAgents(e.run.id)
     e.run.report = e.sim.report()
-    setStatus(e, e.sim.endReason === 'interrupted' ? 'stopped' : 'finished')
+    setStatus(e, e.sim.endReason === 'duration' || e.sim.endReason === 'iterations' ? 'finished' : 'stopped')
     emit(e, { type: 'report', report: e.run.report })
   }
 
-  const add = (
-    name: string,
-    script: string,
-    createdAt: number,
-    live: boolean,
-    seedTicks = 0,
-    failed?: string,
-    options?: TestOptions,
-  ) => {
+  const wire = (e: Entry) => {
+    e.sim.onLog = (entry) => {
+      e.run.logs.push(entry)
+      emit(e, { type: 'log', entry })
+    }
+    e.sim.onMonitor = (kind, name, sample) => {
+      if (kind === 'agent') {
+        const a = agents.find((x) => x.test_id === e.run.id && x.name === name)
+        if (a) Object.assign(a, { cpu_pct: sample.cpu_pct, mem_used_bytes: sample.mem_used_bytes, rx_bps: sample.rx_bps, tx_bps: sample.tx_bps })
+      }
+      emit(e, { type: 'monitor', kind, name, sample })
+    }
+  }
+
+  const add = (p: {
+    name: string
+    config: TestConfig
+    createdAt: number
+    tags?: string[]
+    description?: string
+    scheduledAt?: number | null
+    seedTicks?: number
+    failed?: string
+  }) => {
     const id = `t${String(++seq).padStart(4, '0')}`
-    const chk = checkScript(script)
+    const file = readFile(p.config.script_path, p.config.script_revision)
+    const chk = checkScript(file.content)
     if (!chk.ok) throw new ApiError(400, chk.error)
-    const o = options ?? chk.options
-    const sim = new Simulator(o, script, seq * 7919, createdAt)
+    const merged = applyOverrides(chk.options, configToOverrides(p.config))
+    if (!merged.ok) throw new ApiError(400, merged.error)
+    const startedAt = p.scheduledAt ?? p.createdAt
+    const sim = new Simulator(p.config, merged.options, file.content, seq * 7919, startedAt)
     const e: Entry = {
-      run: { id, name, status: 'queued', created_at_unix_ms: createdAt, script, options: o, report: null, error: null },
+      run: {
+        id,
+        name: p.name,
+        description: p.description ?? '',
+        tags: p.tags ?? [],
+        status: p.scheduledAt && p.scheduledAt > Date.now() ? 'scheduled' : 'queued',
+        created_at_unix_ms: p.createdAt,
+        scheduled_at_unix_ms: p.scheduledAt ?? null,
+        started_at_unix_ms: null,
+        config: p.config,
+        script: file.content,
+        script_revision: file.revision,
+        options: merged.options,
+        report: null,
+        error: null,
+        comment: '',
+        logs: [],
+      },
       sim,
       listeners: new Set(),
     }
     tests.set(id, e)
-    if (failed) {
+    if (p.failed) {
       e.run.status = 'failed'
-      e.run.error = failed
-    } else if (!live) {
-      for (let i = 0; i < seedTicks && !sim.done; i++) sim.step()
-      if (!sim.done) sim.stopping = true
-      sim.step()
+      e.run.error = p.failed
+      e.run.logs.push({ at_unix_ms: p.createdAt, level: 'error', source: 'agent-1', message: p.failed })
+    } else if (p.seedTicks !== undefined) {
+      e.run.started_at_unix_ms = startedAt
+      sim.onLog = (entry) => e.run.logs.push(entry)
+      sim.begin()
+      for (let i = 0; i < p.seedTicks && !sim.done; i++) sim.step()
+      if (!sim.done) {
+        sim.stopping = true
+        sim.step()
+      }
       e.run.report = sim.report()
       e.run.status = sim.endReason === 'interrupted' ? 'stopped' : 'finished'
     }
@@ -72,51 +207,132 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   }
 
   const start = (e: Entry) => {
-    setTimeout(() => {
-      if (e.run.status !== 'queued') return
-      setStatus(e, 'running')
-      e.timer = setInterval(() => {
-        const tick = e.sim.step()
-        if (tick) emit(e, { type: 'tick', tick })
-        if (e.sim.done) finish(e)
-      }, tickMs)
-    }, 300)
+    const go = () => {
+      if (e.run.status !== 'queued' && e.run.status !== 'scheduled') return
+      const free = usable()
+      if (free.length < e.run.config.agents) {
+        e.run.logs.push({ at_unix_ms: Date.now(), level: 'error', source: 'controller', message: `사용 가능한 에이전트가 ${free.length}대뿐입니다` })
+        setStatus(e, 'failed', `에이전트 ${e.run.config.agents}대가 필요한데 ${free.length}대만 사용 가능합니다`)
+        return
+      }
+      const picked = free.slice(0, e.run.config.agents)
+      picked.forEach((a) => Object.assign(a, { state: 'busy', test_id: e.run.id }))
+      e.sim.setAgentNames(picked.map((a) => a.name))
+      e.run.started_at_unix_ms = Date.now()
+      setStatus(e, 'queued')
+      wire(e)
+      e.sim.begin()
+      setTimeout(() => {
+        if (e.run.status !== 'queued') return
+        setStatus(e, 'running')
+        e.timer = setInterval(() => {
+          const tick = e.sim.step()
+          if (tick) emit(e, { type: 'tick', tick })
+          if (e.sim.done) finish(e)
+        }, tickMs * Math.max(1, e.run.config.sampling_interval))
+      }, 300)
+    }
+    const wait = (e.run.scheduled_at_unix_ms ?? 0) - Date.now()
+    if (wait > 0) e.startTimer = setTimeout(go, wait)
+    else go()
   }
 
   if (opts.seed !== false) {
     const now = Date.now()
-    add('장시간 안정성 (1시간)', BASIC_SCRIPT.replace('"30s"', '"1h"').replace('vusers = 50', 'vusers = 300'), now - 86_400_000, false, 3600)
-    add('최대 처리량', MAX_RPS_SCRIPT, now - 7_200_000, false, 60)
-    add('로그인 시나리오', BASIC_SCRIPT, now - 3_600_000, false, 0, "examples/login.lua:12: attempt to call a nil value (global 'htpp')")
-    add('주문 API 스모크', BASIC_SCRIPT, now - 1_800_000, false, 30)
+    const cfg = (path: string, patch: Partial<TestConfig>): TestConfig => {
+      const chk = checkScript(readFile(path).content)
+      return { ...defaultTestConfig(path, chk.ok ? chk.options : null), ...patch }
+    }
+    add({
+      name: '장시간 안정성 (1시간)',
+      tags: ['soak', 'order'],
+      description: '야간 배치와 겹치는 시간대 재현',
+      config: cfg('examples/basic.lua', {
+        agents: 3,
+        vusers_per_agent: 100,
+        duration: '1h',
+        ramp_up: { enabled: true, initial: 10, step: 10, initial_sleep: '0s', interval: '10s' },
+        target_hosts: [{ domain: 'api.shop.local', ip: '10.0.2.20' }, { domain: 'db.shop.local', ip: null }],
+        ignore_samples: 10,
+      }),
+      createdAt: now - 86_400_000,
+      seedTicks: 3600,
+    })
+    add({
+      name: '최대 처리량',
+      tags: ['capacity'],
+      config: cfg('examples/max_rps.lua', { agents: 2, target_hosts: [{ domain: '127.0.0.1', ip: null }] }),
+      createdAt: now - 7_200_000,
+      seedTicks: 60,
+    })
+    add({
+      name: '로그인 시나리오',
+      tags: ['login'],
+      config: cfg('shop/login.lua', {}),
+      createdAt: now - 3_600_000,
+      failed: "shop/login.lua:12: attempt to call a nil value (global 'htpp')",
+    })
+    add({
+      name: '주문 API 스모크',
+      tags: ['smoke', 'order'],
+      config: cfg('examples/basic.lua', { vusers_per_agent: 50, duration: '30s', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
+      createdAt: now - 1_800_000,
+      seedTicks: 30,
+    })
+    const sched = add({
+      name: '내일 아침 피크 재현',
+      tags: ['peak', 'order'],
+      config: cfg('examples/basic.lua', { agents: 2, vusers_per_agent: 200, duration: '10m' }),
+      createdAt: now - 600_000,
+      scheduledAt: now + 9 * 3_600_000,
+    })
+    start(sched)
   }
 
   const get = (id: string) => {
     const e = tests.get(id)
-    if (!e) throw new ApiError(404, `test ${id} not found`)
+    if (!e) throw new ApiError(404, `테스트 ${id} 가 없습니다`)
     return e
   }
 
+  const summary = ({ run }: Entry): TestRunSummary => ({
+    id: run.id,
+    name: run.name,
+    tags: run.tags,
+    status: run.status,
+    created_at_unix_ms: run.created_at_unix_ms,
+    scheduled_at_unix_ms: run.scheduled_at_unix_ms,
+    started_at_unix_ms: run.started_at_unix_ms,
+    script_path: run.config.script_path,
+    config: run.config,
+    summary: run.report && {
+      duration_secs: run.report.duration_secs,
+      rps: run.report.rps,
+      peak_rps: run.report.total.peak_rps,
+      requests: run.report.total.count,
+      errors: run.report.total.errors,
+      mean_ms: run.report.total.mean_ms,
+      p95_ms: run.report.total.p95_ms,
+      p99_ms: run.report.total.p99_ms,
+    },
+  })
+
   return {
-    async listTests() {
+    async listTests(q) {
       await delay()
-      return [...tests.values()]
-        .map(({ run }): TestRunSummary => ({
-          id: run.id,
-          name: run.name,
-          status: run.status,
-          created_at_unix_ms: run.created_at_unix_ms,
-          options: run.options,
-          summary: run.report && {
-            duration_secs: run.report.duration_secs,
-            rps: run.report.rps,
-            requests: run.report.total.count,
-            errors: run.report.total.errors,
-            p95_ms: run.report.total.p95_ms,
-            p99_ms: run.report.total.p99_ms,
-          },
-        }))
-        .sort((a, b) => b.created_at_unix_ms - a.created_at_unix_ms)
+      const all = [...tests.values()].sort((a, b) => b.run.created_at_unix_ms - a.run.created_at_unix_ms)
+      const tags = [...new Set(all.flatMap((e) => e.run.tags))].sort()
+      const text = q.q?.trim().toLowerCase()
+      const filtered = all.filter(({ run }) => {
+        if (q.tag && !run.tags.includes(q.tag)) return false
+        if (q.filter === 'running' && !['queued', 'running', 'stopping'].includes(run.status)) return false
+        if (q.filter === 'scheduled' && run.status !== 'scheduled') return false
+        if (text && !`${run.name} ${run.description} ${run.config.script_path}`.toLowerCase().includes(text)) return false
+        return true
+      })
+      const size = q.size ?? 20
+      const page = q.page ?? 0
+      return { items: filtered.slice(page * size, page * size + size).map(summary), total: filtered.length, tags }
     },
     async getTest(id) {
       await delay()
@@ -124,18 +340,25 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     },
     async createTest(req) {
       await delay()
-      const chk = checkScript(req.script)
-      if (!chk.ok) throw new ApiError(400, chk.error)
-      const merged = applyOverrides(chk.options, req.overrides)
-      if (!merged.ok) throw new ApiError(400, merged.error)
-      const e = add(req.name || 'untitled', req.script, Date.now(), true, 0, undefined, merged.options)
+      if (!req.config.script_path) throw new ApiError(400, '스크립트를 고르세요')
+      const e = add({
+        name: req.name || '이름 없는 테스트',
+        description: req.description,
+        tags: req.tags,
+        config: req.config,
+        createdAt: Date.now(),
+        scheduledAt: req.scheduled_at_unix_ms,
+      })
       start(e)
       return clone(e.run)
     },
     async stopTest(id) {
       await delay()
       const e = get(id)
-      if (e.run.status === 'queued') {
+      if (e.run.status === 'scheduled') {
+        clearTimeout(e.startTimer)
+        setStatus(e, 'canceled')
+      } else if (e.run.status === 'queued') {
         e.sim.stopping = true
         e.sim.endReason = 'interrupted'
         finish(e)
@@ -144,9 +367,21 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         setStatus(e, 'stopping')
       }
     },
-    async checkScript(script) {
-      await delay(200)
-      return checkScript(script)
+    async deleteTests(ids) {
+      await delay()
+      for (const id of ids) {
+        const e = tests.get(id)
+        if (!e) continue
+        if (['queued', 'running', 'stopping'].includes(e.run.status)) throw new ApiError(409, `${e.run.name} 은 실행 중이라 지울 수 없습니다`)
+      }
+      for (const id of ids) {
+        clearTimeout(tests.get(id)?.startTimer)
+        tests.delete(id)
+      }
+    },
+    async setComment(id, comment) {
+      await delay()
+      get(id).run.comment = comment
     },
     subscribe(id, h) {
       let closed = false
@@ -159,7 +394,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
           return
         }
         h.onConnection?.('open')
-        h.onEvent(clone({ type: 'snapshot', test: e.run, timeline: e.sim.timeline }))
+        h.onEvent(clone({ type: 'snapshot', test: e.run, timeline: e.sim.timeline, monitors: e.sim.monitors }))
         e.listeners.add(h)
       }, 50)
       return {
@@ -168,6 +403,92 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
           tests.get(id)?.listeners.delete(h)
         },
       }
+    },
+
+    async listScripts() {
+      await delay()
+      return [...scripts.entries()]
+        .map(([path, s]): ScriptEntry => {
+          const last = s.revisions.at(-1)
+          return {
+            path,
+            kind: s.kind,
+            size: last ? new Blob([last.content]).size : 0,
+            revision: last?.revision ?? 0,
+            modified_at_unix_ms: last?.at_unix_ms ?? 0,
+            message: last?.message ?? '',
+          }
+        })
+        .sort((a, b) => a.path.localeCompare(b.path))
+    },
+    async getScript(path, revision) {
+      await delay()
+      const r = readFile(path, revision)
+      return { path, content: r.content, revision: r.revision }
+    },
+    async saveScript(path, content, message) {
+      await delay()
+      const p = path.replace(/^\/+/, '').trim()
+      if (!p || p.endsWith('/')) throw new ApiError(400, '파일 이름이 비어 있습니다')
+      if (scripts.get(p)?.kind === 'dir') throw new ApiError(409, `${p} 는 폴더입니다`)
+      return putFile(p, content, message || '수정')
+    },
+    async createFolder(path) {
+      await delay()
+      const p = path.replace(/^\/+|\/+$/g, '').trim()
+      if (!p) throw new ApiError(400, '폴더 이름이 비어 있습니다')
+      if (scripts.has(p)) throw new ApiError(409, `${p} 가 이미 있습니다`)
+      const parts = p.split('/')
+      for (let i = 1; i <= parts.length; i++) {
+        const dir = parts.slice(0, i).join('/')
+        if (!scripts.has(dir)) scripts.set(dir, { kind: 'dir', revisions: [] })
+      }
+    },
+    async deleteScripts(paths) {
+      await delay()
+      for (const p of paths) for (const k of [...scripts.keys()]) if (k === p || k.startsWith(`${p}/`)) scripts.delete(k)
+    },
+    async listRevisions(path) {
+      await delay()
+      const s = scripts.get(path)
+      if (!s) throw new ApiError(404, `${path} 가 없습니다`)
+      return s.revisions.map(({ revision, at_unix_ms, message }) => ({ revision, at_unix_ms, message })).reverse()
+    },
+    async validateScript(content, targetHosts) {
+      await delay(600)
+      const chk = checkScript(content)
+      if (!chk.ok) return { ok: false, log: ['스크립트를 불러오는 중 에러', chk.error], options: null }
+      const hosts = targetHosts.map((h) => `대상 호스트: ${h.domain}${h.ip ? ` -> ${h.ip}` : ''}`)
+      return { ok: true, log: [...hosts, ...fakeValidationLog(content)], options: chk.options }
+    },
+
+    async listAgents() {
+      ensureAgentClock()
+      await delay(60)
+      return clone(agents)
+    },
+    async setAgentApproved(id, approved) {
+      await delay()
+      const a = agents.find((x) => x.id === id)
+      if (!a) throw new ApiError(404, `에이전트 ${id} 가 없습니다`)
+      a.approved = approved
+    },
+    async stopAgents(ids) {
+      await delay()
+      for (const a of agents) if (ids.includes(a.id) && a.state !== 'busy') a.state = 'offline'
+    },
+    async updateAgents(ids) {
+      await delay()
+      for (const a of agents)
+        if (ids.includes(a.id) && a.state === 'ready') {
+          a.state = 'updating'
+          setTimeout(() => Object.assign(a, { state: 'ready', version: '0.1.0' }), 3000)
+        }
+    },
+    async agentMonitor(id) {
+      ensureAgentClock()
+      await delay(60)
+      return clone(agentHistory.get(id) ?? [])
     },
   }
 }

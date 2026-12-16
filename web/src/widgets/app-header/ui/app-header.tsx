@@ -16,6 +16,8 @@ export function AppHeader() {
           테스트
         </NavLink>
         <NavLink to="/tests/new">새 테스트</NavLink>
+        <NavLink to="/scripts">스크립트</NavLink>
+        <NavLink to="/agents">에이전트</NavLink>
       </nav>
       {API_MODE === 'mock' && (
         <span className="app-header__mode" title="VITE_API=http 로 실행하면 실제 엔진 서버에 붙습니다">

@@ -57,3 +57,13 @@ const dtf = new Intl.DateTimeFormat('ko-KR', {
 export const fmtDateTime = (ms: number) => dtf.format(new Date(ms))
 
 export const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0)
+
+/** "1m 30s", "1h30m", "90", "500ms" → 초. 못 읽으면 0. */
+export function parseDurationSecs(s: string): number {
+  const t = s.trim()
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t)
+  const u: Record<string, number> = { ms: 0.001, s: 1, m: 60, min: 60, h: 3600 }
+  let total = 0
+  for (const m of t.matchAll(/(\d+(?:\.\d+)?)\s*(ms|min|s|m|h)/g)) total += Number(m[1]) * u[m[2]]
+  return total
+}

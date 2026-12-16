@@ -1,0 +1,57 @@
+import type { MonitorSeries } from '@/shared/api'
+import { fmtBytes } from '@/shared/lib'
+
+/** 에이전트·대상 서버의 가장 최근 값 (nGrinder 실행 화면의 Agent / Target State). */
+export function MonitorTable({ monitors, empty }: { monitors: MonitorSeries[]; empty: string }) {
+  if (!monitors.length) return <p className="card__sub">{empty}</p>
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>이름</th>
+            <th>CPU</th>
+            <th>메모리</th>
+            <th className="num">받음</th>
+            <th className="num">보냄</th>
+          </tr>
+        </thead>
+        <tbody>
+          {monitors.map((m) => {
+            const s = m.samples.at(-1)
+            return (
+              <tr key={m.kind + m.name}>
+                <td>{m.name}</td>
+                <td>{s ? <Meter pct={s.cpu_pct} label={`${Math.round(s.cpu_pct)}%`} /> : '-'}</td>
+                <td>
+                  {s ? (
+                    <Meter
+                      pct={(s.mem_used_bytes / s.mem_total_bytes) * 100}
+                      label={`${fmtBytes(s.mem_used_bytes)} / ${fmtBytes(s.mem_total_bytes)}`}
+                    />
+                  ) : (
+                    '-'
+                  )}
+                </td>
+                <td className="num">{s ? `${fmtBytes(s.rx_bps)}/s` : '-'}</td>
+                <td className="num">{s ? `${fmtBytes(s.tx_bps)}/s` : '-'}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function Meter({ pct, label }: { pct: number; label: string }) {
+  const p = Math.max(0, Math.min(100, pct))
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <div className="meter" style={{ width: 80 }} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p)}>
+        <div style={{ width: `${p}%`, background: p >= 85 ? 'var(--critical)' : undefined }} />
+      </div>
+      <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>{label}</span>
+    </div>
+  )
+}

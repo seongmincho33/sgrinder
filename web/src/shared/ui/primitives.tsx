@@ -67,17 +67,42 @@ export function Stat({
 export function Field({
   label,
   hint,
+  error,
+  suffix,
   ...input
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string; suffix?: ReactNode }) {
   const id = useId()
   return (
     <div className="field">
       <label className="field__label" htmlFor={id}>
         {label}
       </label>
-      <input id={id} className="input" {...input} />
-      {hint && <span className="field__hint">{hint}</span>}
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input id={id} className="input" style={{ flex: 1 }} aria-invalid={!!error} {...input} />
+        {suffix}
+      </div>
+      {error ? <span className="field__error">{error}</span> : hint && <span className="field__hint">{hint}</span>}
     </div>
+  )
+}
+
+/** label 로 감싼 select/textarea 등 */
+export function Labeled({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field__label">{label}</span>
+      {children}
+      {error ? <span className="field__error">{error}</span> : hint && <span className="field__hint">{hint}</span>}
+    </label>
+  )
+}
+
+export function Checkbox({ label, checked, onChange, disabled }: { label: ReactNode; checked: boolean; onChange(v: boolean): void; disabled?: boolean }) {
+  return (
+    <label className="checkbox">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
   )
 }
 

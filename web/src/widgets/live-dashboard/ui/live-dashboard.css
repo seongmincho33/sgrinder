@@ -1,4 +1,4 @@
-.live-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.live-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .live-progress { margin-top: 10px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .live-progress > div { height: 100%; background: var(--accent); transition: width 0.4s linear; }
 .live-errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 180px; overflow: auto; }

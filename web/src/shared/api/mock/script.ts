@@ -1,4 +1,4 @@
-import type { OptionOverrides, ScriptCheckResult, TestOptions } from '../types'
+import type { OptionOverrides, ScriptCheckResult, TestConfig, TestOptions } from '../types'
 
 export const DEFAULT_OPTIONS: TestOptions = {
   vusers: 1,
@@ -112,4 +112,40 @@ export function requestNames(src: string): string[] {
 
 export function checkNames(src: string): string[] {
   return [...new Set([...src.matchAll(/check\([^,]+,\s*["']([^"']+)["']\)/g)].map((m) => m[1]))]
+}
+
+/** 테스트 설정(TestConfig)을 엔진 옵션으로. 램프업이 켜져 있으면 마지막 단계까지 걸리는 시간을 ramp_up 으로. */
+export function configToOverrides(c: TestConfig): OptionOverrides {
+  const ov: OptionOverrides = {
+    vusers: c.agents * c.vusers_per_agent,
+    graceful_stop: c.graceful_stop,
+    timeout: c.timeout,
+    insecure: c.insecure,
+  }
+  if (c.threshold === 'duration') ov.duration = c.duration
+  else if (c.iterations) ov.iterations = c.iterations
+  if (c.ramp_up.enabled) {
+    const steps = Math.max(0, Math.ceil((c.vusers_per_agent - c.ramp_up.initial) / Math.max(1, c.ramp_up.step)))
+    const secs = (parseDuration(c.ramp_up.initial_sleep) ?? 0) + steps * (parseDuration(c.ramp_up.interval) ?? 0)
+    ov.ramp_up = formatDuration(secs)
+  } else {
+    ov.ramp_up = '0s'
+  }
+  return ov
+}
+
+/** 1 vuser 로 한 번 돌린 것처럼 로그를 만듭니다 (목업 전용). */
+export function fakeValidationLog(src: string): string[] {
+  const log = ['vuser 1명으로 init(), run() 을 한 번 실행합니다']
+  const re = /http\.(get|post|put|patch|delete|head)\(([^,\n]+)/g
+  let ms = 8
+  for (const m of src.matchAll(re)) {
+    const url = m[2].replace(/BASE\s*\.\.\s*/, 'http://127.0.0.1:8080').replace(/["']/g, '').trim()
+    log.push(`${m[1].toUpperCase()} ${url} -> 200 OK (${ms} ms)`)
+    ms += 3
+  }
+  for (const c of checkNames(src)) log.push(`check "${c}": 통과`)
+  for (const m of src.matchAll(/print\(([^)]*)\)/g)) log.push(`print: ${m[1]}`)
+  log.push('검증 성공: 에러 없음')
+  return log
 }

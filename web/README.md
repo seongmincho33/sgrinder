@@ -28,23 +28,62 @@ npm run dev:engine   # 실제 엔진 컨트롤 API(기본 127.0.0.1:7777)에 붙
 
 ## 화면
 
-- **테스트 목록** `/` : 상태, vuser, 평균 TPS, 에러율, p95/p99. 실행 중인 테스트가 있으면 2초마다 갱신
-- **새 테스트** `/tests/new` : Lua 스크립트 편집, 검증(`sgrinder check` 와 같음), vuser/시간/램프업/반복 덮어쓰기, 시작
-- **테스트 상세** `/tests/:id`
-  - 실행 중: 현재 TPS, p95, 에러율, 활성 vuser, 진행률 타일과 TPS / 응답 시간 백분위 / 에러 / vuser 차트, 새 스크립트 에러, 두 번 눌러 중지
-  - 끝난 뒤: 요약, 같은 차트(드래그로 확대, 더블클릭으로 전체), 요청별 통계표, 상태 코드, 에러 종류, check, 스크립트 에러, 실행 옵션, JSON/CSV/인쇄 내보내기, 다시 실행
+| 경로 | 내용 |
+|---|---|
+| `/` 테스트 목록 | 검색, 태그 필터, 전체/실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소, 페이지 나누기. 열: 상태, 이름·태그, 스크립트, 시작(예약) 시각, 종료 조건, vuser(에이전트×vuser), TPS, Peak TPS, MTT, 에러율, p95 |
+| `/tests/new` 새 테스트 | 이름·태그·설명, 에이전트 수(지금 쓸 수 있는 대수 표시)·리전·에이전트당 vuser, 스크립트·리비전·리소스, 대상 호스트(도메인=IP), 시간 또는 반복 횟수, 단계 램프업(처음 vuser, 증가량, 첫 대기, 간격)과 예상 그래프, 고급(샘플링 간격, 무시할 샘플, 순차 시작, 에러가 많아도 계속, param, 타임아웃, graceful stop, TLS 검증 생략), 스크립트 검증, 바로 시작 또는 예약 |
+| `/tests/:id` 실시간 | vuser, TPS·Peak TPS, MTT·MTTFB·p95, 성공·에러, 진행률. 요청별 표(최근 구간/누적), 7개 차트, 요청별 차트, 에이전트·대상 서버 상태와 차트, 진행 로그, 중지 |
+| `/tests/:id` 리포트 | 요약(vuser, 평균·Peak TPS, MTT·표준편차, MTTFB, 실행·성공·에러, 백분위, 실행 시간), 차트, 요청별 차트와 통계표, 상태 코드, 에러 종류, check, 스크립트 에러, 에이전트·대상 서버 모니터링(CPU, 메모리, 네트워크, 사용자 지표), 코멘트, 설정, 로그. JSON/CSV/로그/인쇄 내보내기, 복제 |
+| `/scripts` 스크립트 | 폴더 이동, 새 스크립트(URL, 메서드, 헤더, 쿠키, 파라미터, 본문으로 생성), 폴더 만들기, 리소스 올리기, 선택 삭제 |
+| `/scripts/edit` 편집 | Lua 편집기, 커밋 메시지와 저장(리비전 증가), 리비전 보기·되돌리기, 검증(vuser 1명으로 한 번 실행한 로그), 이 스크립트로 테스트 |
+| `/agents` 에이전트 | 상태, IP·포트, 리전, 버전(업데이트 필요 표시), CPU·메모리·네트워크, 실행 중인 테스트, 승인, 중지·업데이트, 새로고침 간격 |
+| `/agents/:id` | 에이전트 정보와 최근 5분 CPU·메모리·네트워크 차트 |
 
-차트는 네 개가 커서를 공유하고, 모든 차트에 표 보기가 있습니다. 축은 차트마다 하나뿐입니다.
+차트는 서로 커서를 공유하고, 드래그로 확대, 더블클릭으로 전체 보기입니다. 타임라인 차트에는 표 보기가 있고, 축은 차트마다 하나뿐입니다.
+
+## nGrinder 대응표
+
+nGrinder 프론트(`ngrinder-frontend/src/js/components`)의 perftest, script, agent 화면 항목과 비교했습니다.
+
+| nGrinder | sgrinder | |
+|---|---|---|
+| 목록: 상태, 이름, 스크립트, 시작 시각, 종료 조건, TPS, MTT, 에러율, vuser, 담당자 | 담당자만 빼고 전부, Peak TPS·p95 추가 | ✅ (담당자는 사용자 기능과 함께) |
+| 목록: 검색, 태그, 실행 중/예약 필터, 선택 삭제, 중지 | 전부 | ✅ |
+| 목록: 행마다 작은 TPS 차트 | 없음 | ⏳ |
+| 설정: 에이전트 수, 리전, 에이전트당 vuser, 전체 vuser | 전부 | ✅ |
+| 설정: 프로세스 수, 스레드 수 | 에이전트당 vuser 하나로 합침 (비동기 vuser 라 나눌 이유 없음) | 🔁 |
+| 설정: 스크립트, 리비전, 스크립트 리소스 | 전부 | ✅ |
+| 설정: 대상 호스트 (도메인, IP) | 전부, 대상 서버 모니터링에도 씀 | ✅ |
+| 설정: 시간(HH:MM:SS) 또는 실행 횟수 | 전부 ("1h30m" 형식) | ✅ |
+| 램프업: 사용, 프로세스/스레드 유형, 처음 수, 증가량, 첫 대기, 간격, 그래프 | 유형만 vuser 하나로, 나머지 전부 | 🔁 |
+| 고급: 샘플링 간격, 무시할 샘플, safe distribution, 에러가 많아도 계속, param | 전부, 타임아웃·graceful stop·TLS 추가 | ✅ |
+| 예약 실행, 복제, 태그, 설명 | 전부 | ✅ |
+| 실행: vuser, 프로세스·스레드 수, 실행 시간/횟수, TPS 그래프, 중지 | 프로세스·스레드 수 대신 에이전트×vuser | ✅ |
+| 실행: 샘플링 표(최근/누적): 테스트 ID, 이름, 성공, 에러, MTT, TPS, Peak TPS, MTTFB, 응답 바이트/초 | 전부 | ✅ |
+| 실행: 에이전트 상태, 대상 서버 상태 | 전부, 차트 추가 | ✅ |
+| 리포트: TPS, MTT, MTTFB, vuser, 에러 차트 + 테스트별 차트 | 전부, 백분위·응답 바이트 추가 | ✅ |
+| 리포트: 실행·성공 수, 에러, Peak TPS, MTT, 시작·종료, 무시한 샘플, 대상 호스트 | 전부, MTT 표준편차 추가 | ✅ |
+| 리포트: 대상 서버 CPU, 메모리, 받은/보낸 바이트, 사용자 지표 1~5 | 전부, 에이전트 모니터링도 같은 화면 | ✅ |
+| 리포트: CSV 다운로드, 로그, 코멘트 | 전부, JSON·인쇄 추가 | ✅ |
+| 스크립트: 목록(이름, 커밋, 수정일, 리비전, 크기), 폴더, 업로드, 삭제, 다운로드 | 다운로드는 편집기에서 복사 | ✅ |
+| 스크립트: URL·헤더·쿠키·파라미터·본문으로 만들기, 편집, 검증, 리비전 | 전부 (Groovy/Jython 대신 Lua) | ✅ |
+| 스크립트: GitHub 저장소 연동 | 없음 | ⏳ |
+| 에이전트: 상태, IP, 포트, 이름, 리전, 버전, 승인, 중지, 업데이트, CPU·메모리 상세 | 전부, 네트워크 추가 | ✅ |
+| 사용자 관리, 로그인, 공지, 시스템 설정, 스크립트 콘솔, 웹훅 | 없음 (README 로드맵 M3) | ⏳ |
+
+✅ 같음 · 🔁 sgrinder 방식으로 바꿈 · ⏳ 아직 없음
 
 ## 폴더 구조 (FSD)
 
 ```
 src/
   app/        진입점, 라우터, 전역 스타일, Provider
-  pages/      tests, new-test, test-detail
-  widgets/    app-header, test-table, test-composer, live-dashboard, report-view
-  features/   check-script, start-test, stop-test, export-report
-  entities/   test-run (조회 훅, 실시간 스토어, 상태 배지, 타임라인 차트)
+  pages/      tests, new-test, test-detail, scripts, script-edit, agents, agent-detail
+  widgets/    app-header, test-table, test-composer, live-dashboard, report-view,
+              script-browser, script-workbench, agent-table, agent-monitor
+  features/   configure-test, validate-script, start-test, stop-test, delete-tests,
+              test-comment, export-report, save-script, create-script, script-files, agent-control
+  entities/   test-run (조회, 실시간 스토어, 차트, 샘플링 표, 로그), monitor, script, agent
   shared/     api (계약 타입, HTTP 클라이언트, 목업 엔진), lib (포맷, 시계열), ui, config
 ```
 
@@ -60,35 +99,63 @@ src/
 
 ## 컨트롤 API 계약 (엔진이 구현할 것)
 
-엔진에는 아직 HTTP 서버가 없어서, 화면은 아래 계약을 지키는 목업(`src/shared/api/mock`)으로 개발했습니다. 엔진이 같은 계약으로 `sgrinder serve` 같은 명령을 내놓으면 `npm run dev:engine` 으로 바로 붙습니다. 타입 정의는 `src/shared/api/types.ts` 에 있고, `Tick`, `Report`, `LatencySummary`, `Options` 는 엔진 구조체를 serde 로 직렬화한 모양 그대로입니다.
+엔진에는 아직 HTTP 서버가 없어서, 화면은 아래 계약을 지키는 목업(`src/shared/api/mock`)으로 개발했습니다. 컨트롤러가 같은 계약으로 `sgrinder serve` 같은 명령을 내놓으면 `npm run dev:engine` 으로 바로 붙습니다. 타입 정의는 `src/shared/api/types.ts`, 메서드 목록은 `src/shared/api/client.ts` 에 있습니다. `Tick`, `Report`, `LatencySummary`, `Options` 는 엔진 구조체를 serde 로 직렬화한 모양에 필드를 더한 것입니다.
+
+엔진에 새로 필요한 값: Tick 의 `mean_ms`, `mttfb_ms`, `bytes`, `per_request`(요청 이름별 구간 값), LatencySummary 의 `stddev_ms`, `mttfb_ms`, `peak_rps`, Report 의 `monitors`. 단계 램프업, 샘플링 간격, 무시할 샘플, 대상 서버 모니터링, 에이전트, 스크립트 저장소는 컨트롤러(M1) 몫입니다.
+
+### 테스트
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
-| GET | `/api/tests` | | `TestRunSummary[]` (최신순, 타임라인 없음) |
-| POST | `/api/tests` | `{ name, script, overrides }` | `TestRun` (status `queued`) |
+| GET | `/api/tests?q=&tag=&filter=all\|running\|scheduled&page=&size=` | | `TestListPage` (`items`, `total`, `tags`) |
+| POST | `/api/tests` | `CreateTestRequest` (`name`, `description`, `tags`, `config`, `scheduled_at_unix_ms`) | `TestRun` (`queued` 또는 `scheduled`) |
 | GET | `/api/tests/:id` | | `TestRun` (끝났으면 `report` 포함) |
-| POST | `/api/tests/:id/stop` | | `204`. `running` → `stopping` → `stopped` |
-| POST | `/api/scripts/check` | `{ script }` | `{ ok: true, options }` 또는 `{ ok: false, error }` |
+| POST | `/api/tests/:id/stop` | | `204`. 실행 중이면 중지, 예약이면 취소 |
+| POST | `/api/tests/delete` | `{ ids }` | `204`. 실행 중인 테스트가 있으면 `409` |
+| PUT | `/api/tests/:id/comment` | `{ comment }` | `204` |
 | WS | `/api/tests/:id/live` | | `LiveEvent` 스트림 (아래) |
 
-`overrides` 는 CLI 플래그와 같은 의미입니다: `vusers`, `duration`, `ramp_up`, `iterations`, `graceful_stop`, `timeout`, `insecure`. 시간은 `"30s"`, `"5m"` 같은 문자열입니다.
+`config` 는 `TestConfig` 입니다: `agents`, `vusers_per_agent`, `region`, `script_path`, `script_revision`, `target_hosts[{domain, ip}]`, `threshold`(`duration`\|`iterations`), `duration`, `iterations`, `ramp_up{enabled, initial, step, initial_sleep, interval}`, `sampling_interval`, `ignore_samples`, `safe_distribution`, `ignore_too_many_errors`, `param`, `graceful_stop`, `timeout`, `insecure`.
 
-에러 응답은 `4xx/5xx` + `{ "error": "사람이 읽을 메시지" }` 입니다. 스크립트 검증 실패로 시작을 못 하면 `400` 입니다.
+상태: `scheduled` → `queued` → `running` → (`stopping`) → `finished` \| `stopped`. 시작 전에 실패하면 `failed`(`error` 에 이유), 예약을 취소하면 `canceled`.
 
-상태: `queued` → `running` → (`stopping`) → `finished` | `stopped`, 또는 시작 전에 실패하면 `failed` (`error` 에 이유).
+### 스크립트, 에이전트
+
+| 메서드 | 경로 | 요청 | 응답 |
+|---|---|---|---|
+| GET | `/api/scripts` | | `ScriptEntry[]` (파일과 폴더 전부) |
+| GET | `/api/scripts/file?path=&revision=` | | `ScriptFile` |
+| PUT | `/api/scripts/file` | `{ path, content, message }` | `{ revision }` |
+| POST | `/api/scripts/folder` | `{ path }` | `204` |
+| POST | `/api/scripts/delete` | `{ paths }` | `204` (폴더면 안의 것까지) |
+| GET | `/api/scripts/revisions?path=` | | `ScriptRevision[]` (최신순) |
+| POST | `/api/scripts/validate` | `{ content, target_hosts }` | `ScriptValidation` (`ok`, `log`, `options`) |
+| GET | `/api/agents` | | `Agent[]` |
+| PUT | `/api/agents/:id/approved` | `{ approved }` | `204` |
+| POST | `/api/agents/stop` · `/api/agents/update` | `{ ids }` | `204` |
+| GET | `/api/agents/:id/monitor` | | `MonitorSample[]` (최근 5분) |
+
+에러 응답은 `4xx/5xx` + `{ "error": "사람이 읽을 메시지" }` 입니다.
 
 ### WebSocket 메시지
 
 ```jsonc
-// 접속(재접속) 직후 한 번: 지금까지의 전체 타임라인
-{ "type": "snapshot", "test": TestRun, "timeline": Tick[] }
-// 1초마다 (엔진 runner.rs 의 Tick 그대로)
+// 접속(재접속) 직후 한 번: 지금까지의 전체 타임라인과 모니터 값
+{ "type": "snapshot", "test": TestRun, "timeline": Tick[], "monitors": MonitorSeries[] }
+// sampling_interval 마다
 { "type": "tick", "tick": { "elapsed_secs": 12, "active_vusers": 50, "target_vusers": 50,
   "requests": 9120, "errors": 3, "rps": 9120, "p50_ms": 4.1, "p95_ms": 11.2, "p99_ms": 19.8,
-  "failed_checks": 0, "new_script_errors": [] } }
+  "mean_ms": 5.0, "mttfb_ms": 3.2, "bytes": 4560000, "failed_checks": 0, "new_script_errors": [],
+  "per_request": { "home": { "requests": 4560, "errors": 1, "mean_ms": 4.2, "mttfb_ms": 2.9, "bytes": 1368000 } } } }
+// 에이전트·대상 서버 자원 사용량
+{ "type": "monitor", "kind": "target", "name": "api.shop.local",
+  "sample": { "elapsed_secs": 12, "cpu_pct": 41.5, "mem_used_bytes": 2.3e9, "mem_total_bytes": 1.6e10,
+              "rx_bps": 1.6e6, "tx_bps": 4.5e6, "custom": [24, 0] } }
+// 진행 메시지
+{ "type": "log", "entry": { "at_unix_ms": 1765850000000, "level": "info", "source": "agent-1", "message": "..." } }
 // 상태가 바뀔 때
 { "type": "status", "status": "stopping", "error": null }
-// 끝나면 마지막으로 한 번 (CLI --out JSON 과 같은 Report)
+// 끝나면 마지막으로 한 번 (CLI --out JSON 과 같은 Report + monitors)
 { "type": "report", "report": Report }
 ```
 

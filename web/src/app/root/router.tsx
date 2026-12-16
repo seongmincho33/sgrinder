@@ -2,6 +2,10 @@ import { createBrowserRouter } from 'react-router'
 import { TestsPage } from '@/pages/tests'
 import { NewTestPage } from '@/pages/new-test'
 import { TestDetailPage } from '@/pages/test-detail'
+import { ScriptsPage } from '@/pages/scripts'
+import { ScriptEditPage } from '@/pages/script-edit'
+import { AgentsPage } from '@/pages/agents'
+import { AgentDetailPage } from '@/pages/agent-detail'
 import { Layout } from './layout'
 
 export const router = createBrowserRouter([
@@ -11,6 +15,10 @@ export const router = createBrowserRouter([
       { path: '/', element: <TestsPage /> },
       { path: '/tests/new', element: <NewTestPage /> },
       { path: '/tests/:id', element: <TestDetailPage /> },
+      { path: '/scripts', element: <ScriptsPage /> },
+      { path: '/scripts/edit', element: <ScriptEditPage /> },
+      { path: '/agents', element: <AgentsPage /> },
+      { path: '/agents/:id', element: <AgentDetailPage /> },
     ],
   },
 ])

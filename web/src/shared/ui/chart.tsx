@@ -101,7 +101,7 @@ export function TimeSeriesChart({
         },
         axes: [
           { ...axis, values: (_u, ticks) => ticks.map((t) => latest.current.formatX(t)) },
-          { ...axis, size: 60, incrs: integer ? INT_INCRS : undefined, values: (_u, ticks) => ticks.map((t) => latest.current.formatY(t)) },
+          { ...axis, size: (_u: uPlot, values: string[]) => 16 + 6.5 * Math.max(4, ...(values ?? []).map((v) => v.length)), incrs: integer ? INT_INCRS : undefined, values: (_u, ticks) => ticks.map((t) => latest.current.formatY(t)) },
         ],
         series: [
           { label: '경과', value: (_u, v) => (v == null ? '-' : latest.current.formatX(v)) },

@@ -23,3 +23,5 @@
 
 .timeline-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
 .timeline-charts__table { max-height: 420px; overflow: auto; }
+.status-badge--scheduled .status-badge__dot { background: var(--series-3); }
+.status-badge--canceled .status-badge__dot { background: var(--text-3); }

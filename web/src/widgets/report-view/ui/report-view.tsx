@@ -1,6 +1,15 @@
-import { useMemo } from 'react'
-import { seriesFromTimeline, TimelineCharts } from '@/entities/test-run'
-import type { LatencySummary, Report } from '@/shared/api'
+import { useMemo, useState } from 'react'
+import {
+  ConfigSummary,
+  LogList,
+  RequestCharts,
+  requestSeriesFromTimeline,
+  seriesFromTimeline,
+  TimelineCharts,
+} from '@/entities/test-run'
+import { MonitorCharts } from '@/entities/monitor'
+import { CommentEditor } from '@/features/test-comment'
+import type { LatencySummary, Report, TestRun } from '@/shared/api'
 import { Alert, Card, Stat } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 import './report-view.css'
@@ -9,21 +18,34 @@ const END_REASON: Record<string, string> = {
   duration: '설정한 시간이 끝나서 종료',
   iterations: '반복 횟수를 모두 채워서 종료',
   interrupted: '사용자가 중지',
+  too_many_errors: '에러가 너무 많아 자동 중지',
 }
 
-export function ReportView({ report: r, testId }: { report: Report; testId: string }) {
+/**
+ * 끝난 테스트의 리포트. nGrinder 의 요약·상세 리포트 항목(vuser, TPS, Peak TPS, MTT, MTTFB,
+ * 실행/성공/에러 수, 테스트별 차트, 에이전트·대상 서버 모니터, 로그, 코멘트)을 한 화면에.
+ */
+export function ReportView({ test, report: r }: { test: TestRun; report: Report }) {
   const series = useMemo(() => seriesFromTimeline(r.timeline), [r])
+  const perRequest = useMemo(() => requestSeriesFromTimeline(r.timeline), [r])
+  const monitors = r.monitors ?? []
+  const [mon, setMon] = useState(0)
   const t = r.total
+  const c = test.config
   const errRate = ratio(t.errors, t.count)
   const checks = Object.entries(r.checks)
   const scriptErrors = Object.entries(r.script_errors).sort((a, b) => b[1] - a[1])
   const requests = Object.entries(r.requests).sort((a, b) => b[1].count - a[1].count)
+  const counted = Math.max(1, r.duration_secs - c.ignore_samples * c.sampling_interval)
+  const syncKey = `report-${test.id}`
+  const picked = monitors[mon] ?? monitors[0]
 
   return (
     <div className="report">
       <p className="report__meta">
-        {fmtDateTime(r.started_at_unix_ms)} 시작 · {fmtClock(r.duration_secs)} 동안 · {END_REASON[r.end_reason] ?? r.end_reason} · 반복{' '}
-        {fmtInt(r.iterations)}회
+        {fmtDateTime(r.started_at_unix_ms)} 시작 · {fmtDateTime(r.started_at_unix_ms + r.duration_secs * 1000)} 종료 ·{' '}
+        {fmtClock(r.duration_secs)} 동안 · {END_REASON[r.end_reason] ?? r.end_reason}
+        {c.ignore_samples > 0 && ` · 처음 ${c.ignore_samples}개 샘플은 통계에서 제외`}
       </p>
       {r.hard_stopped && (
         <Alert>일부 반복이 graceful_stop({r.options.graceful_stop}) 안에 끝나지 않아 강제로 끊겼습니다. 마지막 구간 수치는 조금 적게 잡혔을 수 있습니다.</Alert>
@@ -31,26 +53,33 @@ export function ReportView({ report: r, testId }: { report: Report; testId: stri
 
       <div className="report__stats">
         <Card>
-          <Stat label="총 요청" value={fmtCompact(t.count)} hint={`전송 ${fmtBytes(t.bytes)}`} />
+          <Stat label="vuser" value={fmtInt(c.agents * c.vusers_per_agent)} hint={`에이전트 ${c.agents}대 × ${c.vusers_per_agent}명`} />
         </Card>
         <Card>
-          <Stat label="평균 TPS" value={fmtCompact(r.rps)} hint={`vuser ${fmtInt(r.options.vusers)}명`} />
+          <Stat label="평균 TPS" value={fmtCompact(r.rps)} hint={`Peak ${fmtCompact(t.peak_rps)}`} />
         </Card>
         <Card>
-          <Stat label="에러율" value={fmtPct(errRate)} tone={errRate >= 0.01 ? 'critical' : undefined} hint={`${fmtInt(t.errors)}건`} />
+          <Stat label="평균 응답 시간 (MTT)" value={fmtMs(t.mean_ms)} hint={`표준편차 ${fmtMs(t.stddev_ms)}`} />
         </Card>
         <Card>
-          <Stat label="p50" value={fmtMs(t.p50_ms)} hint={`평균 ${fmtMs(t.mean_ms)}`} />
+          <Stat label="MTTFB" value={fmtMs(t.mttfb_ms)} hint="첫 바이트까지 평균" />
         </Card>
         <Card>
-          <Stat label="p95" value={fmtMs(t.p95_ms)} hint={`p90 ${fmtMs(t.p90_ms)}`} />
+          <Stat label="실행한 요청" value={fmtCompact(t.count)} hint={`성공 ${fmtCompact(t.count - t.errors)} · 반복 ${fmtCompact(r.iterations)}`} />
         </Card>
         <Card>
-          <Stat label="p99" value={fmtMs(t.p99_ms)} hint={`최대 ${fmtMs(t.max_ms)}`} />
+          <Stat label="에러" value={fmtCompact(t.errors)} tone={errRate >= 0.01 ? 'critical' : undefined} hint={`에러율 ${fmtPct(errRate)}`} />
+        </Card>
+        <Card>
+          <Stat label="응답 시간 p50" value={fmtMs(t.p50_ms)} hint={`p95 ${fmtMs(t.p95_ms)} · p99 ${fmtMs(t.p99_ms)}`} />
+        </Card>
+        <Card>
+          <Stat label="실행 시간" value={fmtClock(r.duration_secs)} hint={`받은 데이터 ${fmtBytes(t.bytes)}`} />
         </Card>
       </div>
 
-      <TimelineCharts series={series} version={series.version} syncKey={`report-${testId}`} />
+      <TimelineCharts series={series} version={series.version} syncKey={syncKey} />
+      <RequestCharts perRequest={perRequest} version={series.version} syncKey={syncKey} />
 
       <Card title="요청별 통계" sub="백분위는 요청별 HDR 히스토그램을 병합해서 계산">
         <div className="table-wrap">
@@ -58,23 +87,28 @@ export function ReportView({ report: r, testId }: { report: Report; testId: stri
             <thead>
               <tr>
                 <th>요청</th>
-                <th className="num">횟수</th>
-                <th className="num">TPS</th>
+                <th className="num">성공</th>
+                <th className="num">에러</th>
                 <th className="num">에러율</th>
-                <th className="num">평균</th>
+                <th className="num">TPS</th>
+                <th className="num">Peak TPS</th>
+                <th className="num">MTT</th>
+                <th className="num">표준편차</th>
+                <th className="num">MTTFB</th>
                 <th className="num">최소</th>
                 <th className="num">p50</th>
                 <th className="num">p90</th>
                 <th className="num">p95</th>
                 <th className="num">p99</th>
                 <th className="num">최대</th>
+                <th className="num">받은 데이터</th>
               </tr>
             </thead>
             <tbody>
               {requests.map(([name, m]) => (
-                <Row key={name} name={name} m={m} secs={r.duration_secs} />
+                <Row key={name} name={name} m={m} secs={counted} />
               ))}
-              <Row name="전체" m={t} secs={r.duration_secs} strong />
+              <Row name="전체" m={t} secs={counted} strong />
             </tbody>
           </table>
         </div>
@@ -102,13 +136,13 @@ export function ReportView({ report: r, testId }: { report: Report; testId: stri
                 </tr>
               </thead>
               <tbody>
-                {checks.map(([name, c]) => {
-                  const rate = ratio(c.passes, c.passes + c.fails)
+                {checks.map(([name, ck]) => {
+                  const rate = ratio(ck.passes, ck.passes + ck.fails)
                   return (
                     <tr key={name}>
                       <td>{name}</td>
-                      <td className="num">{fmtInt(c.passes)}</td>
-                      <td className="num">{fmtInt(c.fails)}</td>
+                      <td className="num">{fmtInt(ck.passes)}</td>
+                      <td className="num">{fmtInt(ck.fails)}</td>
                       <td className="num" style={rate < 1 ? { color: 'var(--critical-text)' } : undefined}>
                         {fmtPct(rate)}
                       </td>
@@ -138,15 +172,35 @@ export function ReportView({ report: r, testId }: { report: Report; testId: stri
         </Card>
       )}
 
-      <Card title="실행 옵션">
-        <dl className="report__options">
-          {Object.entries(r.options).map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v === null ? '-' : String(v)}</dd>
-            </div>
-          ))}
-        </dl>
+      {picked && (
+        <Card
+          title="모니터링"
+          sub="에이전트와 대상 서버의 CPU, 메모리, 네트워크"
+          actions={
+            <select className="input" aria-label="모니터 대상" value={mon} onChange={(e) => setMon(Number(e.target.value))}>
+              {monitors.map((m, i) => (
+                <option key={m.kind + m.name} value={i}>
+                  {m.kind === 'agent' ? '에이전트' : '대상 서버'}: {m.name}
+                </option>
+              ))}
+            </select>
+          }
+        >
+          <MonitorCharts samples={picked.samples} syncKey={syncKey} />
+        </Card>
+      )}
+
+      <div className="report__grid">
+        <Card title="코멘트">
+          <CommentEditor id={test.id} initial={test.comment} />
+        </Card>
+        <Card title="테스트 설정">
+          <ConfigSummary config={c} revision={test.script_revision} />
+        </Card>
+      </div>
+
+      <Card title="로그">
+        <LogList logs={test.logs} />
       </Card>
     </div>
   )
@@ -157,18 +211,23 @@ function Row({ name, m, secs, strong }: { name: string; m: LatencySummary; secs:
   return (
     <tr style={strong ? { fontWeight: 600 } : undefined}>
       <td>{name}</td>
-      <td className="num">{fmtInt(m.count)}</td>
-      <td className="num">{fmtCompact(secs ? m.count / secs : 0)}</td>
+      <td className="num">{fmtInt(m.count - m.errors)}</td>
+      <td className="num">{fmtInt(m.errors)}</td>
       <td className="num" style={e >= 0.01 ? { color: 'var(--critical-text)' } : undefined}>
         {fmtPct(e)}
       </td>
+      <td className="num">{fmtCompact(m.count / secs)}</td>
+      <td className="num">{fmtCompact(m.peak_rps)}</td>
       <td className="num">{fmtMs(m.mean_ms)}</td>
+      <td className="num">{fmtMs(m.stddev_ms)}</td>
+      <td className="num">{fmtMs(m.mttfb_ms)}</td>
       <td className="num">{fmtMs(m.min_ms)}</td>
       <td className="num">{fmtMs(m.p50_ms)}</td>
       <td className="num">{fmtMs(m.p90_ms)}</td>
       <td className="num">{fmtMs(m.p95_ms)}</td>
       <td className="num">{fmtMs(m.p99_ms)}</td>
       <td className="num">{fmtMs(m.max_ms)}</td>
+      <td className="num">{fmtBytes(m.bytes)}</td>
     </tr>
   )
 }

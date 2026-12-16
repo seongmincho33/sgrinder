@@ -1,62 +1,176 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { isActive, type TestListQuery, type TestRunSummary } from '@/shared/api'
 import { StatusBadge, useTestList } from '@/entities/test-run'
-import { Alert, Empty } from '@/shared/ui'
-import { fmtClock, fmtCompact, fmtDateTime, fmtMs, fmtPct, ratio } from '@/shared/lib'
+import { DeleteTestsButton } from '@/features/delete-tests'
+import { StopTestButton } from '@/features/stop-test'
+import { Alert, Button, Empty } from '@/shared/ui'
+import { fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
+const PAGE = 15
+const FILTERS = [
+  ['all', '전체'],
+  ['running', '실행 중'],
+  ['scheduled', '예약'],
+] as const
+
+/** 테스트 목록: 검색, 태그, 실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소. */
 export function TestTable() {
-  const { data, error, isPending } = useTestList()
-  if (error) return <Alert tone="critical">목록을 불러오지 못했습니다: {error.message}</Alert>
-  if (isPending) return <Empty>불러오는 중…</Empty>
-  if (!data.length)
-    return (
-      <Empty>
-        아직 테스트가 없습니다. <Link to="/tests/new">새 테스트</Link>를 만들어 보세요.
-      </Empty>
-    )
+  const [q, setQ] = useState<TestListQuery>({ filter: 'all', page: 0, size: PAGE })
+  const [text, setText] = useState('')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const { data, error, isPending } = useTestList(q)
+  const set = (patch: Partial<TestListQuery>) => (setQ({ ...q, page: 0, ...patch }), setSelected(new Set()))
+  const toggle = (id: string) => {
+    const s = new Set(selected)
+    if (s.has(id)) s.delete(id)
+    else s.add(id)
+    setSelected(s)
+  }
+  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1
+
   return (
-    <div className="table-wrap">
-      <table className="table">
-        <thead>
-          <tr>
-            <th>이름</th>
-            <th>상태</th>
-            <th>시작</th>
-            <th className="num">vuser</th>
-            <th className="num">시간</th>
-            <th className="num">평균 TPS</th>
-            <th className="num">요청</th>
-            <th className="num">에러율</th>
-            <th className="num">p95</th>
-            <th className="num">p99</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((t) => {
-            const s = t.summary
-            const errRate = s ? ratio(s.errors, s.requests) : 0
-            return (
-              <tr key={t.id}>
-                <td>
-                  <Link to={`/tests/${t.id}`}>{t.name}</Link>
-                </td>
-                <td>
-                  <StatusBadge status={t.status} />
-                </td>
-                <td>{fmtDateTime(t.created_at_unix_ms)}</td>
-                <td className="num">{t.options.vusers}</td>
-                <td className="num">{s ? fmtClock(s.duration_secs) : '-'}</td>
-                <td className="num">{s ? fmtCompact(s.rps) : '-'}</td>
-                <td className="num">{s ? fmtCompact(s.requests) : '-'}</td>
-                <td className="num" style={errRate >= 0.01 ? { color: 'var(--critical-text)' } : undefined}>
-                  {s ? fmtPct(errRate) : '-'}
-                </td>
-                <td className="num">{s ? fmtMs(s.p95_ms) : '-'}</td>
-                <td className="num">{s ? fmtMs(s.p99_ms) : '-'}</td>
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div className="toolbar">
+        <form
+          className="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault()
+            set({ q: text })
+          }}
+        >
+          <input className="input" type="search" placeholder="이름, 설명, 스크립트 검색" aria-label="검색" value={text} onChange={(e) => setText(e.target.value)} />
+          <Button size="sm" type="submit">
+            검색
+          </Button>
+        </form>
+        <select className="input" aria-label="태그" value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
+          <option value="">모든 태그</option>
+          {data?.tags.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        {FILTERS.map(([v, label]) => (
+          <button key={v} type="button" className="chip" aria-pressed={q.filter === v} onClick={() => set({ filter: v })}>
+            {label}
+          </button>
+        ))}
+        <span style={{ marginLeft: 'auto' }}>
+          <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} />
+        </span>
+      </div>
+
+      {error ? (
+        <Alert tone="critical">목록을 불러오지 못했습니다: {error.message}</Alert>
+      ) : isPending ? (
+        <Empty>불러오는 중…</Empty>
+      ) : !data.items.length ? (
+        <Empty>
+          조건에 맞는 테스트가 없습니다. <Link to="/tests/new">새 테스트</Link>를 만들어 보세요.
+        </Empty>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label="모두 선택"
+                    checked={data.items.length > 0 && data.items.every((t) => selected.has(t.id))}
+                    onChange={(e) => setSelected(e.target.checked ? new Set(data.items.map((t) => t.id)) : new Set())}
+                  />
+                </th>
+                <th>상태</th>
+                <th>이름</th>
+                <th>스크립트</th>
+                <th>시작</th>
+                <th>종료 조건</th>
+                <th className="num">vuser</th>
+                <th className="num">TPS</th>
+                <th className="num">Peak TPS</th>
+                <th className="num">MTT</th>
+                <th className="num">에러율</th>
+                <th className="num">p95</th>
+                <th />
               </tr>
-            )
-          })}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {data.items.map((t) => (
+                <Row key={t.id} t={t} checked={selected.has(t.id)} onCheck={() => toggle(t.id)} onTag={(tag) => set({ tag })} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {data && data.total > PAGE && (
+        <div className="pager">
+          <span>
+            {fmtInt(data.total)}개 중 {(q.page ?? 0) * PAGE + 1}–{Math.min(data.total, ((q.page ?? 0) + 1) * PAGE)}
+          </span>
+          <Button size="sm" disabled={!q.page} onClick={() => setQ({ ...q, page: (q.page ?? 0) - 1 })}>
+            이전
+          </Button>
+          <Button size="sm" disabled={(q.page ?? 0) + 1 >= pages} onClick={() => setQ({ ...q, page: (q.page ?? 0) + 1 })}>
+            다음
+          </Button>
+        </div>
+      )}
     </div>
+  )
+}
+
+function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boolean; onCheck(): void; onTag(tag: string): void }) {
+  const s = t.summary
+  const errRate = s ? ratio(s.errors, s.requests) : 0
+  const c = t.config
+  const when = t.status === 'scheduled' ? t.scheduled_at_unix_ms : (t.started_at_unix_ms ?? t.created_at_unix_ms)
+  return (
+    <tr>
+      <td>
+        <input type="checkbox" aria-label={`${t.name} 선택`} checked={checked} onChange={onCheck} />
+      </td>
+      <td>
+        <StatusBadge status={t.status} />
+      </td>
+      <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
+        <Link to={`/tests/${t.id}`}>{t.name}</Link>
+        {t.tags.length > 0 && (
+          <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+            {t.tags.map((tag) => (
+              <button key={tag} type="button" className="chip" onClick={() => onTag(tag)}>
+                {tag}
+              </button>
+            ))}
+          </div>
+        )}
+      </td>
+      <td className="mono">{t.script_path}</td>
+      <td>
+        {when ? fmtDateTime(when) : '-'}
+        {t.status === 'scheduled' && <div className="card__sub">예약</div>}
+      </td>
+      <td>{c.threshold === 'duration' ? c.duration : `${c.iterations}회`}</td>
+      <td className="num">
+        {fmtInt(c.agents * c.vusers_per_agent)}
+        <div className="card__sub">
+          {c.agents}×{c.vusers_per_agent}
+        </div>
+      </td>
+      <td className="num">{s ? fmtCompact(s.rps) : '-'}</td>
+      <td className="num">{s ? fmtCompact(s.peak_rps) : '-'}</td>
+      <td className="num">{s ? fmtMs(s.mean_ms) : '-'}</td>
+      <td className="num" style={errRate >= 0.01 ? { color: 'var(--critical-text)' } : undefined}>
+        {s ? fmtPct(errRate) : '-'}
+      </td>
+      <td className="num">{s ? fmtMs(s.p95_ms) : '-'}</td>
+      <td>
+        {(isActive(t.status) || t.status === 'scheduled') && (
+          <StopTestButton id={t.id} scheduled={t.status === 'scheduled'} disabled={t.status === 'stopping'} />
+        )}
+        {s && <span className="card__sub">{fmtClock(s.duration_secs)}</span>}
+      </td>
+    </tr>
   )
 }
