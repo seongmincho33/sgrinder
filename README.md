@@ -25,6 +25,56 @@ cargo build --release
 
 `--out`으로 저장한 JSON에는 요약과 1초 단위 타임라인이 모두 들어 있습니다.
 
+## Docker Compose 로 띄우기
+
+nGrinder 와 같은 배치입니다. **컨트롤러** 한 대(웹 UI, 스크립트 저장소, 결과 집계)와 부하를 만드는 **에이전트** 여러 대.
+
+```bash
+docker compose up -d --build --scale agent=3          # http://localhost:7777
+docker compose --profile demo up -d --scale agent=3   # 연습용 대상 서버(target:8080)까지
+docker compose logs -f controller
+docker compose down                                   # 데이터는 sgrinder-data 볼륨에 남음
+```
+
+- 이미지 하나(`sgrinder:local`, 약 50 MB)를 역할만 바꿔 씁니다: `serve`, `agent`, `target`, `run`. 웹 → Rust → distroless 3단계 빌드입니다.
+- 에이전트는 컨트롤러의 7777 포트로 **나가는 연결 하나(WebSocket)**만 엽니다. 에이전트 쪽에 열어 둘 포트가 없어서 방화벽·NAT 뒤에 둬도 됩니다.
+- 에이전트들의 1초 구간 HDR 히스토그램을 컨트롤러가 그대로 합칩니다. 에이전트가 몇 대든 p95/p99 가 정확합니다.
+- 컨트롤러와 연결이 끊긴 에이전트는 테스트를 바로 멈춥니다. 감시 없이 부하가 계속 나가는 일이 없습니다.
+
+### 다른 서버에서 에이전트만 띄우기
+
+대상 서버 가까이에 있는 머신에서:
+
+```bash
+# 이미지를 옮기거나 (컨트롤러 쪽에서)
+docker save sgrinder:local | ssh load-01 docker load
+# 그 머신에서 저장소를 받아 --build 로 직접 빌드해도 됩니다
+SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
+  docker compose -f compose.agent.yml up -d --scale agent=4
+```
+
+`SGRINDER_AGENT_NAME` 으로 화면에 보일 이름을 정할 수 있습니다(기본: 컨테이너 호스트 이름). 리전을 붙여 두면 새 테스트 화면에서 리전으로 에이전트를 고를 수 있습니다. 컨트롤러에 `SGRINDER_REQUIRE_APPROVAL=true` 를 주면 새 에이전트는 에이전트 화면에서 승인해야 일을 받습니다.
+
+### 바이너리로 직접
+
+```bash
+sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
+sgrinder agent --controller http://127.0.0.1:7777 --region seoul
+```
+
+| 환경 변수 | 명령 | 뜻 |
+|---|---|---|
+| `SGRINDER_LISTEN` | serve | 들을 주소 (기본 `127.0.0.1:7777`, 이미지는 `0.0.0.0:7777`) |
+| `SGRINDER_WEB_DIR` | serve | 빌드된 웹 UI 폴더. 없으면 API 만 |
+| `SGRINDER_DATA_DIR` | serve | 스크립트와 끝난 테스트 저장 위치. 없으면 메모리에만 |
+| `SGRINDER_REQUIRE_APPROVAL` | serve | 새 에이전트 승인 필요 |
+| `SGRINDER_CONTROLLER` | agent | 컨트롤러 주소 |
+| `SGRINDER_REGION` / `SGRINDER_AGENT_NAME` | agent | 리전, 이름 |
+
+### 컨트롤러가 아직 안 하는 것
+
+웹 화면의 설정 중 아래는 받기만 하고 아직 반영하지 않습니다: 대상 호스트 IP 고정, `param`, MTTFB(0 으로 표시), 대상 서버 모니터링, 에이전트 자동 업데이트. 단계 램프업은 엔진이 선형 램프업만 지원해서 "모든 vuser 가 뜰 때까지 걸리는 시간"으로 바꿔 씁니다. 테스트 기록은 끝난 뒤 `data/tests/*.json` 에 저장되며, 실행 중에 컨트롤러가 재시작되면 그 테스트는 실패로 남습니다.
+
 ## 스크립트 (Lua 5.4)
 
 ```lua
@@ -74,6 +124,11 @@ crates/engine   부하 생성 엔진 (라이브러리)
   runner.rs     램프업, 1초 통계 수집, 2단계 종료(graceful → hard)
   stats.rs      샤딩된 HDR 히스토그램 기록기
   target.rs     테스트용 HTTP 서버
+crates/controller  컨트롤러(`serve`: 웹 UI, 컨트롤 API)와 에이전트(`agent`)
+  server.rs     API, 테스트 배분, 에이전트 히스토그램 병합
+  agent.rs      컨트롤러에 접속해 엔진 실행
+  protocol.rs   에이전트 ↔ 컨트롤러 메시지
+  scripts.rs    리비전이 있는 스크립트 저장소
 crates/cli      `sgrinder` 명령
 ```
 
@@ -86,8 +141,8 @@ crates/cli      `sgrinder` 명령
 
 ## 로드맵
 
-1. **M0 (현재)** 단일 머신 엔진, Lua 스크립트, 정확한 통계, 확실한 종료
-2. **M1** 컨트롤러와 에이전트 분산 실행 (gRPC 단일 포트, 에이전트가 먼저 접속)
+1. **M0** 단일 머신 엔진, Lua 스크립트, 정확한 통계, 확실한 종료
+2. **M1 (진행 중)** 컨트롤러와 에이전트 분산 실행. 최소 버전이 있음: 단일 포트, 에이전트가 먼저 접속(WebSocket), Docker Compose
 3. **M2** 웹 UI: 스크립트 편집과 검증, 실시간 대시보드, 리포트
 4. **M3** 사용자와 권한, 테스트 이력과 비교, 예약 실행
 5. **M4** 대상 서버 모니터링, HAR 가져오기, Prometheus 내보내기

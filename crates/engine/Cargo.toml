@@ -11,6 +11,7 @@ tokio-util.workspace = true
 mlua.workspace = true
 reqwest.workspace = true
 hdrhistogram.workspace = true
+base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 humantime.workspace = true

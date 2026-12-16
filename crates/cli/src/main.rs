@@ -24,6 +24,36 @@ enum Cmd {
         #[arg(long, default_value = "127.0.0.1:8080")]
         listen: SocketAddr,
     },
+    /// Run the controller: web UI, control API, and the endpoint agents connect to.
+    Serve {
+        #[arg(long, env = "SGRINDER_LISTEN", default_value = "127.0.0.1:7777")]
+        listen: SocketAddr,
+        /// Built web UI to serve (web/dist).
+        #[arg(long, env = "SGRINDER_WEB_DIR")]
+        web_dir: Option<PathBuf>,
+        /// Directory for scripts and test results. Without it nothing survives a restart.
+        #[arg(long, env = "SGRINDER_DATA_DIR")]
+        data_dir: Option<PathBuf>,
+        /// New agents must be approved in the UI before they receive tests.
+        #[arg(long, env = "SGRINDER_REQUIRE_APPROVAL")]
+        require_approval: bool,
+    },
+    /// Run an agent that generates load for a controller.
+    Agent {
+        /// Controller URL, e.g. http://controller:7777
+        #[arg(
+            long,
+            env = "SGRINDER_CONTROLLER",
+            default_value = "http://127.0.0.1:7777"
+        )]
+        controller: String,
+        /// Agent name shown in the UI (default: host name).
+        #[arg(long, env = "SGRINDER_AGENT_NAME")]
+        name: Option<String>,
+        /// Region label used to pick agents for a test.
+        #[arg(long, env = "SGRINDER_REGION", default_value = "default")]
+        region: String,
+    },
 }
 
 #[derive(clap::Args)]
@@ -97,6 +127,47 @@ async fn real_main(cli: Cli) -> Result<i32> {
             Ok(0)
         }
         Cmd::Run(a) => cmd_run(a).await,
+        Cmd::Serve {
+            listen,
+            web_dir,
+            data_dir,
+            require_approval,
+        } => {
+            sgrinder_controller::server::serve(sgrinder_controller::server::ServeConfig {
+                listen,
+                web_dir,
+                data_dir,
+                require_approval,
+            })
+            .await?;
+            Ok(0)
+        }
+        Cmd::Agent {
+            controller,
+            name,
+            region,
+        } => {
+            let name = name
+                .or_else(|| std::env::var("HOSTNAME").ok())
+                .or_else(|| {
+                    std::fs::read_to_string("/etc/hostname")
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "agent".into());
+            let agent =
+                sgrinder_controller::agent::run_agent(sgrinder_controller::agent::AgentConfig {
+                    controller,
+                    name,
+                    region,
+                });
+            tokio::select! {
+                r = agent => r?,
+                _ = sgrinder_controller::shutdown_signal() => {}
+            }
+            Ok(0)
+        }
     }
 }
 

@@ -97,9 +97,9 @@ src/
 2. React 에는 작은 상태 객체만 알리고, 차트는 버전 숫자가 바뀔 때만 `requestAnimationFrame` 에서 `uPlot.setData` 한 번
 3. uPlot 은 캔버스라 1시간(3,600점) × 4개 차트도 가벼움. 사용자가 확대해 둔 범위는 새 데이터가 와도 유지
 
-## 컨트롤 API 계약 (엔진이 구현할 것)
+## 컨트롤 API 계약
 
-엔진에는 아직 HTTP 서버가 없어서, 화면은 아래 계약을 지키는 목업(`src/shared/api/mock`)으로 개발했습니다. 컨트롤러가 같은 계약으로 `sgrinder serve` 같은 명령을 내놓으면 `npm run dev:engine` 으로 바로 붙습니다. 타입 정의는 `src/shared/api/types.ts`, 메서드 목록은 `src/shared/api/client.ts` 에 있습니다. `Tick`, `Report`, `LatencySummary`, `Options` 는 엔진 구조체를 serde 로 직렬화한 모양에 필드를 더한 것입니다.
+화면은 아래 계약을 지키는 목업(`src/shared/api/mock`)으로 개발했고, `sgrinder serve`(`crates/controller`)가 같은 계약을 구현합니다. `sgrinder serve` 를 띄우고 `npm run dev:engine` 으로 붙거나, 저장소 루트에서 `docker compose up` 하면 컨트롤러가 빌드된 화면을 직접 내놓습니다. 타입 정의는 `src/shared/api/types.ts`, 메서드 목록은 `src/shared/api/client.ts` 에 있습니다. `Tick`, `Report`, `LatencySummary`, `Options` 는 엔진 구조체를 serde 로 직렬화한 모양에 필드를 더한 것입니다.
 
 엔진에 새로 필요한 값: Tick 의 `mean_ms`, `mttfb_ms`, `bytes`, `per_request`(요청 이름별 구간 값), LatencySummary 의 `stddev_ms`, `mttfb_ms`, `peak_rps`, Report 의 `monitors`. 단계 램프업, 샘플링 간격, 무시할 샘플, 대상 서버 모니터링, 에이전트, 스크립트 저장소는 컨트롤러(M1) 몫입니다.
 

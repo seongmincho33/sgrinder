@@ -1,0 +1,215 @@
+//! `sgrinder agent`: connects to a controller and runs tests on its behalf.
+//!
+//! The agent only makes an outbound connection, reconnects with backoff when the
+//! controller goes away, and cancels a running test if it loses the controller, so a
+//! load test can never keep running unsupervised.
+
+use crate::protocol::{ToAgent, ToController, PROTOCOL_VERSION};
+use crate::sysmon::SysMon;
+use anyhow::{Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use sgrinder_engine::runner::CancelToken;
+use sgrinder_engine::stats::wire;
+use sgrinder_engine::{run_with_intervals, Options, RunConfig};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+
+pub struct AgentConfig {
+    /// Controller base URL, e.g. `http://controller:7777`.
+    pub controller: String,
+    pub name: String,
+    pub region: String,
+}
+
+/// Runs forever, reconnecting as needed. Returns only on a shutdown request.
+pub async fn run_agent(cfg: AgentConfig) -> Result<()> {
+    let url = ws_url(&cfg.controller)?;
+    let mut backoff = 1u64;
+    loop {
+        match session(&url, &cfg).await {
+            Ok(true) => {
+                eprintln!("controller asked this agent to shut down");
+                return Ok(());
+            }
+            Ok(false) => {
+                eprintln!("disconnected from controller");
+                backoff = 1;
+            }
+            Err(e) => eprintln!("cannot reach controller at {url}: {e:#}"),
+        }
+        eprintln!("reconnecting in {backoff}s");
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff = (backoff * 2).min(10);
+    }
+}
+
+fn ws_url(base: &str) -> Result<String> {
+    let base = base.trim_end_matches('/');
+    let rest = if let Some(r) = base.strip_prefix("http://") {
+        format!("ws://{r}")
+    } else if let Some(r) = base.strip_prefix("https://") {
+        format!("wss://{r}")
+    } else if base.starts_with("ws://") || base.starts_with("wss://") {
+        base.to_string()
+    } else {
+        format!("ws://{base}")
+    };
+    Ok(format!("{rest}/api/agents/connect"))
+}
+
+struct Running {
+    test_id: String,
+    cancel: CancelToken,
+}
+
+/// One connection. Returns Ok(true) if the controller asked us to exit.
+async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
+    let (ws, _) = tokio_tungstenite::connect_async(url)
+        .await
+        .context("connect failed")?;
+    let (mut sink, mut stream) = ws.split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<ToController>();
+
+    out_tx.send(ToController::Hello {
+        protocol: PROTOCOL_VERSION,
+        name: cfg.name.clone(),
+        region: cfg.region.clone(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+    })?;
+
+    // Writer task.
+    let writer = tokio::spawn(async move {
+        while let Some(m) = out_rx.recv().await {
+            let Ok(text) = serde_json::to_string(&m) else {
+                continue;
+            };
+            if sink.send(Message::Text(text.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    // Resource reporter.
+    let status_tx = out_tx.clone();
+    let reporter = tokio::spawn(async move {
+        let mut mon = SysMon::new();
+        let mut t = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            t.tick().await;
+            let s = mon.sample();
+            if status_tx
+                .send(ToController::Status {
+                    cpu_pct: s.cpu_pct,
+                    mem_used_bytes: s.mem_used,
+                    mem_total_bytes: s.mem_total,
+                    rx_bps: s.rx_bps,
+                    tx_bps: s.tx_bps,
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let mut running: Option<Running> = None;
+    let mut shutdown = false;
+    while let Some(msg) = stream.next().await {
+        let text = match msg {
+            Ok(Message::Text(t)) => t,
+            Ok(Message::Close(_)) | Err(_) => break,
+            Ok(_) => continue,
+        };
+        let Ok(cmd) = serde_json::from_str::<ToAgent>(&text) else {
+            eprintln!("ignoring unknown message from controller");
+            continue;
+        };
+        match cmd {
+            ToAgent::Welcome { id } => eprintln!("connected to {url} as {id}"),
+            ToAgent::Start {
+                test_id,
+                script,
+                options,
+            } => {
+                if let Some(r) = &running {
+                    if !r.cancel.is_cancelled() {
+                        let _ = out_tx.send(ToController::Done {
+                            test_id,
+                            end_reason: "rejected".into(),
+                            hard_stopped: false,
+                            error: Some(format!("agent is busy with test {}", r.test_id)),
+                        });
+                        continue;
+                    }
+                }
+                let cancel = CancelToken::new();
+                running = Some(Running {
+                    test_id: test_id.clone(),
+                    cancel: cancel.clone(),
+                });
+                eprintln!("starting test {test_id} with {} vusers", options.vusers);
+                let opts: Options = (&options).into();
+                let tx = out_tx.clone();
+                tokio::spawn(async move {
+                    let tick_tx = tx.clone();
+                    let tid = test_id.clone();
+                    let res = run_with_intervals(
+                        RunConfig {
+                            source: script,
+                            chunk_name: format!("@{test_id}"),
+                            options: opts,
+                        },
+                        cancel.clone(),
+                        move |t, iv| {
+                            let _ = tick_tx.send(ToController::Tick {
+                                test_id: tid.clone(),
+                                active_vusers: t.active_vusers,
+                                interval: wire::encode(iv),
+                            });
+                        },
+                    )
+                    .await;
+                    let done = match res {
+                        Ok(r) => ToController::Done {
+                            test_id: test_id.clone(),
+                            end_reason: r.end_reason,
+                            hard_stopped: r.hard_stopped,
+                            error: None,
+                        },
+                        Err(e) => ToController::Done {
+                            test_id: test_id.clone(),
+                            end_reason: "error".into(),
+                            hard_stopped: false,
+                            error: Some(format!("{e:#}")),
+                        },
+                    };
+                    eprintln!("test {test_id} done");
+                    // Mark finished so a new Start is accepted.
+                    cancel.cancel();
+                    let _ = tx.send(done);
+                });
+            }
+            ToAgent::Stop { test_id } => {
+                if let Some(r) = &running {
+                    if r.test_id == test_id {
+                        eprintln!("stopping test {test_id}");
+                        r.cancel.cancel();
+                    }
+                }
+            }
+            ToAgent::Shutdown => {
+                shutdown = true;
+                break;
+            }
+        }
+    }
+    // Never keep generating load without a controller watching.
+    if let Some(r) = running {
+        r.cancel.cancel();
+    }
+    reporter.abort();
+    drop(out_tx);
+    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
+    Ok(shutdown)
+}

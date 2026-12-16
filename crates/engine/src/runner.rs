@@ -70,6 +70,17 @@ pub async fn run(
     interrupt: CancellationToken,
     mut on_tick: impl FnMut(&Tick) + Send,
 ) -> Result<Report> {
+    run_with_intervals(cfg, interrupt, move |t, _| on_tick(t)).await
+}
+
+/// Like [`run`], but also hands over the raw statistics of each one-second interval
+/// (HDR histograms included). Agents forward these to the controller, which merges them
+/// so that distributed percentiles stay exact.
+pub async fn run_with_intervals(
+    cfg: RunConfig,
+    interrupt: CancellationToken,
+    mut on_tick: impl FnMut(&Tick, &Interval) + Send,
+) -> Result<Report> {
     let opts = cfg.options.clone();
     opts.validate()?;
     let workers = std::thread::available_parallelism()
@@ -159,7 +170,7 @@ pub async fn run(
         };
         total.merge(&iv);
         timeline.push(tick.clone());
-        tick
+        (tick, iv)
     };
 
     // Watchdog on a plain OS thread: it does not depend on the async runtime, so it still
@@ -202,8 +213,8 @@ pub async fn run(
             _ = interrupt.cancelled() => break "interrupted",
             _ = all_done.notified() => break "iterations",
             _ = ticker.tick() => {
-                let tick = collect(&mut total, &mut timeline, &mut last_tick);
-                on_tick(&tick);
+                let (tick, iv) = collect(&mut total, &mut timeline, &mut last_tick);
+                on_tick(&tick, &iv);
             }
         }
     };
@@ -228,8 +239,8 @@ pub async fn run(
     }
     watchdog_done.store(true, Ordering::Relaxed);
     let hard_stopped = hard_stopped || shared.hard_stop.load(Ordering::Relaxed);
-    let tick = collect(&mut total, &mut timeline, &mut last_tick);
-    on_tick(&tick);
+    let (tick, iv) = collect(&mut total, &mut timeline, &mut last_tick);
+    on_tick(&tick, &iv);
 
     let duration_secs = start.elapsed().as_secs_f64();
     let t = total.total();

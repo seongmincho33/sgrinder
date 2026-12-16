@@ -225,3 +225,129 @@ impl From<&Metric> for LatencySummary {
         }
     }
 }
+
+/// Wire form of an [`Interval`], sent from agents to the controller. Histograms travel
+/// in the compact HDR V2 + deflate encoding (base64), so the controller can merge them
+/// exactly instead of averaging percentiles.
+pub mod wire {
+    use super::{new_hist, Interval, Metric};
+    use anyhow::{Context, Result};
+    use base64::Engine as _;
+    use hdrhistogram::serialization::{Deserializer, Serializer, V2DeflateSerializer};
+    use serde::{Deserialize, Serialize};
+    use std::collections::{BTreeMap, HashMap};
+
+    #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+    pub struct WireMetric {
+        pub hist: String,
+        pub count: u64,
+        pub errors: u64,
+        pub bytes: u64,
+        /// (status, count) pairs. A list, not a map: integer map keys do not survive
+        /// JSON inside internally tagged enums.
+        pub statuses: Vec<(u16, u64)>,
+        pub error_kinds: BTreeMap<String, u64>,
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+    pub struct WireInterval {
+        pub requests: BTreeMap<String, WireMetric>,
+        pub checks: BTreeMap<String, (u64, u64)>,
+        pub iterations: u64,
+        pub script_errors: BTreeMap<String, u64>,
+    }
+
+    pub fn encode(iv: &Interval) -> WireInterval {
+        let mut ser = V2DeflateSerializer::new();
+        let requests = iv
+            .requests
+            .iter()
+            .map(|(k, m)| {
+                let mut buf = Vec::new();
+                // Writing to a Vec cannot fail for a valid histogram.
+                let _ = ser.serialize(&m.hist, &mut buf);
+                (
+                    k.clone(),
+                    WireMetric {
+                        hist: base64::engine::general_purpose::STANDARD.encode(&buf),
+                        count: m.count,
+                        errors: m.errors,
+                        bytes: m.bytes,
+                        statuses: m.statuses.iter().map(|(k, v)| (*k, *v)).collect(),
+                        error_kinds: m.error_kinds.clone(),
+                    },
+                )
+            })
+            .collect();
+        WireInterval {
+            requests,
+            checks: iv.checks.clone(),
+            iterations: iv.iterations,
+            script_errors: iv.script_errors.clone(),
+        }
+    }
+
+    pub fn decode(w: &WireInterval) -> Result<Interval> {
+        let mut de = Deserializer::new();
+        let mut requests = HashMap::new();
+        for (k, m) in &w.requests {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&m.hist)
+                .context("bad histogram encoding")?;
+            let h: hdrhistogram::Histogram<u64> = de
+                .deserialize(&mut bytes.as_slice())
+                .map_err(|e| anyhow::anyhow!("bad histogram: {e:?}"))?;
+            // Re-home into a histogram with our standard bounds so merges never fail.
+            let mut hist = new_hist();
+            let _ = hist.add(&h);
+            requests.insert(
+                k.clone(),
+                Metric {
+                    hist,
+                    count: m.count,
+                    errors: m.errors,
+                    bytes: m.bytes,
+                    statuses: m.statuses.iter().copied().collect(),
+                    error_kinds: m.error_kinds.clone(),
+                },
+            );
+        }
+        Ok(Interval {
+            requests,
+            checks: w.checks.clone(),
+            iterations: w.iterations,
+            script_errors: w.script_errors.clone(),
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::stats::{Recorder, Sample};
+
+        #[test]
+        fn roundtrip_keeps_percentiles() {
+            let r = Recorder::new(2);
+            for i in 1..=1000u64 {
+                r.request(
+                    i,
+                    Sample {
+                        name: "a",
+                        latency_us: i * 100,
+                        status: 200,
+                        bytes: 10,
+                        error: None,
+                    },
+                );
+            }
+            let iv = r.drain();
+            let back = decode(&encode(&iv)).unwrap();
+            let (a, b) = (&iv.requests["a"], &back.requests["a"]);
+            assert_eq!(a.count, b.count);
+            assert_eq!(
+                a.hist.value_at_quantile(0.99),
+                b.hist.value_at_quantile(0.99)
+            );
+        }
+    }
+}

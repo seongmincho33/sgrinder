@@ -1,0 +1,21 @@
+[package]
+name = "sgrinder-controller"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sgrinder-engine = { path = "../engine" }
+anyhow.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+humantime.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tokio-tungstenite = "0.30"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
+
+[dev-dependencies]
+reqwest.workspace = true

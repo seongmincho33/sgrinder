@@ -1,0 +1,129 @@
+//! Messages between agents and the controller (JSON text frames over one WebSocket).
+
+use serde::{Deserialize, Serialize};
+use sgrinder_engine::stats::wire::WireInterval;
+use sgrinder_engine::Options;
+use std::time::Duration;
+
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Engine options in a form that survives JSON (durations in seconds).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WireOptions {
+    pub vusers: u64,
+    pub duration_secs: f64,
+    pub ramp_up_secs: f64,
+    pub iterations: Option<u64>,
+    pub graceful_stop_secs: f64,
+    pub timeout_secs: f64,
+    pub insecure: bool,
+}
+
+impl From<&Options> for WireOptions {
+    fn from(o: &Options) -> Self {
+        Self {
+            vusers: o.vusers,
+            duration_secs: o.duration.as_secs_f64(),
+            ramp_up_secs: o.ramp_up.as_secs_f64(),
+            iterations: o.iterations,
+            graceful_stop_secs: o.graceful_stop.as_secs_f64(),
+            timeout_secs: o.timeout.as_secs_f64(),
+            insecure: o.insecure,
+        }
+    }
+}
+
+impl From<&WireOptions> for Options {
+    fn from(o: &WireOptions) -> Self {
+        let d = |s: f64| Duration::from_secs_f64(s.max(0.0));
+        Self {
+            vusers: o.vusers,
+            duration: d(o.duration_secs),
+            ramp_up: d(o.ramp_up_secs),
+            iterations: o.iterations,
+            graceful_stop: d(o.graceful_stop_secs),
+            timeout: d(o.timeout_secs),
+            insecure: o.insecure,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToController {
+    Hello {
+        protocol: u32,
+        name: String,
+        region: String,
+        version: String,
+    },
+    Status {
+        cpu_pct: f64,
+        mem_used_bytes: u64,
+        mem_total_bytes: u64,
+        rx_bps: f64,
+        tx_bps: f64,
+    },
+    Tick {
+        test_id: String,
+        active_vusers: u64,
+        interval: WireInterval,
+    },
+    Done {
+        test_id: String,
+        end_reason: String,
+        hard_stopped: bool,
+        error: Option<String>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToAgent {
+    Welcome {
+        id: String,
+    },
+    Start {
+        test_id: String,
+        script: String,
+        options: WireOptions,
+    },
+    Stop {
+        test_id: String,
+    },
+    /// Ask the agent process to exit (a supervisor such as Docker restarts it).
+    Shutdown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sgrinder_engine::stats::{wire, Recorder, Sample};
+
+    #[test]
+    fn tick_message_roundtrips_through_json() {
+        let r = Recorder::new(1);
+        r.request(
+            1,
+            Sample {
+                name: "home",
+                latency_us: 1500,
+                status: 200,
+                bytes: 5,
+                error: None,
+            },
+        );
+        let msg = ToController::Tick {
+            test_id: "t".into(),
+            active_vusers: 1,
+            interval: wire::encode(&r.drain()),
+        };
+        let text = serde_json::to_string(&msg).unwrap();
+        let ToController::Tick { interval, .. } = serde_json::from_str(&text).unwrap() else {
+            panic!("wrong variant")
+        };
+        let iv = wire::decode(&interval).unwrap();
+        assert_eq!(iv.requests["home"].count, 1);
+        assert_eq!(iv.requests["home"].statuses[&200], 1);
+    }
+}

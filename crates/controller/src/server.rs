@@ -1,0 +1,1467 @@
+//! `sgrinder serve`: the controller. Serves the web UI and the control API
+//! (see `web/README.md`), accepts agent connections on the same port, distributes
+//! tests to agents, and merges their statistics.
+
+use crate::api::*;
+use crate::now_ms;
+use crate::protocol::{ToAgent, ToController, WireOptions, PROTOCOL_VERSION};
+use crate::scripts::ScriptStore;
+use anyhow::{bail, Context, Result};
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use sgrinder_engine::runner::CancelToken;
+use sgrinder_engine::stats::{wire, Interval, Metric};
+use sgrinder_engine::{parse_duration, script::read_options, Options};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, mpsc};
+use tower_http::services::{ServeDir, ServeFile};
+
+pub struct ServeConfig {
+    pub listen: SocketAddr,
+    /// Built web UI (`web/dist`). Without it only the API is served.
+    pub web_dir: Option<PathBuf>,
+    /// Where scripts and finished tests are kept. Without it everything is in memory.
+    pub data_dir: Option<PathBuf>,
+    /// New agents must be approved in the UI before they get work.
+    pub require_approval: bool,
+}
+
+/// Agent monitoring history kept per agent (seconds).
+const AGENT_HISTORY: usize = 300;
+/// Offline agents disappear from the list after this long.
+const OFFLINE_TTL: Duration = Duration::from_secs(300);
+
+pub struct App {
+    st: Mutex<St>,
+    data_dir: Option<PathBuf>,
+    require_approval: bool,
+}
+
+struct St {
+    agents: BTreeMap<String, AgentSlot>,
+    tests: BTreeMap<String, TestEntry>,
+    scripts: ScriptStore,
+    seq: u64,
+}
+
+struct AgentSlot {
+    info: Agent,
+    tx: Option<mpsc::UnboundedSender<ToAgent>>,
+    /// Connection serial, so a stale socket cannot mark a reconnected agent offline.
+    conn: u64,
+    history: VecDeque<MonitorSample>,
+    since: Instant,
+    offline_since: Option<Instant>,
+}
+
+struct TestEntry {
+    run: TestRun,
+    timeline: Vec<Tick>,
+    monitors: Vec<MonitorSeries>,
+    live: broadcast::Sender<Arc<str>>,
+    /// Cancels a scheduled test or stops a running one.
+    cancel: CancelToken,
+    exec: Option<Exec>,
+}
+
+struct AgentResult {
+    end_reason: String,
+    hard_stopped: bool,
+    error: Option<String>,
+}
+
+struct Exec {
+    agents: Vec<String>,
+    start: Instant,
+    last_tick: Instant,
+    ticks: u64,
+    pending: Interval,
+    total: Interval,
+    active: HashMap<String, u64>,
+    done: HashMap<String, AgentResult>,
+    seen_errors: HashSet<String>,
+}
+
+impl App {
+    fn lock(&self) -> MutexGuard<'_, St> {
+        self.st.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+fn emit(e: &TestEntry, ev: &LiveEvent) {
+    if e.live.receiver_count() > 0 {
+        if let Ok(s) = serde_json::to_string(ev) {
+            let _ = e.live.send(s.into());
+        }
+    }
+}
+
+fn log(e: &mut TestEntry, level: LogLevel, source: &str, message: impl Into<String>) {
+    let entry = LogEntry {
+        at_unix_ms: now_ms(),
+        level,
+        source: source.to_string(),
+        message: message.into(),
+    };
+    emit(
+        e,
+        &LiveEvent::Log {
+            entry: entry.clone(),
+        },
+    );
+    e.run.logs.push(entry);
+}
+
+fn set_status(e: &mut TestEntry, status: TestStatus, error: Option<String>) {
+    e.run.status = status;
+    e.run.error = error.clone();
+    emit(e, &LiveEvent::Status { status, error });
+}
+
+// ── errors ─────────────────────────────────────────────────────────────
+
+struct ApiErr(StatusCode, String);
+
+impl IntoResponse for ApiErr {
+    fn into_response(self) -> Response {
+        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+    }
+}
+
+fn bad(e: impl std::fmt::Display) -> ApiErr {
+    ApiErr(StatusCode::BAD_REQUEST, e.to_string())
+}
+fn not_found(what: &str) -> ApiErr {
+    ApiErr(StatusCode::NOT_FOUND, format!("{what} 가 없습니다"))
+}
+
+type ApiResult<T> = Result<T, ApiErr>;
+
+// ── server ─────────────────────────────────────────────────────────────
+
+pub async fn serve(cfg: ServeConfig) -> Result<()> {
+    let (router, app) = build(&cfg)?;
+    // Housekeeping: drop agents that have been offline for a while.
+    {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                t.tick().await;
+                app.lock()
+                    .agents
+                    .retain(|_, a| a.offline_since.is_none_or(|s| s.elapsed() < OFFLINE_TTL));
+            }
+        });
+    }
+    let listener = tokio::net::TcpListener::bind(cfg.listen)
+        .await
+        .with_context(|| format!("cannot listen on {}", cfg.listen))?;
+    eprintln!(
+        "sgrinder controller listening on http://{}",
+        listener.local_addr()?
+    );
+    if cfg.web_dir.is_none() {
+        eprintln!("no --web-dir given: serving the API only");
+    }
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(crate::shutdown_signal())
+    .await?;
+    Ok(())
+}
+
+/// Builds the router (separate from `serve` for tests).
+pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
+    if let Some(d) = &cfg.data_dir {
+        std::fs::create_dir_all(d.join("tests"))
+            .with_context(|| format!("cannot create {}", d.display()))?;
+    }
+    let scripts = ScriptStore::open(cfg.data_dir.as_deref())?;
+    let tests = load_tests(cfg.data_dir.as_ref());
+    let app = Arc::new(App {
+        st: Mutex::new(St {
+            agents: BTreeMap::new(),
+            tests,
+            scripts,
+            seq: 0,
+        }),
+        data_dir: cfg.data_dir.clone(),
+        require_approval: cfg.require_approval,
+    });
+
+    let api = Router::new()
+        .route("/api/health", get(|| async { "ok" }))
+        .route("/api/tests", get(list_tests).post(create_test))
+        .route("/api/tests/delete", post(delete_tests))
+        .route("/api/tests/{id}", get(get_test))
+        .route("/api/tests/{id}/stop", post(stop_test))
+        .route("/api/tests/{id}/comment", put(set_comment))
+        .route("/api/tests/{id}/live", get(live))
+        .route("/api/scripts", get(list_scripts))
+        .route("/api/scripts/file", get(get_script).put(save_script))
+        .route("/api/scripts/folder", post(create_folder))
+        .route("/api/scripts/delete", post(delete_scripts))
+        .route("/api/scripts/revisions", get(script_revisions))
+        .route("/api/scripts/validate", post(validate_script))
+        .route("/api/agents", get(list_agents))
+        .route("/api/agents/connect", get(agent_connect))
+        .route("/api/agents/stop", post(stop_agents))
+        .route("/api/agents/update", post(update_agents))
+        .route("/api/agents/{id}/approved", put(set_approved))
+        .route("/api/agents/{id}/monitor", get(agent_monitor))
+        .with_state(app.clone());
+
+    let router = match &cfg.web_dir {
+        Some(dir) => {
+            // Single-page app: unknown paths fall back to index.html.
+            let index = dir.join("index.html");
+            api.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
+        }
+        None => api,
+    };
+    Ok((router, app))
+}
+
+fn load_tests(dir: Option<&PathBuf>) -> BTreeMap<String, TestEntry> {
+    let mut out = BTreeMap::new();
+    let Some(dir) = dir else { return out };
+    let Ok(rd) = std::fs::read_dir(dir.join("tests")) else {
+        return out;
+    };
+    for f in rd.flatten() {
+        let Ok(bytes) = std::fs::read(f.path()) else {
+            continue;
+        };
+        match serde_json::from_slice::<TestRun>(&bytes) {
+            Ok(mut run) => {
+                // A test that was running when the controller stopped cannot be resumed.
+                if !run.status.is_done() {
+                    run.status = TestStatus::Failed;
+                    run.error = Some("컨트롤러가 재시작되어 중단됨".into());
+                }
+                let timeline = run.report.as_ref().map(|r| r.timeline.clone());
+                let monitors = run.report.as_ref().map(|r| r.monitors.clone());
+                out.insert(
+                    run.id.clone(),
+                    TestEntry {
+                        timeline: timeline.unwrap_or_default(),
+                        monitors: monitors.unwrap_or_default(),
+                        live: broadcast::channel(1024).0,
+                        cancel: CancelToken::new(),
+                        exec: None,
+                        run,
+                    },
+                );
+            }
+            Err(e) => eprintln!("skipping {}: {e}", f.path().display()),
+        }
+    }
+    out
+}
+
+fn persist(app: &App, run: &TestRun) {
+    let Some(dir) = &app.data_dir else { return };
+    let path = dir.join("tests").join(format!("{}.json", run.id));
+    let res = serde_json::to_vec(run)
+        .map_err(anyhow::Error::from)
+        .and_then(|b| std::fs::write(&path, b).map_err(Into::into));
+    if let Err(e) = res {
+        eprintln!("cannot save {}: {e}", path.display());
+    }
+}
+
+// ── tests API ──────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct ListQuery {
+    q: Option<String>,
+    tag: Option<String>,
+    filter: Option<String>,
+    page: Option<usize>,
+    size: Option<usize>,
+}
+
+async fn list_tests(State(app): State<Arc<App>>, Query(q): Query<ListQuery>) -> Json<TestListPage> {
+    let st = app.lock();
+    let mut all: Vec<&TestRun> = st.tests.values().map(|e| &e.run).collect();
+    all.sort_by_key(|r| std::cmp::Reverse(r.created_at_unix_ms));
+    let tags: Vec<String> = all
+        .iter()
+        .flat_map(|r| r.tags.iter().cloned())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let text =
+        q.q.as_deref()
+            .map(|s| s.trim().to_lowercase())
+            .unwrap_or_default();
+    let filtered: Vec<&TestRun> = all
+        .into_iter()
+        .filter(|r| {
+            if let Some(t) = q.tag.as_deref().filter(|t| !t.is_empty()) {
+                if !r.tags.iter().any(|x| x == t) {
+                    return false;
+                }
+            }
+            match q.filter.as_deref() {
+                Some("running") if !r.status.is_active() => return false,
+                Some("scheduled") if r.status != TestStatus::Scheduled => return false,
+                _ => {}
+            }
+            text.is_empty()
+                || format!("{} {} {}", r.name, r.description, r.config.script_path)
+                    .to_lowercase()
+                    .contains(&text)
+        })
+        .collect();
+    let size = q.size.unwrap_or(20).clamp(1, 500);
+    let page = q.page.unwrap_or(0);
+    Json(TestListPage {
+        total: filtered.len(),
+        items: filtered
+            .iter()
+            .skip(page * size)
+            .take(size)
+            .map(|r| TestRunSummary::from(*r))
+            .collect(),
+        tags,
+    })
+}
+
+async fn get_test(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<Json<TestRun>> {
+    let st = app.lock();
+    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    Ok(Json(e.run.clone()))
+}
+
+/// Merges the script's options with the test configuration into engine options.
+fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
+    let mut o = read_options(script, "@script")?;
+    if c.agents == 0 {
+        bail!("에이전트 수는 1 이상이어야 합니다");
+    }
+    o.vusers = c.vusers_per_agent;
+    match c.threshold {
+        Threshold::Duration => {
+            o.duration = parse_duration(&c.duration)?;
+            o.iterations = None;
+        }
+        Threshold::Iterations => {
+            o.iterations = Some(c.iterations.context("반복 횟수를 입력하세요")?);
+            o.duration = Duration::ZERO;
+        }
+    }
+    // The engine ramps linearly; a stepped ramp-up is mapped onto the time it takes to
+    // reach every vuser.
+    o.ramp_up = if c.ramp_up.enabled && c.vusers_per_agent > c.ramp_up.initial {
+        let steps = (c.vusers_per_agent - c.ramp_up.initial).div_ceil(c.ramp_up.step.max(1));
+        parse_duration(&c.ramp_up.initial_sleep)?
+            + parse_duration(&c.ramp_up.interval)? * steps as u32
+    } else {
+        Duration::ZERO
+    };
+    o.graceful_stop = parse_duration(&c.graceful_stop)?;
+    o.timeout = parse_duration(&c.timeout)?;
+    o.insecure = c.insecure;
+    o.validate()?;
+    Ok(o)
+}
+
+async fn create_test(
+    State(app): State<Arc<App>>,
+    Json(req): Json<CreateTestRequest>,
+) -> ApiResult<Json<TestRun>> {
+    if req.config.script_path.is_empty() {
+        return Err(bad("스크립트를 고르세요"));
+    }
+    let mut st = app.lock();
+    let file = st
+        .scripts
+        .get(&req.config.script_path, req.config.script_revision)
+        .map_err(bad)?;
+    let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    st.seq += 1;
+    let id = format!("{}-{}", now_ms(), st.seq);
+    let scheduled = req.scheduled_at_unix_ms.filter(|t| *t > now_ms());
+    let run = TestRun {
+        id: id.clone(),
+        name: if req.name.trim().is_empty() {
+            "이름 없는 테스트".into()
+        } else {
+            req.name
+        },
+        description: req.description,
+        tags: req.tags,
+        status: if scheduled.is_some() {
+            TestStatus::Scheduled
+        } else {
+            TestStatus::Queued
+        },
+        created_at_unix_ms: now_ms(),
+        scheduled_at_unix_ms: scheduled,
+        started_at_unix_ms: None,
+        config: req.config,
+        script: file.content,
+        script_revision: file.revision,
+        options: TestOptions::from(&opts),
+        report: None,
+        error: None,
+        comment: String::new(),
+        logs: vec![],
+    };
+    let cancel = CancelToken::new();
+    st.tests.insert(
+        id.clone(),
+        TestEntry {
+            run: run.clone(),
+            timeline: vec![],
+            monitors: vec![],
+            live: broadcast::channel(1024).0,
+            cancel: cancel.clone(),
+            exec: None,
+        },
+    );
+    drop(st);
+    tokio::spawn(drive(app.clone(), id, opts, scheduled, cancel));
+    Ok(Json(run))
+}
+
+async fn stop_test(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let st = app.lock();
+    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    e.cancel.cancel();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct Ids {
+    ids: Vec<String>,
+}
+
+async fn delete_tests(State(app): State<Arc<App>>, Json(b): Json<Ids>) -> ApiResult<StatusCode> {
+    let mut st = app.lock();
+    if b.ids
+        .iter()
+        .any(|id| st.tests.get(id).is_some_and(|e| e.run.status.is_active()))
+    {
+        return Err(ApiErr(
+            StatusCode::CONFLICT,
+            "실행 중인 테스트는 지울 수 없습니다. 먼저 중지하세요".into(),
+        ));
+    }
+    for id in &b.ids {
+        if let Some(e) = st.tests.remove(id) {
+            e.cancel.cancel();
+            if let Some(d) = &app.data_dir {
+                let _ = std::fs::remove_file(d.join("tests").join(format!("{id}.json")));
+            }
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct CommentBody {
+    comment: String,
+}
+
+async fn set_comment(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(b): Json<CommentBody>,
+) -> ApiResult<StatusCode> {
+    let mut st = app.lock();
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    e.run.comment = b.comment;
+    if e.run.status.is_done() {
+        persist(&app, &e.run);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn live(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    ws: WebSocketUpgrade,
+) -> ApiResult<Response> {
+    if !app.lock().tests.contains_key(&id) {
+        return Err(not_found("테스트"));
+    }
+    Ok(ws.on_upgrade(move |socket| live_socket(app, id, socket)))
+}
+
+async fn live_socket(app: Arc<App>, id: String, mut socket: WebSocket) {
+    // Snapshot and subscription are taken under one lock, so no event falls in between.
+    let (first, mut rx) = {
+        let st = app.lock();
+        let Some(e) = st.tests.get(&id) else { return };
+        let mut first = vec![serde_json::to_string(&LiveEvent::Snapshot {
+            test: Box::new(e.run.clone()),
+            timeline: e.timeline.clone(),
+            monitors: e.monitors.clone(),
+        })];
+        if let Some(r) = &e.run.report {
+            first.push(serde_json::to_string(&LiveEvent::Report {
+                report: Box::new(r.clone()),
+            }));
+        }
+        (first, e.live.subscribe())
+    };
+    let finished = first.len() > 1;
+    for m in first.into_iter().flatten() {
+        if socket.send(Message::Text(m.into())).await.is_err() {
+            return;
+        }
+    }
+    if finished {
+        let _ = socket.send(Message::Close(None)).await;
+        return;
+    }
+    loop {
+        tokio::select! {
+            m = rx.recv() => match m {
+                Ok(text) => {
+                    let is_report = text.starts_with("{\"type\":\"report\"");
+                    if socket.send(Message::Text(text.to_string().into())).await.is_err() {
+                        return;
+                    }
+                    if is_report {
+                        let _ = socket.send(Message::Close(None)).await;
+                        return;
+                    }
+                }
+                // Too slow to keep up: close; the client reconnects and gets a fresh snapshot.
+                Err(broadcast::error::RecvError::Lagged(_)) => return,
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            m = socket.recv() => match m {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            },
+        }
+    }
+}
+
+// ── test execution ─────────────────────────────────────────────────────
+
+async fn drive(
+    app: Arc<App>,
+    id: String,
+    opts: Options,
+    scheduled: Option<u64>,
+    cancel: CancelToken,
+) {
+    if let Some(at) = scheduled {
+        let wait = Duration::from_millis(at.saturating_sub(now_ms()));
+        tokio::select! {
+            _ = tokio::time::sleep(wait) => {}
+            _ = cancel.cancelled() => {
+                let mut st = app.lock();
+                if let Some(e) = st.tests.get_mut(&id) {
+                    set_status(e, TestStatus::Canceled, None);
+                    log(e, LogLevel::Info, "controller", "예약이 취소되었습니다");
+                    persist(&app, &e.run);
+                }
+                return;
+            }
+        }
+        let mut st = app.lock();
+        let Some(e) = st.tests.get_mut(&id) else {
+            return;
+        };
+        set_status(e, TestStatus::Queued, None);
+    }
+
+    // Pick agents.
+    let (agent_ids, sampling, ignore_too_many_errors) = {
+        let mut st = app.lock();
+        let Some(e) = st.tests.get(&id) else { return };
+        let cfg = e.run.config.clone();
+        let mut usable: Vec<String> = st
+            .agents
+            .values()
+            .filter(|a| {
+                a.info.approved
+                    && a.info.state == AgentState::Ready
+                    && a.tx.is_some()
+                    && cfg
+                        .region
+                        .as_deref()
+                        .is_none_or(|r| r.is_empty() || r == a.info.region)
+            })
+            .map(|a| a.info.id.clone())
+            .collect();
+        let need = cfg.agents as usize;
+        let e = st.tests.get_mut(&id).expect("checked above");
+        if usable.len() < need {
+            let msg = format!(
+                "쓸 수 있는 에이전트가 부족합니다 (필요 {need}, 가능 {}{})",
+                usable.len(),
+                cfg.region
+                    .as_deref()
+                    .filter(|r| !r.is_empty())
+                    .map(|r| format!(", 리전 {r}"))
+                    .unwrap_or_default()
+            );
+            log(e, LogLevel::Error, "controller", msg.clone());
+            set_status(e, TestStatus::Failed, Some(msg));
+            persist(&app, &e.run);
+            return;
+        }
+        usable.truncate(need);
+        e.exec = Some(Exec {
+            agents: usable.clone(),
+            start: Instant::now(),
+            last_tick: Instant::now(),
+            ticks: 0,
+            pending: Interval::default(),
+            total: Interval::default(),
+            active: HashMap::new(),
+            done: HashMap::new(),
+            seen_errors: HashSet::new(),
+        });
+        e.run.started_at_unix_ms = Some(now_ms());
+        set_status(e, TestStatus::Running, None);
+        let names: Vec<String> = usable.clone();
+        log(
+            e,
+            LogLevel::Info,
+            "controller",
+            format!(
+                "에이전트 {}대에서 시작합니다: {} (에이전트당 vuser {})",
+                need,
+                names.join(", "),
+                opts.vusers
+            ),
+        );
+        for a in &usable {
+            if let Some(s) = st.agents.get_mut(a) {
+                s.info.state = AgentState::Busy;
+                s.info.test_id = Some(id.clone());
+            }
+        }
+        (
+            usable,
+            Duration::from_secs(cfg.sampling_interval.clamp(1, 60)),
+            cfg.ignore_too_many_errors,
+        )
+    };
+
+    // Start agents (one second apart with safe distribution).
+    let (script, safe) = {
+        let st = app.lock();
+        let e = &st.tests[&id];
+        (e.run.script.clone(), e.run.config.safe_distribution)
+    };
+    for (i, a) in agent_ids.iter().enumerate() {
+        if safe && i > 0 {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                _ = cancel.cancelled() => break,
+            }
+        }
+        let st = app.lock();
+        if let Some(tx) = st.agents.get(a).and_then(|s| s.tx.as_ref()) {
+            let _ = tx.send(ToAgent::Start {
+                test_id: id.clone(),
+                script: script.clone(),
+                options: WireOptions::from(&opts),
+            });
+        }
+    }
+
+    // Watch until every agent reports done.
+    let expected_end = if opts.duration.is_zero() {
+        None
+    } else {
+        Some(opts.duration + Duration::from_secs(agent_ids.len() as u64))
+    };
+    let grace = opts.graceful_stop + Duration::from_secs(15);
+    let mut stop_sent: Option<Instant> = None;
+    // Sample a little after each agent second, so their intervals have arrived.
+    let mut ticker = tokio::time::interval_at(
+        tokio::time::Instant::now() + sampling + Duration::from_millis(300),
+        sampling,
+    );
+    let started = Instant::now();
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {}
+            _ = cancel.cancelled(), if stop_sent.is_none() => {}
+        }
+        let mut st = app.lock();
+        let St { tests, agents, .. } = &mut *st;
+        let Some(e) = tests.get_mut(&id) else { return };
+        // When every agent is done, `finish` takes the last sample.
+        if e.exec
+            .as_ref()
+            .is_some_and(|x| x.done.len() >= agent_ids.len())
+        {
+            break;
+        }
+        sample(e, agents, opts.vusers * agent_ids.len() as u64);
+        let exec = e.exec.as_ref().expect("running test has exec");
+
+        let mut stop_reason: Option<String> = None;
+        if cancel.is_cancelled() {
+            stop_reason = Some("사용자가 중지했습니다".into());
+        } else if expected_end.is_some_and(|d| started.elapsed() > d + grace) {
+            stop_reason = Some("예정 시간이 지나도 끝나지 않아 중지합니다".into());
+        } else if !ignore_too_many_errors && exec.ticks >= 10 {
+            let t = exec.total.total();
+            if t.count >= 100 && t.errors * 2 > t.count {
+                stop_reason = Some(format!(
+                    "에러율이 50%를 넘어 중지합니다 ({} / {})",
+                    t.errors, t.count
+                ));
+            }
+        }
+        match (stop_reason, stop_sent) {
+            (Some(why), None) => {
+                stop_sent = Some(Instant::now());
+                log(e, LogLevel::Warn, "controller", why);
+                set_status(e, TestStatus::Stopping, None);
+                for a in &agent_ids {
+                    if let Some(tx) = agents.get(a).and_then(|s| s.tx.as_ref()) {
+                        let _ = tx.send(ToAgent::Stop {
+                            test_id: id.clone(),
+                        });
+                    }
+                }
+            }
+            (_, Some(at)) if at.elapsed() > grace => {
+                let exec = e.exec.as_mut().expect("exec");
+                let missing: Vec<String> = agent_ids
+                    .iter()
+                    .filter(|a| !exec.done.contains_key(*a))
+                    .cloned()
+                    .collect();
+                for a in &missing {
+                    exec.done.insert(
+                        a.clone(),
+                        AgentResult {
+                            end_reason: "interrupted".into(),
+                            hard_stopped: true,
+                            error: Some("응답 없음".into()),
+                        },
+                    );
+                }
+                log(
+                    e,
+                    LogLevel::Error,
+                    "controller",
+                    format!(
+                        "응답하지 않는 에이전트를 포기합니다: {}",
+                        missing.join(", ")
+                    ),
+                );
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    finish(&app, &id, &opts, cancel.is_cancelled());
+}
+
+/// Turns everything agents sent since the last sample into one tick.
+fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers: u64) {
+    let Some(exec) = e.exec.as_mut() else { return };
+    let iv = std::mem::take(&mut exec.pending);
+    let secs = exec.last_tick.elapsed().as_secs_f64().max(1e-3);
+    exec.last_tick = Instant::now();
+    exec.ticks += 1;
+    let elapsed = exec.start.elapsed().as_secs_f64();
+    let ignore = e.run.config.ignore_samples;
+    if exec.ticks > ignore {
+        exec.total.merge(&iv);
+    }
+    let t = iv.total();
+    let h = &t.hist;
+    let ms = |q: f64| h.value_at_quantile(q) as f64 / 1000.0;
+    let new_script_errors: Vec<String> = iv
+        .script_errors
+        .keys()
+        .filter(|k| exec.seen_errors.insert((*k).clone()))
+        .cloned()
+        .collect();
+    let tick = Tick {
+        elapsed_secs: elapsed,
+        active_vusers: exec.active.values().sum(),
+        target_vusers,
+        requests: t.count,
+        errors: t.errors,
+        rps: t.count as f64 / secs,
+        p50_ms: ms(0.5),
+        p95_ms: ms(0.95),
+        p99_ms: ms(0.99),
+        failed_checks: iv.checks.values().map(|c| c.1).sum(),
+        new_script_errors: new_script_errors.clone(),
+        mean_ms: if h.is_empty() { 0.0 } else { h.mean() / 1000.0 },
+        mttfb_ms: 0.0,
+        bytes: t.bytes,
+        per_request: iv
+            .requests
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k.clone(),
+                    RequestTick {
+                        requests: m.count,
+                        errors: m.errors,
+                        mean_ms: if m.hist.is_empty() {
+                            0.0
+                        } else {
+                            m.hist.mean() / 1000.0
+                        },
+                        mttfb_ms: 0.0,
+                        bytes: m.bytes,
+                    },
+                )
+            })
+            .collect(),
+    };
+    let agent_names = exec.agents.clone();
+    e.timeline.push(tick.clone());
+    emit(e, &LiveEvent::Tick { tick });
+    for err in new_script_errors {
+        log(e, LogLevel::Error, "script", err);
+    }
+    for a in agent_names {
+        let Some(slot) = agents.get(&a) else { continue };
+        let i = &slot.info;
+        let sample = MonitorSample {
+            elapsed_secs: elapsed,
+            cpu_pct: i.cpu_pct,
+            mem_used_bytes: i.mem_used_bytes as f64,
+            mem_total_bytes: i.mem_total_bytes as f64,
+            rx_bps: i.rx_bps,
+            tx_bps: i.tx_bps,
+            custom: None,
+        };
+        match e
+            .monitors
+            .iter_mut()
+            .find(|m| m.kind == MonitorKind::Agent && m.name == i.name)
+        {
+            Some(m) => m.samples.push(sample.clone()),
+            None => e.monitors.push(MonitorSeries {
+                kind: MonitorKind::Agent,
+                name: i.name.clone(),
+                samples: vec![sample.clone()],
+            }),
+        }
+        emit(
+            e,
+            &LiveEvent::Monitor {
+                kind: MonitorKind::Agent,
+                name: i.name.clone(),
+                sample,
+            },
+        );
+    }
+}
+
+fn summary(m: &Metric, peak_rps: f64) -> LatencySummary {
+    let h = &m.hist;
+    let empty = h.is_empty();
+    let ms = |us: u64| us as f64 / 1000.0;
+    LatencySummary {
+        count: m.count,
+        errors: m.errors,
+        bytes: m.bytes,
+        mean_ms: if empty { 0.0 } else { h.mean() / 1000.0 },
+        min_ms: if empty { 0.0 } else { ms(h.min()) },
+        p50_ms: ms(h.value_at_quantile(0.50)),
+        p90_ms: ms(h.value_at_quantile(0.90)),
+        p95_ms: ms(h.value_at_quantile(0.95)),
+        p99_ms: ms(h.value_at_quantile(0.99)),
+        max_ms: ms(h.max()),
+        stddev_ms: if empty { 0.0 } else { h.stdev() / 1000.0 },
+        mttfb_ms: 0.0,
+        peak_rps,
+        statuses: m
+            .statuses
+            .iter()
+            .map(|(k, v)| (k.to_string(), *v))
+            .collect(),
+        error_kinds: m.error_kinds.clone(),
+    }
+}
+
+fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
+    let mut st = app.lock();
+    let St { tests, agents, .. } = &mut *st;
+    let Some(e) = tests.get_mut(id) else { return };
+    // Pick up the agents' last intervals.
+    let target = e.exec.as_ref().map_or(0, |x| x.agents.len() as u64) * opts.vusers;
+    sample(e, agents, target);
+    let exec = e.exec.take().expect("running test has exec");
+    for a in &exec.agents {
+        if let Some(s) = agents.get_mut(a) {
+            if s.info.test_id.as_deref() == Some(id) {
+                s.info.test_id = None;
+                if s.tx.is_some() {
+                    s.info.state = AgentState::Ready;
+                }
+            }
+        }
+    }
+    let duration_secs = exec.start.elapsed().as_secs_f64();
+    let ignore = e.run.config.ignore_samples as usize;
+    let mut prev = 0.0;
+    let mut peak = 0.0f64;
+    let mut peaks: HashMap<&str, f64> = HashMap::new();
+    for (i, t) in e.timeline.iter().enumerate() {
+        let secs = (t.elapsed_secs - prev).max(1e-3);
+        prev = t.elapsed_secs;
+        if i < ignore {
+            continue;
+        }
+        peak = peak.max(t.requests as f64 / secs);
+        for (k, r) in &t.per_request {
+            let p = peaks.entry(k.as_str()).or_default();
+            *p = p.max(r.requests as f64 / secs);
+        }
+    }
+    let tot = exec.total.total();
+    let errors: Vec<String> = exec
+        .done
+        .iter()
+        .filter_map(|(a, r)| r.error.as_ref().map(|m| format!("{a}: {m}")))
+        .collect();
+    let all_failed = !exec.done.is_empty() && exec.done.values().all(|r| r.error.is_some());
+    let end_reason = if user_stopped {
+        "interrupted".to_string()
+    } else {
+        exec.done
+            .values()
+            .find(|r| r.error.is_none())
+            .map(|r| r.end_reason.clone())
+            .unwrap_or_else(|| "error".into())
+    };
+    let report = Report {
+        options: TestOptions::from(opts),
+        started_at_unix_ms: e.run.started_at_unix_ms.unwrap_or(0),
+        duration_secs,
+        end_reason: end_reason.clone(),
+        hard_stopped: exec.done.values().any(|r| r.hard_stopped),
+        iterations: exec.total.iterations,
+        rps: tot.count as f64 / duration_secs.max(1e-3),
+        total: summary(&tot, peak),
+        requests: exec
+            .total
+            .requests
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k.clone(),
+                    summary(m, peaks.get(k.as_str()).copied().unwrap_or(0.0)),
+                )
+            })
+            .collect(),
+        checks: exec
+            .total
+            .checks
+            .iter()
+            .map(|(k, (p, f))| {
+                (
+                    k.clone(),
+                    CheckSummary {
+                        passes: *p,
+                        fails: *f,
+                    },
+                )
+            })
+            .collect(),
+        script_errors: exec.total.script_errors.clone(),
+        timeline: e.timeline.clone(),
+        monitors: e.monitors.clone(),
+    };
+    for m in &errors {
+        log(e, LogLevel::Error, "controller", m.clone());
+    }
+    log(
+        e,
+        LogLevel::Info,
+        "controller",
+        format!(
+            "끝났습니다: {} 요청, 에러 {}, {:.1}초",
+            tot.count, tot.errors, duration_secs
+        ),
+    );
+    e.run.report = Some(report.clone());
+    let (status, err) = if all_failed {
+        (TestStatus::Failed, Some(errors.join("; ")))
+    } else if end_reason == "interrupted" {
+        (TestStatus::Stopped, None)
+    } else {
+        (TestStatus::Finished, None)
+    };
+    set_status(e, status, err);
+    emit(
+        e,
+        &LiveEvent::Report {
+            report: Box::new(report),
+        },
+    );
+    persist(app, &e.run);
+}
+
+// ── scripts API ────────────────────────────────────────────────────────
+
+async fn list_scripts(State(app): State<Arc<App>>) -> Json<Vec<ScriptEntry>> {
+    Json(app.lock().scripts.list())
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    path: String,
+    revision: Option<u64>,
+}
+
+async fn get_script(
+    State(app): State<Arc<App>>,
+    Query(q): Query<FileQuery>,
+) -> ApiResult<Json<ScriptFile>> {
+    app.lock()
+        .scripts
+        .get(&q.path, q.revision)
+        .map(Json)
+        .map_err(|e| ApiErr(StatusCode::NOT_FOUND, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct SaveBody {
+    path: String,
+    content: String,
+    #[serde(default)]
+    message: String,
+}
+
+async fn save_script(
+    State(app): State<Arc<App>>,
+    Json(b): Json<SaveBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let rev = app
+        .lock()
+        .scripts
+        .save(&b.path, &b.content, &b.message)
+        .map_err(bad)?;
+    Ok(Json(serde_json::json!({ "revision": rev })))
+}
+
+#[derive(Deserialize)]
+struct PathBody {
+    path: String,
+}
+
+async fn create_folder(
+    State(app): State<Arc<App>>,
+    Json(b): Json<PathBody>,
+) -> ApiResult<StatusCode> {
+    app.lock().scripts.create_folder(&b.path).map_err(bad)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct PathsBody {
+    paths: Vec<String>,
+}
+
+async fn delete_scripts(
+    State(app): State<Arc<App>>,
+    Json(b): Json<PathsBody>,
+) -> ApiResult<StatusCode> {
+    app.lock().scripts.delete(&b.paths).map_err(bad)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct RevQuery {
+    path: String,
+}
+
+async fn script_revisions(
+    State(app): State<Arc<App>>,
+    Query(q): Query<RevQuery>,
+) -> ApiResult<Json<Vec<ScriptRevision>>> {
+    app.lock()
+        .scripts
+        .revisions(&q.path)
+        .map(Json)
+        .map_err(|e| ApiErr(StatusCode::NOT_FOUND, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct ValidateBody {
+    content: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    target_hosts: Vec<TargetHost>,
+}
+
+/// Runs the script once with one vuser on the controller (like nGrinder's Validate).
+async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptValidation> {
+    let mut log = vec!["vuser 1명으로 init(), run() 을 한 번 실행합니다".to_string()];
+    let opts = match read_options(&b.content, "@script").and_then(|o| {
+        o.validate()?;
+        Ok(o)
+    }) {
+        Ok(o) => o,
+        Err(e) => {
+            log.push(format!("스크립트를 불러오는 중 에러: {e:#}"));
+            return Json(ScriptValidation {
+                ok: false,
+                log,
+                options: None,
+            });
+        }
+    };
+    let run_opts = Options {
+        vusers: 1,
+        iterations: Some(1),
+        duration: Duration::ZERO,
+        ramp_up: Duration::ZERO,
+        graceful_stop: Duration::from_secs(10),
+        timeout: opts.timeout.min(Duration::from_secs(10)),
+        insecure: opts.insecure,
+    };
+    let res = tokio::time::timeout(
+        Duration::from_secs(30),
+        sgrinder_engine::run(
+            sgrinder_engine::RunConfig {
+                source: b.content,
+                chunk_name: "@script".into(),
+                options: run_opts,
+            },
+            CancelToken::new(),
+            |_| {},
+        ),
+    )
+    .await;
+    let ok = match res {
+        Err(_) => {
+            log.push("30초 안에 끝나지 않았습니다".into());
+            false
+        }
+        Ok(Err(e)) => {
+            log.push(format!("실행 에러: {e:#}"));
+            false
+        }
+        Ok(Ok(r)) => {
+            for (name, s) in &r.requests {
+                let statuses: Vec<String> =
+                    s.statuses.iter().map(|(k, v)| format!("{k}×{v}")).collect();
+                log.push(format!(
+                    "{name} -> {} 요청, 상태 {} , 평균 {:.1} ms{}",
+                    s.count,
+                    if statuses.is_empty() {
+                        "-".into()
+                    } else {
+                        statuses.join(" ")
+                    },
+                    s.mean_ms,
+                    if s.errors > 0 {
+                        format!(", 에러 {:?}", s.error_kinds)
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+            for (k, c) in &r.checks {
+                log.push(format!(
+                    "check \"{k}\": {}",
+                    if c.fails == 0 { "통과" } else { "실패" }
+                ));
+            }
+            for (k, n) in &r.script_errors {
+                log.push(format!("스크립트 에러 ({n}회): {k}"));
+            }
+            let ok = r.script_errors.is_empty() && r.total.errors == 0;
+            log.push(if ok {
+                "검증 성공: 에러 없음".into()
+            } else {
+                "검증 실패".into()
+            });
+            ok
+        }
+    };
+    Json(ScriptValidation {
+        ok,
+        log,
+        options: Some(TestOptions::from(&opts)),
+    })
+}
+
+// ── agents API ─────────────────────────────────────────────────────────
+
+async fn list_agents(State(app): State<Arc<App>>) -> Json<Vec<Agent>> {
+    Json(app.lock().agents.values().map(|a| a.info.clone()).collect())
+}
+
+#[derive(Deserialize)]
+struct ApprovedBody {
+    approved: bool,
+}
+
+async fn set_approved(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(b): Json<ApprovedBody>,
+) -> ApiResult<StatusCode> {
+    let mut st = app.lock();
+    let a = st
+        .agents
+        .get_mut(&id)
+        .ok_or_else(|| not_found("에이전트"))?;
+    a.info.approved = b.approved;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stop_agents(State(app): State<Arc<App>>, Json(b): Json<Ids>) -> ApiResult<StatusCode> {
+    let st = app.lock();
+    for id in &b.ids {
+        if let Some(a) = st.agents.get(id) {
+            if a.info.state == AgentState::Busy {
+                continue;
+            }
+            if let Some(tx) = &a.tx {
+                let _ = tx.send(ToAgent::Shutdown);
+            }
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update_agents() -> ApiErr {
+    ApiErr(
+        StatusCode::NOT_IMPLEMENTED,
+        "에이전트 자동 업데이트는 아직 없습니다. 새 이미지로 에이전트를 다시 띄우세요".into(),
+    )
+}
+
+async fn agent_monitor(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<MonitorSample>>> {
+    let st = app.lock();
+    let a = st.agents.get(&id).ok_or_else(|| not_found("에이전트"))?;
+    Ok(Json(a.history.iter().cloned().collect()))
+}
+
+async fn agent_connect(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.on_upgrade(move |socket| agent_socket(app, peer, socket))
+}
+
+async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
+    // The first message must be Hello.
+    let hello = match tokio::time::timeout(Duration::from_secs(10), socket.recv()).await {
+        Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<ToController>(&t).ok(),
+        _ => None,
+    };
+    let Some(ToController::Hello {
+        protocol,
+        name,
+        region,
+        version,
+    }) = hello
+    else {
+        return;
+    };
+    if protocol != PROTOCOL_VERSION {
+        eprintln!("agent {name} at {peer} speaks protocol {protocol}, expected {PROTOCOL_VERSION}");
+        return;
+    }
+    let (tx, mut rx) = mpsc::unbounded_channel::<ToAgent>();
+    let (id, conn) = {
+        let mut st = app.lock();
+        st.seq += 1;
+        let conn = st.seq;
+        // Same name reconnecting replaces its old (offline) entry; a live duplicate gets a suffix.
+        let mut id = name.clone();
+        let mut n = 2;
+        while st.agents.get(&id).is_some_and(|a| a.tx.is_some()) {
+            id = format!("{name}-{n}");
+            n += 1;
+        }
+        let approved = st
+            .agents
+            .get(&id)
+            .map_or(!app.require_approval, |a| a.info.approved);
+        st.agents.insert(
+            id.clone(),
+            AgentSlot {
+                info: Agent {
+                    id: id.clone(),
+                    name: id.clone(),
+                    host: peer.ip().to_string(),
+                    port: peer.port(),
+                    region,
+                    version,
+                    state: AgentState::Ready,
+                    approved,
+                    cpu_pct: 0.0,
+                    mem_used_bytes: 0,
+                    mem_total_bytes: 0,
+                    rx_bps: 0.0,
+                    tx_bps: 0.0,
+                    test_id: None,
+                },
+                tx: Some(tx.clone()),
+                conn,
+                history: VecDeque::new(),
+                since: Instant::now(),
+                offline_since: None,
+            },
+        );
+        (id, conn)
+    };
+    eprintln!("agent {id} connected from {peer}");
+    let _ = tx.send(ToAgent::Welcome { id: id.clone() });
+
+    loop {
+        tokio::select! {
+            out = rx.recv() => {
+                let Some(m) = out else { break };
+                let Ok(text) = serde_json::to_string(&m) else { continue };
+                if socket.send(Message::Text(text.into())).await.is_err() {
+                    break;
+                }
+            }
+            msg = socket.recv() => {
+                let text = match msg {
+                    Some(Ok(Message::Text(t))) => t,
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => continue,
+                };
+                match serde_json::from_str::<ToController>(&text) {
+                    Ok(m) => on_agent_message(&app, &id, m),
+                    Err(e) => eprintln!("bad message from agent {id}: {e}"),
+                }
+            }
+        }
+    }
+
+    // Disconnected.
+    let mut st = app.lock();
+    let St { agents, tests, .. } = &mut *st;
+    let Some(slot) = agents.get_mut(&id) else {
+        return;
+    };
+    if slot.conn != conn {
+        return;
+    }
+    slot.tx = None;
+    slot.info.state = AgentState::Offline;
+    slot.offline_since = Some(Instant::now());
+    eprintln!("agent {id} disconnected");
+    if let Some(test_id) = slot.info.test_id.take() {
+        if let Some(e) = tests.get_mut(&test_id) {
+            if let Some(exec) = e.exec.as_mut() {
+                exec.done.entry(id.clone()).or_insert(AgentResult {
+                    end_reason: "interrupted".into(),
+                    hard_stopped: true,
+                    error: Some("연결이 끊겼습니다".into()),
+                });
+            }
+            log(e, LogLevel::Error, &id, "컨트롤러와 연결이 끊겼습니다");
+        }
+    }
+}
+
+fn on_agent_message(app: &App, id: &str, m: ToController) {
+    let mut st = app.lock();
+    let St { agents, tests, .. } = &mut *st;
+    match m {
+        ToController::Hello { .. } => {}
+        ToController::Status {
+            cpu_pct,
+            mem_used_bytes,
+            mem_total_bytes,
+            rx_bps,
+            tx_bps,
+        } => {
+            let Some(a) = agents.get_mut(id) else { return };
+            a.info.cpu_pct = cpu_pct;
+            a.info.mem_used_bytes = mem_used_bytes;
+            a.info.mem_total_bytes = mem_total_bytes;
+            a.info.rx_bps = rx_bps;
+            a.info.tx_bps = tx_bps;
+            a.history.push_back(MonitorSample {
+                elapsed_secs: a.since.elapsed().as_secs_f64().round(),
+                cpu_pct,
+                mem_used_bytes: mem_used_bytes as f64,
+                mem_total_bytes: mem_total_bytes as f64,
+                rx_bps,
+                tx_bps,
+                custom: None,
+            });
+            while a.history.len() > AGENT_HISTORY {
+                a.history.pop_front();
+            }
+        }
+        ToController::Tick {
+            test_id,
+            active_vusers,
+            interval,
+        } => {
+            let Some(exec) = tests.get_mut(&test_id).and_then(|e| e.exec.as_mut()) else {
+                return;
+            };
+            if !exec.agents.iter().any(|a| a == id) {
+                return;
+            }
+            match wire::decode(&interval) {
+                Ok(iv) => {
+                    exec.pending.merge(&iv);
+                    exec.active.insert(id.to_string(), active_vusers);
+                }
+                Err(e) => eprintln!("bad interval from agent {id}: {e:#}"),
+            }
+        }
+        ToController::Done {
+            test_id,
+            end_reason,
+            hard_stopped,
+            error,
+        } => {
+            let Some(e) = tests.get_mut(&test_id) else {
+                return;
+            };
+            let Some(exec) = e.exec.as_mut() else { return };
+            if !exec.agents.iter().any(|a| a == id) {
+                return;
+            }
+            exec.active.insert(id.to_string(), 0);
+            exec.done.insert(
+                id.to_string(),
+                AgentResult {
+                    end_reason: end_reason.clone(),
+                    hard_stopped,
+                    error: error.clone(),
+                },
+            );
+            match error {
+                Some(err) => log(e, LogLevel::Error, id, format!("실패: {err}")),
+                None => log(e, LogLevel::Info, id, format!("끝남 ({end_reason})")),
+            }
+        }
+    }
+}
