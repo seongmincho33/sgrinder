@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import type { TargetHost, TestConfig } from '@/shared/api'
 import { resourcesOf, useScriptRevisions, useScripts } from '@/entities/script'
 import { useAgents } from '@/entities/agent'
-import { Button, Card, Checkbox, Field, Labeled } from '@/shared/ui'
+import { Button, Card, Checkbox, Field, Labeled, Term } from '@/shared/ui'
 import { fmtDateTime, fmtInt } from '@/shared/lib'
 import { RampUpPreview } from './ramp-up-preview'
 
@@ -38,7 +38,7 @@ export function TestConfigForm({
         <div style={{ display: 'grid', gap: 14 }}>
           <div className="form-grid">
             <Field
-              label="에이전트"
+              label={<Term id="agent">에이전트</Term>}
               type="number"
               min={1}
               value={c.agents}
@@ -47,7 +47,7 @@ export function TestConfigForm({
               hint={agents.data ? `지금 쓸 수 있는 에이전트 ${free}대 (승인된 ${usable.length}대)` : undefined}
             />
             {regions.length > 1 && (
-              <Labeled label="리전" hint="이 리전의 에이전트만 씀">
+              <Labeled label={<Term id="region">리전</Term>} hint="이 리전의 에이전트만 씀">
                 <select className="input" value={c.region ?? ''} onChange={(e) => set('region', e.target.value || null)}>
                   <option value="">전체</option>
                   {regions.map((r) => (
@@ -57,7 +57,7 @@ export function TestConfigForm({
               </Labeled>
             )}
             <Field
-              label="에이전트당 vuser"
+              label={<>에이전트당 <Term id="vuser">vuser</Term></>}
               type="number"
               min={1}
               value={c.vusers_per_agent}
@@ -71,7 +71,7 @@ export function TestConfigForm({
           <TargetHosts hosts={c.target_hosts} onChange={(h) => set('target_hosts', h)} error={errors.hosts} />
 
           <div>
-            <span className="field__label">종료 조건</span>
+            <span className="field__label"><Term id="threshold">종료 조건</Term></span>
             <div className="form-grid" style={{ marginTop: 6 }}>
               <div style={{ display: 'grid', gap: 6 }}>
                 <label className="checkbox">
@@ -112,7 +112,7 @@ export function TestConfigForm({
           <details className="advanced">
             <summary>고급 옵션</summary>
             <div className="form-grid">
-              <Labeled label="샘플링 간격" hint="통계·모니터링 수집 주기" error={errors.sampling}>
+              <Labeled label={<Term id="sampling-interval">샘플링 간격</Term>} hint="통계·모니터링 수집 주기" error={errors.sampling}>
                 <select className="input" value={c.sampling_interval} onChange={(e) => set('sampling_interval', Number(e.target.value))}>
                   {SAMPLING.map((s) => (
                     <option key={s} value={s}>
@@ -122,7 +122,7 @@ export function TestConfigForm({
                 </select>
               </Labeled>
               <Field
-                label="무시할 샘플 수"
+                label={<Term id="ignore-samples">무시할 샘플 수</Term>}
                 type="number"
                 min={0}
                 value={c.ignore_samples}
@@ -130,9 +130,9 @@ export function TestConfigForm({
                 hint="워밍업 구간을 통계에서 뺌"
                 error={errors.ignore}
               />
-              <Field label="요청 타임아웃" value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
+              <Field label={<Term id="timeout">요청 타임아웃</Term>} value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
               <Field
-                label="graceful stop"
+                label={<Term id="graceful-stop">graceful stop</Term>}
                 value={c.graceful_stop}
                 onChange={(e) => set('graceful_stop', e.target.value)}
                 hint="끝날 때 진행 중 요청을 기다리는 시간"
@@ -141,18 +141,18 @@ export function TestConfigForm({
             </div>
             <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
               <Checkbox
-                label="에이전트를 한 대씩 순서대로 시작 (safe distribution)"
+                label={<Term id="safe-distribution">에이전트를 한 대씩 순서대로 시작 (safe distribution)</Term>}
                 checked={c.safe_distribution}
                 onChange={(v) => set('safe_distribution', v)}
               />
               <Checkbox
-                label="에러가 많아도 테스트를 멈추지 않음"
+                label={<Term id="too-many-errors">에러가 많아도 테스트를 멈추지 않음</Term>}
                 checked={c.ignore_too_many_errors}
                 onChange={(v) => set('ignore_too_many_errors', v)}
               />
-              <Checkbox label="TLS 인증서 검증 생략 (자체 서명 인증서)" checked={c.insecure} onChange={(v) => set('insecure', v)} />
+              <Checkbox label={<Term id="insecure">TLS 인증서 검증 생략 (자체 서명 인증서)</Term>} checked={c.insecure} onChange={(v) => set('insecure', v)} />
               <Field
-                label="param"
+                label={<Term id="param">param</Term>}
                 value={c.param}
                 onChange={(e) => set('param', e.target.value)}
                 hint="스크립트에서 param 전역 변수로 읽는 문자열"
@@ -163,7 +163,7 @@ export function TestConfigForm({
       </Card>
 
       <Card
-        title="램프업"
+        title={<Term id="ramp-up">램프업</Term>}
         actions={<Checkbox label="사용" checked={c.ramp_up.enabled} onChange={(v) => setRamp({ enabled: v })} />}
       >
         <div className="form-grid">
@@ -220,7 +220,7 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <Labeled label="스크립트" error={error}>
+        <Labeled label={<Term id="script">스크립트</Term>} error={error}>
           <select
             className="input"
             value={c.script_path}
@@ -235,7 +235,7 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
             ))}
           </select>
         </Labeled>
-        <Labeled label="리비전">
+        <Labeled label={<Term id="revision">리비전</Term>}>
           <select
             className="input"
             value={c.script_revision ?? ''}
@@ -254,7 +254,7 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
       {c.script_path && (
         <div className="toolbar" style={{ fontSize: 12 }}>
           <Link to={`/scripts/edit?path=${encodeURIComponent(c.script_path)}`}>스크립트 열기</Link>
-          <span className="field__hint">리소스:</span>
+          <span className="field__hint"><Term id="resource">리소스</Term>:</span>
           {resources.length ? resources.map((r) => <span key={r} className="chip">{r}</span>) : <span className="field__hint">없음</span>}
         </div>
       )}
@@ -266,7 +266,7 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
   const upd = (i: number, patch: Partial<TargetHost>) => onChange(hosts.map((h, j) => (i === j ? { ...h, ...patch } : h)))
   return (
     <div style={{ display: 'grid', gap: 6 }}>
-      <span className="field__label">대상 호스트</span>
+      <span className="field__label"><Term id="target-host">대상 호스트</Term></span>
       <span className="field__hint">테스트 중 이 서버들의 CPU·메모리·네트워크를 함께 기록합니다. IP 를 적으면 hosts 파일처럼 도메인을 그 IP 로 고정합니다.</span>
       {hosts.map((h, i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>

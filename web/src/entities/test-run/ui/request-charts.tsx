@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Card, TimeSeriesChart, type ChartSeries } from '@/shared/ui'
+import { Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { RequestSeries } from '../model/tick-series'
 
@@ -39,7 +39,7 @@ export function RequestCharts({
   const common = { version, formatX: fmtClock, syncKey: `${syncKey}-req` }
   return (
     <Card
-      title="요청별 차트"
+      title={<><Term id="request">요청</Term>별 차트</>}
       sub="스크립트의 요청 이름(nGrinder 의 test)마다"
       actions={
         <select className="input" value={name} onChange={(e) => setPicked(e.target.value)} aria-label="요청 선택">
@@ -51,19 +51,19 @@ export function RequestCharts({
     >
       <div className="timeline-charts">
         <div>
-          <h4 className="chart-title">TPS</h4>
+          <h4 className="chart-title"><Term id="tps">TPS</Term></h4>
           <TimeSeriesChart data={d.tps} series={TPS} formatY={fmtCompact} height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title">MTT / MTTFB</h4>
+          <h4 className="chart-title"><Term id="mtt">MTT</Term> / <Term id="mttfb">MTTFB</Term></h4>
           <TimeSeriesChart data={d.lat} series={LAT} formatY={fmtMs} height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title">에러</h4>
+          <h4 className="chart-title"><Term id="error-rate">에러</Term></h4>
           <TimeSeriesChart data={d.err} series={ERR} formatY={fmtInt} integer height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title">응답 바이트</h4>
+          <h4 className="chart-title"><Term id="bandwidth">응답 바이트</Term></h4>
           <TimeSeriesChart data={d.bps} series={BPS} formatY={(v) => `${fmtBytes(v)}/s`} height={180} {...common} />
         </div>
       </div>

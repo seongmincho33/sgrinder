@@ -70,7 +70,7 @@ export function Field({
   error,
   suffix,
   ...input
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string; suffix?: ReactNode }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode; hint?: string; error?: string; suffix?: ReactNode }) {
   const id = useId()
   return (
     <div className="field">
@@ -87,7 +87,7 @@ export function Field({
 }
 
 /** label 로 감싼 select/textarea 등 */
-export function Labeled({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
+export function Labeled({ label, hint, error, children }: { label: ReactNode; hint?: string; error?: string; children: ReactNode }) {
   return (
     <label className="field">
       <span className="field__label">{label}</span>

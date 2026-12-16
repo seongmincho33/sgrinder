@@ -1,0 +1,6 @@
+.glossary { margin: 0; display: grid; gap: 14px; }
+.glossary dt { font-weight: 600; }
+.glossary dd { margin: 2px 0 0; }
+.glossary__summary { margin: 0 0 4px; color: var(--text-2); }
+.glossary details > summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+.glossary details p { margin: 6px 0; white-space: pre-line; }

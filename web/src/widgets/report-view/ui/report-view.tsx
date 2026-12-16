@@ -10,7 +10,7 @@ import {
 import { MonitorCharts } from '@/entities/monitor'
 import { CommentEditor } from '@/features/test-comment'
 import type { LatencySummary, Report, TestRun } from '@/shared/api'
-import { Alert, Card, Stat } from '@/shared/ui'
+import { Alert, Card, Stat, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 import './report-view.css'
 
@@ -45,7 +45,11 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       <p className="report__meta">
         {fmtDateTime(r.started_at_unix_ms)} 시작 · {fmtDateTime(r.started_at_unix_ms + r.duration_secs * 1000)} 종료 ·{' '}
         {fmtClock(r.duration_secs)} 동안 · {END_REASON[r.end_reason] ?? r.end_reason}
-        {c.ignore_samples > 0 && ` · 처음 ${c.ignore_samples}개 샘플은 통계에서 제외`}
+        {c.ignore_samples > 0 && (
+          <>
+            {' · '}처음 {c.ignore_samples}개 <Term id="ignore-samples">샘플은 통계에서 제외</Term>
+          </>
+        )}
       </p>
       {r.hard_stopped && (
         <Alert>일부 반복이 graceful_stop({r.options.graceful_stop}) 안에 끝나지 않아 강제로 끊겼습니다. 마지막 구간 수치는 조금 적게 잡혔을 수 있습니다.</Alert>
@@ -53,35 +57,35 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
 
       <div className="report__stats">
         <Card>
-          <Stat label="vuser" value={fmtInt(c.agents * c.vusers_per_agent)} hint={`에이전트 ${c.agents}대 × ${c.vusers_per_agent}명`} />
+          <Stat label={<Term id="vuser">vuser</Term>} value={fmtInt(c.agents * c.vusers_per_agent)} hint={`에이전트 ${c.agents}대 × ${c.vusers_per_agent}명`} />
         </Card>
         <Card>
-          <Stat label="평균 TPS" value={fmtCompact(r.rps)} hint={`Peak ${fmtCompact(t.peak_rps)}`} />
+          <Stat label={<>평균 <Term id="tps">TPS</Term></>} value={fmtCompact(r.rps)} hint={`Peak ${fmtCompact(t.peak_rps)}`} />
         </Card>
         <Card>
-          <Stat label="평균 응답 시간 (MTT)" value={fmtMs(t.mean_ms)} hint={`표준편차 ${fmtMs(t.stddev_ms)}`} />
+          <Stat label={<Term id="mtt">평균 응답 시간 (MTT)</Term>} value={fmtMs(t.mean_ms)} hint={<><Term id="stddev">표준편차</Term> {fmtMs(t.stddev_ms)}</>} />
         </Card>
         <Card>
-          <Stat label="MTTFB" value={fmtMs(t.mttfb_ms)} hint="첫 바이트까지 평균" />
+          <Stat label={<Term id="mttfb">MTTFB</Term>} value={fmtMs(t.mttfb_ms)} hint="첫 바이트까지 평균" />
         </Card>
         <Card>
-          <Stat label="실행한 요청" value={fmtCompact(t.count)} hint={`성공 ${fmtCompact(t.count - t.errors)} · 반복 ${fmtCompact(r.iterations)}`} />
+          <Stat label={<>실행한 <Term id="request">요청</Term></>} value={fmtCompact(t.count)} hint={`성공 ${fmtCompact(t.count - t.errors)} · 반복 ${fmtCompact(r.iterations)}`} />
         </Card>
         <Card>
-          <Stat label="에러" value={fmtCompact(t.errors)} tone={errRate >= 0.01 ? 'critical' : undefined} hint={`에러율 ${fmtPct(errRate)}`} />
+          <Stat label={<Term id="error-rate">에러</Term>} value={fmtCompact(t.errors)} tone={errRate >= 0.01 ? 'critical' : undefined} hint={`에러율 ${fmtPct(errRate)}`} />
         </Card>
         <Card>
-          <Stat label="응답 시간 p50" value={fmtMs(t.p50_ms)} hint={`p95 ${fmtMs(t.p95_ms)} · p99 ${fmtMs(t.p99_ms)}`} />
+          <Stat label={<>응답 시간 <Term id="p50">p50</Term></>} value={fmtMs(t.p50_ms)} hint={`p95 ${fmtMs(t.p95_ms)} · p99 ${fmtMs(t.p99_ms)}`} />
         </Card>
         <Card>
-          <Stat label="실행 시간" value={fmtClock(r.duration_secs)} hint={`받은 데이터 ${fmtBytes(t.bytes)}`} />
+          <Stat label={<Term id="threshold">실행 시간</Term>} value={fmtClock(r.duration_secs)} hint={`받은 데이터 ${fmtBytes(t.bytes)}`} />
         </Card>
       </div>
 
       <TimelineCharts series={series} version={series.version} syncKey={syncKey} />
       <RequestCharts perRequest={perRequest} version={series.version} syncKey={syncKey} />
 
-      <Card title="요청별 통계" sub="백분위는 요청별 HDR 히스토그램을 병합해서 계산">
+      <Card title={<><Term id="request">요청</Term>별 통계</>} sub={<><Term id="percentile">백분위</Term>는 요청별 <Term id="hdr-histogram">HDR 히스토그램</Term>을 병합해서 계산</>}>
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -89,19 +93,19 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
                 <th>요청</th>
                 <th className="num">성공</th>
                 <th className="num">에러</th>
-                <th className="num">에러율</th>
-                <th className="num">TPS</th>
-                <th className="num">Peak TPS</th>
-                <th className="num">MTT</th>
-                <th className="num">표준편차</th>
-                <th className="num">MTTFB</th>
+                <th className="num"><Term id="error-rate">에러율</Term></th>
+                <th className="num"><Term id="tps">TPS</Term></th>
+                <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+                <th className="num"><Term id="mtt">MTT</Term></th>
+                <th className="num"><Term id="stddev">표준편차</Term></th>
+                <th className="num"><Term id="mttfb">MTTFB</Term></th>
                 <th className="num">최소</th>
-                <th className="num">p50</th>
+                <th className="num"><Term id="p50">p50</Term></th>
                 <th className="num">p90</th>
-                <th className="num">p95</th>
-                <th className="num">p99</th>
+                <th className="num"><Term id="p95">p95</Term></th>
+                <th className="num"><Term id="p99">p99</Term></th>
                 <th className="num">최대</th>
-                <th className="num">받은 데이터</th>
+                <th className="num"><Term id="bandwidth">받은 데이터</Term></th>
               </tr>
             </thead>
             <tbody>
@@ -118,13 +122,13 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         <Card title="HTTP 상태 코드">
           <CountTable rows={Object.entries(t.statuses)} total={t.count} empty="응답 없음" />
         </Card>
-        <Card title="에러 종류">
+        <Card title={<Term id="error-kinds">에러 종류</Term>}>
           <CountTable rows={Object.entries(t.error_kinds)} total={t.count} empty="에러 없음" critical />
         </Card>
       </div>
 
       {checks.length > 0 && (
-        <Card title="Check">
+        <Card title={<Term id="check">Check</Term>}>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -156,7 +160,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       )}
 
       {scriptErrors.length > 0 && (
-        <Card title="스크립트 에러">
+        <Card title={<Term id="script-error">스크립트 에러</Term>}>
           <table className="table">
             <tbody>
               {scriptErrors.map(([msg, n]) => (
@@ -174,7 +178,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
 
       {picked && (
         <Card
-          title="모니터링"
+          title={<Term id="monitoring">모니터링</Term>}
           sub="에이전트와 대상 서버의 CPU, 메모리, 네트워크"
           actions={
             <select className="input" aria-label="모니터 대상" value={mon} onChange={(e) => setMon(Number(e.target.value))}>

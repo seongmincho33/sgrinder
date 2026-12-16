@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { AgentStateBadge, useAgents } from '@/entities/agent'
 import { Meter } from '@/entities/monitor'
 import { AgentBulkActions, ApproveToggle } from '@/features/agent-control'
-import { Alert, Empty } from '@/shared/ui'
+import { Alert, Empty, Term } from '@/shared/ui'
 import { fmtBytes } from '@/shared/lib'
 
 const REFRESH = [1, 3, 5, 10, 30]
@@ -63,9 +63,9 @@ export function AgentTable() {
                 <th>이름</th>
                 <th>IP</th>
                 <th className="num">포트</th>
-                <th>리전</th>
+                <th><Term id="region">리전</Term></th>
                 <th>버전</th>
-                <th>CPU</th>
+                <th><Term id="monitoring">CPU</Term></th>
                 <th>메모리</th>
                 <th className="num">네트워크 받음/보냄</th>
                 <th>테스트</th>

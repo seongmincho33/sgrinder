@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Card, TimeSeriesChart, type ChartSeries } from '@/shared/ui'
+import { Button, Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { TickSeries } from '../model/tick-series'
 import './test-run.css'
@@ -64,25 +64,25 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
         </Card>
       ) : (
         <div className="timeline-charts">
-          <Card title="TPS" sub="초당 완료된 요청과 그중 성공">
+          <Card title={<Term id="tps">TPS</Term>} sub="초당 완료된 요청과 그중 성공">
             <TimeSeriesChart data={d.tps} series={S.tps} formatY={fmtCompact} {...common} />
           </Card>
-          <Card title="평균 응답 시간 (MTT)" sub="구간별 평균">
+          <Card title={<Term id="mtt">평균 응답 시간 (MTT)</Term>} sub="구간별 평균">
             <TimeSeriesChart data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
           </Card>
-          <Card title="응답 시간 백분위" sub="구간별 p50 / p95 / p99">
+          <Card title={<>응답 시간 <Term id="percentile">백분위</Term></>} sub={<><Term id="p50">p50</Term> / <Term id="p95">p95</Term> / <Term id="p99">p99</Term></>}>
             <TimeSeriesChart data={d.pct} series={S.pct} formatY={fmtMs} {...common} />
           </Card>
-          <Card title="첫 바이트까지 시간 (MTTFB)" sub="구간별 평균">
+          <Card title={<Term id="mttfb">첫 바이트까지 시간 (MTTFB)</Term>} sub="구간별 평균">
             <TimeSeriesChart data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
           </Card>
-          <Card title="에러" sub="초당 실패한 요청과 check">
+          <Card title={<Term id="error-rate">에러</Term>} sub={<>초당 실패한 요청과 <Term id="check">check</Term></>}>
             <TimeSeriesChart data={d.err} series={S.err} formatY={fmtInt} integer {...common} />
           </Card>
-          <Card title="가상 사용자" sub="활성 vuser 와 목표">
+          <Card title={<Term id="vuser">가상 사용자</Term>} sub={<>활성 vuser 와 목표 (<Term id="ramp-up">램프업</Term>)</>}>
             <TimeSeriesChart data={d.vu} series={S.vu} formatY={fmtInt} integer {...common} />
           </Card>
-          <Card title="응답 바이트" sub="초당 받은 응답 크기">
+          <Card title={<Term id="bandwidth">응답 바이트</Term>} sub="초당 받은 응답 크기">
             <TimeSeriesChart data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
           </Card>
         </div>

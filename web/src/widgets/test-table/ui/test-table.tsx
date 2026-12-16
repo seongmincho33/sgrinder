@@ -4,7 +4,7 @@ import { isActive, type TestListQuery, type TestRunSummary } from '@/shared/api'
 import { StatusBadge, useTestList } from '@/entities/test-run'
 import { DeleteTestsButton } from '@/features/delete-tests'
 import { StopTestButton } from '@/features/stop-test'
-import { Alert, Button, Empty } from '@/shared/ui'
+import { Alert, Button, Empty, Term } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
 const PAGE = 15
@@ -83,15 +83,15 @@ export function TestTable() {
                 </th>
                 <th>상태</th>
                 <th>이름</th>
-                <th>스크립트</th>
+                <th><Term id="script">스크립트</Term></th>
                 <th>시작</th>
-                <th>종료 조건</th>
-                <th className="num">vuser</th>
-                <th className="num">TPS</th>
-                <th className="num">Peak TPS</th>
-                <th className="num">MTT</th>
-                <th className="num">에러율</th>
-                <th className="num">p95</th>
+                <th><Term id="threshold">종료 조건</Term></th>
+                <th className="num"><Term id="vuser">vuser</Term></th>
+                <th className="num"><Term id="tps">TPS</Term></th>
+                <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+                <th className="num"><Term id="mtt">MTT</Term></th>
+                <th className="num"><Term id="error-rate">에러율</Term></th>
+                <th className="num"><Term id="p95">p95</Term></th>
                 <th />
               </tr>
             </thead>

@@ -11,7 +11,7 @@ import {
   type TickSeries,
 } from '@/entities/test-run'
 import { MonitorCharts, MonitorTable } from '@/entities/monitor'
-import { Alert, Card, Stat } from '@/shared/ui'
+import { Alert, Card, Stat, Term } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtPct, parseDurationSecs, ratio } from '@/shared/lib'
 import './live-dashboard.css'
 
@@ -48,33 +48,33 @@ export function LiveDashboard({
         <Alert>{live.connection === 'connecting' ? '실시간 스트림에 연결하는 중…' : '연결이 끊겼습니다. 다시 연결하는 중…'}</Alert>
       )}
       {live.status === 'stopping' && (
-        <Alert>새 반복을 멈췄습니다. 진행 중인 요청을 graceful_stop({c?.graceful_stop}) 동안 기다린 뒤 끝냅니다.</Alert>
+        <Alert>새 반복을 멈췄습니다. 진행 중인 요청을 <Term id="graceful-stop">graceful stop</Term>({c?.graceful_stop}) 동안 기다린 뒤 끝냅니다.</Alert>
       )}
 
       <div className="live-stats">
         <Card>
           <Stat
-            label="vuser"
+            label={<Term id="vuser">vuser</Term>}
             value={t ? `${fmtInt(t.active_vusers)} / ${fmtInt(t.target_vusers)}` : '-'}
             hint={c ? `에이전트 ${c.agents}대 × ${c.vusers_per_agent}명` : ' '}
           />
         </Card>
         <Card>
-          <Stat label="TPS" value={t ? fmtCompact(t.rps) : '-'} hint={`Peak ${fmtCompact(tt.peakRps)}`} />
+          <Stat label={<Term id="tps">TPS</Term>} value={t ? fmtCompact(t.rps) : '-'} hint={`Peak ${fmtCompact(tt.peakRps)}`} />
         </Card>
         <Card>
           <Stat
-            label="평균 응답 시간 (MTT)"
+            label={<Term id="mtt">평균 응답 시간 (MTT)</Term>}
             value={t ? fmtMs(t.mean_ms) : '-'}
             hint={t ? `MTTFB ${fmtMs(t.mttfb_ms)} · p95 ${fmtMs(t.p95_ms)}` : ' '}
           />
         </Card>
         <Card>
-          <Stat label="성공한 요청" value={fmtCompact(tt.requests - tt.errors)} hint={`전체 ${fmtCompact(tt.requests)}건`} />
+          <Stat label={<>성공한 <Term id="request">요청</Term></>} value={fmtCompact(tt.requests - tt.errors)} hint={`전체 ${fmtCompact(tt.requests)}건`} />
         </Card>
         <Card>
           <Stat
-            label="에러"
+            label={<Term id="error-rate">에러</Term>}
             value={fmtCompact(tt.errors)}
             tone={errRate >= 0.01 ? 'critical' : undefined}
             hint={`누적 ${fmtPct(errRate)} · 지금 ${fmtPct(t ? ratio(t.errors, t.requests) : 0)}`}
@@ -82,7 +82,7 @@ export function LiveDashboard({
         </Card>
         <Card>
           <Stat
-            label="경과"
+            label={<Term id="threshold">경과</Term>}
             value={fmtClock(elapsed)}
             hint={
               total > 0
@@ -101,7 +101,7 @@ export function LiveDashboard({
       </div>
 
       <Card
-        title="요청별 통계"
+        title={<><Term id="request">요청</Term>별 통계</>}
         sub={mode === 'latest' ? '가장 최근 샘플 구간' : '시작부터 지금까지'}
         actions={
           <span className="toolbar">
@@ -118,7 +118,7 @@ export function LiveDashboard({
       </Card>
 
       {live.scriptErrors.length > 0 && (
-        <Card title="스크립트 에러" sub="실행 중 처음 나타난 에러. 테스트는 계속 돕니다.">
+        <Card title={<Term id="script-error">스크립트 에러</Term>} sub="실행 중 처음 나타난 에러. 테스트는 계속 돕니다.">
           <ul className="live-errors">
             {live.scriptErrors.map((e, i) => (
               <li key={i}>
@@ -134,10 +134,10 @@ export function LiveDashboard({
       <RequestCharts perRequest={perRequest} version={live.version} syncKey={syncKey} />
 
       <div className="grid-2">
-        <Card title="에이전트 상태">
+        <Card title={<><Term id="agent">에이전트</Term> 상태</>}>
           <MonitorTable monitors={agents} empty="에이전트 정보를 기다리는 중" />
         </Card>
-        <Card title="대상 서버 상태">
+        <Card title={<><Term id="target-host">대상 서버</Term> 상태</>}>
           <MonitorTable monitors={targets} empty="설정한 대상 호스트가 없습니다" />
         </Card>
       </div>

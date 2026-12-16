@@ -5,7 +5,7 @@ import type { TargetHost } from '@/shared/api'
 import { useScriptFile, useScriptRevisions } from '@/entities/script'
 import { useSaveScript } from '@/features/save-script'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
-import { Alert, Button, Card, CodeEditor, Empty } from '@/shared/ui'
+import { Alert, Button, Card, CodeEditor, Empty, Term } from '@/shared/ui'
 import { fmtDateTime } from '@/shared/lib'
 
 /** 스크립트 편집: 리비전 보기, 검증(vuser 1명으로 한 번 실행), 커밋 메시지와 함께 저장. */
@@ -82,7 +82,7 @@ export function ScriptWorkbench({ path }: { path: string }) {
         {save.isSuccess && !dirty && <Alert tone="good">r{save.data} 로 저장했습니다.</Alert>}
         {isLua && (
           <Card
-            title="검증"
+            title={<Term id="validation">검증</Term>}
             sub="vuser 1명으로 init, run 을 한 번 실행 (Ctrl/⌘ + Enter)"
             actions={
               <Button size="sm" disabled={validate.isPending} onClick={runValidate}>
@@ -109,7 +109,7 @@ export function ScriptWorkbench({ path }: { path: string }) {
             이 스크립트로 테스트
           </Link>
         )}
-        <Card title="리비전">
+        <Card title={<Term id="revision">리비전</Term>}>
           <ul className="rev-list">
             {(revs.data ?? []).map((r) => (
               <li key={r.revision}>

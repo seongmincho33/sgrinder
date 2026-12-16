@@ -6,6 +6,7 @@ import { ScriptsPage } from '@/pages/scripts'
 import { ScriptEditPage } from '@/pages/script-edit'
 import { AgentsPage } from '@/pages/agents'
 import { AgentDetailPage } from '@/pages/agent-detail'
+import { GlossaryPage } from '@/pages/term-index'
 import { Layout } from './layout'
 
 export const router = createBrowserRouter([
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: '/scripts/edit', element: <ScriptEditPage /> },
       { path: '/agents', element: <AgentsPage /> },
       { path: '/agents/:id', element: <AgentDetailPage /> },
+      { path: '/glossary', element: <GlossaryPage /> },
     ],
   },
 ])

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { MonitorSample } from '@/shared/api'
-import { Empty, TimeSeriesChart, type ChartSeries } from '@/shared/ui'
+import { Empty, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock } from '@/shared/lib'
 import { customCount, monitorSeries } from '../model/series'
 
@@ -38,7 +38,7 @@ export function MonitorCharts({
   return (
     <div className="timeline-charts">
       <div>
-        <h4 className="chart-title">CPU</h4>
+        <h4 className="chart-title"><Term id="monitoring">CPU</Term></h4>
         <TimeSeriesChart data={s.aligned(['cpu'])} series={CPU} formatY={fmtPct} {...common} />
       </div>
       <div>
@@ -46,12 +46,12 @@ export function MonitorCharts({
         <TimeSeriesChart data={s.aligned(['memGb', 'memTotalGb'])} series={MEM} formatY={fmtGb} {...common} />
       </div>
       <div>
-        <h4 className="chart-title">네트워크</h4>
+        <h4 className="chart-title"><Term id="monitoring">네트워크</Term></h4>
         <TimeSeriesChart data={s.aligned(['rx', 'tx'])} series={NET} formatY={fmtBps} {...common} />
       </div>
       {CUSTOM_KEYS.slice(0, n).map((k, i) => (
         <div key={k}>
-          <h4 className="chart-title">사용자 지표 {i + 1}</h4>
+          <h4 className="chart-title"><Term id="custom-monitor">사용자 지표 {i + 1}</Term></h4>
           <TimeSeriesChart data={s.aligned([k])} series={[{ label: `custom ${i + 1}`, color: '--series-3' }]} formatY={(v) => String(Math.round(v))} {...common} />
         </div>
       ))}

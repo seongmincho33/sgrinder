@@ -6,7 +6,7 @@ import { useScriptFile, useScripts } from '@/entities/script'
 import { TestConfigForm, validateConfig } from '@/features/configure-test'
 import { useStartTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
-import { Alert, Button, Card, CodeEditor, Field, Labeled } from '@/shared/ui'
+import { Alert, Button, Card, CodeEditor, Field, Labeled, Term } from '@/shared/ui'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const toLocalInput = (ms: number) => {
@@ -78,7 +78,7 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
       )}
 
       <Card
-        title="스크립트 확인"
+        title={<><Term id="script">스크립트</Term> 확인 · <Term id="validation">검증</Term></>}
         sub={config.script_path ? `${config.script_path} @ ${file.data ? `r${file.data.revision}` : '…'}` : '스크립트를 고르세요'}
         actions={
           <Button
@@ -99,7 +99,7 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
         </div>
       </Card>
 
-      <Card title="실행 시각">
+      <Card title={<>실행 시각 (<Term id="schedule">예약</Term>)</>}>
         <div className="toolbar">
           <label className="checkbox">
             <input type="radio" name="when" checked={when === 'now'} onChange={() => setWhen('now')} />

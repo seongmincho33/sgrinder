@@ -1,3 +1,4 @@
+import { Term } from '@/shared/ui'
 import { fmtBytes, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { SamplingRow } from '../model/sampling'
 
@@ -10,14 +11,14 @@ export function SamplingTable({ rows }: { rows: SamplingRow[] }) {
         <thead>
           <tr>
             <th className="num">#</th>
-            <th>요청</th>
+            <th><Term id="request">요청</Term></th>
             <th className="num">성공</th>
-            <th className="num">에러</th>
-            <th className="num">MTT</th>
-            <th className="num">TPS</th>
-            <th className="num">Peak TPS</th>
-            <th className="num">MTTFB</th>
-            <th className="num">응답 바이트/초</th>
+            <th className="num"><Term id="error-kinds">에러</Term></th>
+            <th className="num"><Term id="mtt">MTT</Term></th>
+            <th className="num"><Term id="tps">TPS</Term></th>
+            <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+            <th className="num"><Term id="mttfb">MTTFB</Term></th>
+            <th className="num"><Term id="bandwidth">응답 바이트/초</Term></th>
           </tr>
         </thead>
         <tbody>
