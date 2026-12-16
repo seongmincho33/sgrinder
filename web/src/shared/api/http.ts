@@ -78,6 +78,9 @@ export const httpApi: SgrinderApi = {
   listTests: (q) => request('GET', `/api/tests${qs(q)}`),
   getTest: (id) => request('GET', `/api/tests/${enc(id)}`),
   createTest: (req) => request('POST', '/api/tests', req),
+  updateTest: (id, req) => request('PUT', `/api/tests/${enc(id)}`, req),
+  startTest: (id, scheduledAt) =>
+    request('POST', `/api/tests/${enc(id)}/start`, { scheduled_at_unix_ms: scheduledAt ?? null }),
   stopTest: (id) => request('POST', `/api/tests/${enc(id)}/stop`),
   deleteTests: (ids) => request('POST', '/api/tests/delete', { ids }),
   setComment: (id, comment) => request('PUT', `/api/tests/${enc(id)}/comment`, { comment }),

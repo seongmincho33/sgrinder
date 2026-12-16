@@ -207,7 +207,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/tests", get(list_tests).post(create_test))
         .route("/api/tests/delete", post(delete_tests))
-        .route("/api/tests/{id}", get(get_test))
+        .route("/api/tests/{id}", get(get_test).put(update_test))
+        .route("/api/tests/{id}/start", post(start_test))
         .route("/api/tests/{id}/stop", post(stop_test))
         .route("/api/tests/{id}/comment", put(set_comment))
         .route("/api/tests/{id}/live", get(live))
@@ -250,7 +251,7 @@ fn load_tests(dir: Option<&PathBuf>) -> BTreeMap<String, TestEntry> {
         match serde_json::from_slice::<TestRun>(&bytes) {
             Ok(mut run) => {
                 // A test that was running when the controller stopped cannot be resumed.
-                if !run.status.is_done() {
+                if !run.status.is_done() && run.status != TestStatus::Ready {
                     run.status = TestStatus::Failed;
                     run.error = Some("컨트롤러가 재시작되어 중단됨".into());
                 }
@@ -324,6 +325,7 @@ pub(crate) async fn list_tests(
             match q.filter.as_deref() {
                 Some("running") if !r.status.is_active() => return false,
                 Some("scheduled") if r.status != TestStatus::Scheduled => return false,
+                Some("ready") if r.status != TestStatus::Ready => return false,
                 _ => {}
             }
             text.is_empty()
@@ -406,20 +408,18 @@ pub(crate) async fn create_test(
     let scheduled = req.scheduled_at_unix_ms.filter(|t| *t > now_ms());
     let run = TestRun {
         id: id.clone(),
-        name: if req.name.trim().is_empty() {
-            "이름 없는 테스트".into()
-        } else {
-            req.name
-        },
+        name: test_name(req.name),
         description: req.description,
         tags: req.tags,
-        status: if scheduled.is_some() {
+        status: if !req.start {
+            TestStatus::Ready
+        } else if scheduled.is_some() {
             TestStatus::Scheduled
         } else {
             TestStatus::Queued
         },
         created_at_unix_ms: now_ms(),
-        scheduled_at_unix_ms: scheduled,
+        scheduled_at_unix_ms: if req.start { scheduled } else { None },
         started_at_unix_ms: None,
         config: req.config,
         script: file.content,
@@ -442,6 +442,94 @@ pub(crate) async fn create_test(
             exec: None,
         },
     );
+    if !req.start {
+        persist(&app, &run);
+        return Ok(Json(run));
+    }
+    drop(st);
+    tokio::spawn(drive(app.clone(), id, opts, scheduled, cancel));
+    Ok(Json(run))
+}
+
+fn test_name(name: String) -> String {
+    if name.trim().is_empty() {
+        "이름 없는 테스트".into()
+    } else {
+        name
+    }
+}
+
+/// Edit a saved (`ready`) test. The script is snapshotted again at the chosen revision.
+pub(crate) async fn update_test(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(req): Json<CreateTestRequest>,
+) -> ApiResult<Json<TestRun>> {
+    if req.config.script_path.is_empty() {
+        return Err(bad("스크립트를 고르세요"));
+    }
+    let mut st = app.lock();
+    let file = st
+        .scripts
+        .get(&req.config.script_path, req.config.script_revision)
+        .map_err(bad)?;
+    let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    if e.run.status != TestStatus::Ready {
+        return Err(ApiErr(
+            StatusCode::CONFLICT,
+            "이미 실행한 테스트는 고칠 수 없습니다. 복제해서 새로 만드세요".into(),
+        ));
+    }
+    e.run.name = test_name(req.name);
+    e.run.description = req.description;
+    e.run.tags = req.tags;
+    e.run.config = req.config;
+    e.run.script = file.content;
+    e.run.script_revision = file.revision;
+    e.run.options = TestOptions::from(&opts);
+    let run = e.run.clone();
+    persist(&app, &run);
+    Ok(Json(run))
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct StartRequest {
+    #[serde(default)]
+    scheduled_at_unix_ms: Option<u64>,
+}
+
+/// Run a saved (`ready`) test now, or schedule it.
+pub(crate) async fn start_test(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    body: Option<Json<StartRequest>>,
+) -> ApiResult<Json<TestRun>> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let mut st = app.lock();
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    if e.run.status != TestStatus::Ready {
+        return Err(ApiErr(
+            StatusCode::CONFLICT,
+            "이미 실행했거나 실행 중인 테스트입니다".into(),
+        ));
+    }
+    let opts =
+        effective_options(&e.run.script, &e.run.config).map_err(|e| bad(format!("{e:#}")))?;
+    let scheduled = req.scheduled_at_unix_ms.filter(|t| *t > now_ms());
+    e.run.scheduled_at_unix_ms = scheduled;
+    set_status(
+        e,
+        if scheduled.is_some() {
+            TestStatus::Scheduled
+        } else {
+            TestStatus::Queued
+        },
+        None,
+    );
+    let cancel = CancelToken::new();
+    e.cancel = cancel.clone();
+    let run = e.run.clone();
     drop(st);
     tokio::spawn(drive(app.clone(), id, opts, scheduled, cancel));
     Ok(Json(run))

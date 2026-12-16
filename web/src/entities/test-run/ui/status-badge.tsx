@@ -4,6 +4,7 @@ import { STATUS_LABEL } from '../model/status'
 import './test-run.css'
 
 const LOOK: Record<TestStatus, [StateIconKind, StateTone]> = {
+  ready: ['hollow', 'neutral'],
   scheduled: ['clock', 'neutral'],
   queued: ['pulse', 'active'],
   running: ['pulse', 'active'],

@@ -144,6 +144,44 @@ async fn distributed_test_merges_agents_and_can_stop() {
     assert!(r["total"]["p99_ms"].as_f64().unwrap() >= 5.0);
     assert_eq!(r["monitors"].as_array().unwrap().len(), 2);
 
+    // Save only, edit, then run from the saved test.
+    let save_only = |agents: u64, d: &str| {
+        let mut v: serde_json::Value = serde_json::from_str(&config(agents, d)).unwrap();
+        v["start"] = serde_json::json!(false);
+        v.to_string()
+    };
+    let t = json(
+        &c,
+        "POST",
+        format!("{base}/api/tests"),
+        Some(save_only(2, "5s")),
+    )
+    .await;
+    assert_eq!(t["status"], "ready", "{t}");
+    let id = t["id"].as_str().unwrap().to_string();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let t = json(&c, "GET", format!("{base}/api/tests/{id}"), None).await;
+    assert_eq!(t["status"], "ready", "saved test must not start by itself");
+    let t = json(
+        &c,
+        "PUT",
+        format!("{base}/api/tests/{id}"),
+        Some(save_only(2, "2s")),
+    )
+    .await;
+    assert_eq!(t["config"]["duration"], "2s");
+    json(&c, "POST", format!("{base}/api/tests/{id}/start"), None).await;
+    let t = wait_done(&c, &base, &id).await;
+    assert_eq!(t["status"], "finished", "{t}");
+    let r = c
+        .put(format!("{base}/api/tests/{id}"))
+        .header("content-type", "application/json")
+        .body(save_only(2, "3s"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 409, "a test that already ran cannot be edited");
+
     // Stop a long test early.
     let t = json(
         &c,

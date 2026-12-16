@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { TestRun } from '@/shared/api'
 import { ConfigSummary, explainFailure } from '@/entities/test-run'
-import { useStartTest } from '@/features/start-test'
-import { Alert, Button, Card } from '@/shared/ui'
-import { fmtDateTime } from '@/shared/lib'
+import { useRunTest, useStartTest } from '@/features/start-test'
+import { Alert, Button, Card, Term } from '@/shared/ui'
+import { fmtClock, fmtDateTime, fmtInt, parseDurationSecs } from '@/shared/lib'
 
 /** 시작하지 못한 테스트: 원인을 쉬운 말로, 그리고 바로 할 수 있는 다음 행동. */
 export function FailurePanel({ test, error }: { test: TestRun; error: string | null }) {
@@ -82,6 +82,62 @@ export function ScheduledPanel({ test }: { test: TestRun }) {
             시작 시각에 승인된 에이전트가 {test.config.agents}대 이상 비어 있어야 합니다. 모자라면 시작하지 못하고 실패로 남습니다.
           </p>
         </div>
+      </Card>
+      <Card title="실행할 설정">
+        <ConfigSummary config={test.config} revision={test.script_revision} />
+      </Card>
+    </div>
+  )
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const toLocalInput = (ms: number) => {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 저장만 한 테스트: 설정을 한 번 더 보고 실행하거나 예약. */
+export function ReadyPanel({ test, onStarted }: { test: TestRun; onStarted: () => void }) {
+  const run = useRunTest()
+  const [scheduling, setScheduling] = useState(false)
+  const [openedAt] = useState(() => Date.now())
+  const [at, setAt] = useState(() => toLocalInput(Date.now() + 3_600_000))
+  const c = test.config
+  const total = c.agents * c.vusers_per_agent
+  const secs = c.threshold === 'duration' ? parseDurationSecs(c.duration) : 0
+  const atMs = new Date(at).getTime()
+  const badAt = !(Number.isFinite(atMs) && atMs > openedAt)
+  const go = (scheduledAt: number | null) => run.mutate({ id: test.id, scheduledAt }, { onSuccess: onStarted })
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <Card>
+        <div className="ready">
+          <div>
+            <h2 className="section-head">저장됨 · 아직 실행하지 않았습니다</h2>
+            <p className="card__sub" style={{ margin: '4px 0 0' }}>
+              vuser {fmtInt(total)}명 (에이전트 {c.agents}대 × {fmtInt(c.vusers_per_agent)}명) ·{' '}
+              {c.threshold === 'duration' ? (secs ? fmtClock(secs) : '-') : `vuser당 ${c.iterations ?? '-'}회`} · {c.script_path}
+            </p>
+          </div>
+          <div className="toolbar ready__actions">
+            <Button variant="primary" className="ready__run" disabled={run.isPending} onClick={() => go(null)}>
+              {run.isPending ? '시작하는 중…' : `vuser ${fmtInt(total)}명으로 실행`}
+            </Button>
+            <Button aria-expanded={scheduling} onClick={() => setScheduling(!scheduling)}>
+              나중에 실행 (<Term id="schedule">예약</Term>)
+            </Button>
+          </div>
+        </div>
+        {scheduling && (
+          <div className="toolbar ready__schedule">
+            <input className="input" type="datetime-local" lang="ko" value={at} aria-label="예약 시각" aria-invalid={badAt} onChange={(e) => setAt(e.target.value)} />
+            <Button disabled={badAt || run.isPending} onClick={() => go(atMs)}>
+              {badAt ? '지금보다 뒤 시각을 고르세요' : `${fmtDateTime(atMs)} 에 예약`}
+            </Button>
+          </div>
+        )}
+        {run.error && <Alert tone="critical">{run.error.message}</Alert>}
+        <p className="ready__legal">본인이 소유했거나 부하 테스트 허가를 받은 서버에만 부하를 주세요.</p>
       </Card>
       <Card title="실행할 설정">
         <ConfigSummary config={test.config} revision={test.script_revision} />

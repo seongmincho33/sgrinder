@@ -31,7 +31,7 @@ npm run dev:engine   # 실제 엔진 컨트롤 API(기본 127.0.0.1:7777)에 붙
 | 경로 | 내용 |
 |---|---|
 | `/` 테스트 목록 | 검색, 태그 필터, 전체/실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소, 페이지 나누기. 열: 상태, 이름·태그, 스크립트, 시작(예약) 시각, 종료 조건, vuser(에이전트×vuser), TPS, Peak TPS, MTT, 에러율, p95 |
-| `/tests/new` 새 테스트 | 이름·태그·설명, 에이전트 수(지금 쓸 수 있는 대수 표시)·리전·에이전트당 vuser, 스크립트·리비전·리소스, 대상 호스트(도메인=IP), 시간 또는 반복 횟수, 단계 램프업(처음 vuser, 증가량, 첫 대기, 간격)과 예상 그래프, 고급(샘플링 간격, 무시할 샘플, 순차 시작, 에러가 많아도 계속, param, 타임아웃, graceful stop, TLS 검증 생략), 스크립트 검증, 바로 시작 또는 예약 |
+| `/tests/new` 새 테스트 | 이름·태그·설명, 에이전트 수(지금 쓸 수 있는 대수 표시)·리전·에이전트당 vuser, 스크립트·리비전·리소스, 대상 호스트(도메인=IP), 시간 또는 반복 횟수, 단계 램프업(처음 vuser, 증가량, 첫 대기, 간격)과 예상 그래프, 고급(샘플링 간격, 무시할 샘플, 순차 시작, 에러가 많아도 계속, param, 타임아웃, graceful stop, TLS 검증 생략), 스크립트 검증, 기본은 "저장"(준비됨) 후 테스트 화면에서 실행·예약, 보조 버튼 "저장하고 바로 실행" (nGrinder Save / Save & Start) |
 | `/tests/:id` 실시간 | 화면 위에 고정되는 실행 바(경과·남은 시간, vuser, TPS, p95, 에러율, 빨간 중지 버튼)와 목표 판정, 그리고 vuser, TPS·Peak TPS, MTT·MTTFB·p95, 성공·에러, 진행률. 요청별 표(최근 구간/누적), 7개 차트, 요청별 차트, 에이전트·대상 서버 상태와 차트, 진행 로그, 중지 |
 | `/tests/:id` 리포트 | 목표(SLO) 대비 통과/주의/실패 판정, 핵심 숫자 4개, 요약·요청별·응답 코드·에러·서버 모니터링 보기 전환. 요약(vuser, 평균·Peak TPS, MTT·표준편차, MTTFB, 실행·성공·에러, 백분위, 실행 시간), 차트, 요청별 차트와 통계표, 상태 코드, 에러 종류, check, 스크립트 에러, 에이전트·대상 서버 모니터링(CPU, 메모리, 네트워크, 사용자 지표), 코멘트, 설정, 로그. JSON/CSV/로그/인쇄 내보내기, 복제 |
 | `/scripts` 스크립트 | 폴더 이동, 새 스크립트(URL, 메서드, 헤더, 쿠키, 파라미터, 본문으로 생성), 폴더 만들기, 리소스 올리기, 선택 삭제 |
@@ -109,8 +109,10 @@ src/
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
-| GET | `/api/tests?q=&tag=&filter=all\|running\|scheduled&page=&size=` | | `TestListPage` (`items`, `total`, `tags`) |
-| POST | `/api/tests` | `CreateTestRequest` (`name`, `description`, `tags`, `config`, `scheduled_at_unix_ms`) | `TestRun` (`queued` 또는 `scheduled`) |
+| GET | `/api/tests?q=&tag=&filter=all\|running\|ready\|scheduled&page=&size=` | | `TestListPage` (`items`, `total`, `tags`) |
+| POST | `/api/tests` | `CreateTestRequest` (`name`, `description`, `tags`, `config`, `scheduled_at_unix_ms`, `start`) | `TestRun`. `start: false` 면 저장만 (`ready`), 아니면 `queued` 또는 `scheduled` |
+| PUT | `/api/tests/:id` | `CreateTestRequest` | `TestRun`. `ready` 인 테스트만 고칠 수 있고, 아니면 `409` |
+| POST | `/api/tests/:id/start` | `{ scheduled_at_unix_ms }` (생략 가능) | `TestRun`. `ready` 인 테스트를 실행하거나 예약. 아니면 `409` |
 | GET | `/api/tests/:id` | | `TestRun` (끝났으면 `report` 포함) |
 | POST | `/api/tests/:id/stop` | | `204`. 실행 중이면 중지, 예약이면 취소 |
 | POST | `/api/tests/delete` | `{ ids }` | `204`. 실행 중인 테스트가 있으면 `409` |

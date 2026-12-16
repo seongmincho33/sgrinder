@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TestStatus {
+    /// Saved but never started: waits for `POST /api/tests/{id}/start`.
+    Ready,
     Scheduled,
     Queued,
     Running,
@@ -322,6 +324,13 @@ pub struct CreateTestRequest {
     pub tags: Vec<String>,
     pub config: TestConfig,
     pub scheduled_at_unix_ms: Option<u64>,
+    /// false = save only (status `ready`); start later from the test page.
+    #[serde(default = "yes")]
+    pub start: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Serialize, Clone, Debug)]

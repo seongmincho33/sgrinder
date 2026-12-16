@@ -30,6 +30,10 @@ export interface SgrinderApi {
   listTests(q: TestListQuery): Promise<TestListPage>
   getTest(id: string): Promise<TestRun>
   createTest(req: CreateTestRequest): Promise<TestRun>
+  /** 저장만 한(ready) 테스트의 이름·설정 고치기 */
+  updateTest(id: string, req: CreateTestRequest): Promise<TestRun>
+  /** 저장만 한(ready) 테스트 실행. 시각을 주면 예약 */
+  startTest(id: string, scheduledAt?: number | null): Promise<TestRun>
   /** 실행 중이면 중지, 예약이면 취소 */
   stopTest(id: string): Promise<void>
   deleteTests(ids: string[]): Promise<void>

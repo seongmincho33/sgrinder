@@ -1,15 +1,12 @@
-import { Link } from 'react-router'
 import { TestTable } from '@/widgets/test-table'
 import { Card } from '@/shared/ui'
 
+/** "새 테스트" 는 헤더 오른쪽의 기본 버튼(단축키 N) 하나로만 둔다 */
 export function TestsPage() {
   return (
     <main className="page">
       <div className="page__head">
         <h1>테스트</h1>
-        <Link to="/tests/new" className="btn btn--primary">
-          새 테스트
-        </Link>
       </div>
       <Card>
         <TestTable />

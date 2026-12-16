@@ -2,6 +2,8 @@
 // 엔진 쪽 정의: runner.rs 의 Tick, Report / stats.rs 의 LatencySummary / options.rs 의 Options.
 
 export type TestStatus =
+  /** 저장만 하고 아직 실행하지 않음 */
+  | 'ready'
   | 'scheduled'
   | 'queued'
   | 'running'
@@ -248,7 +250,7 @@ export interface TestListQuery {
   q?: string
   tag?: string
   /** running: 대기·실행·중지 중, scheduled: 예약 */
-  filter?: 'all' | 'running' | 'scheduled'
+  filter?: 'all' | 'running' | 'ready' | 'scheduled'
   page?: number
   size?: number
 }
@@ -278,6 +280,8 @@ export interface CreateTestRequest {
   config: TestConfig
   /** null 이면 바로 시작 */
   scheduled_at_unix_ms: number | null
+  /** false = 저장만 (상태 'ready'). 생략하면 true */
+  start?: boolean
 }
 
 export type ScriptCheckResult =

@@ -178,7 +178,7 @@ details.advanced[open] > summary { margin-bottom: 12px; }
 .table td.nowrap { white-space: nowrap; }
 .table td a { text-decoration: none; font-weight: 500; }
 .table td a:hover { text-decoration: underline; }
-.row-error { margin-top: 2px; font-size: 12px; color: var(--critical-text); max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-error { margin-top: 2px; font-size: 12px; color: var(--critical-text); max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .search { position: relative; display: inline-flex; align-items: center; }
 .search .input { min-width: 240px; padding-right: 28px; }
@@ -200,3 +200,6 @@ details.advanced[open] > summary { margin-bottom: 12px; }
 .switch[aria-checked='false'] { color: var(--text-2); }
 .table th:first-child:has(input[type='checkbox']), .table th:first-child:has(.sr-only) { width: 36px; }
 @media (max-width: 860px) { .kpi__main .stat__value { font-size: 22px; } }
+/* 넓은 표에서 마지막 동작 칸(실행/중지)은 가로 스크롤해도 오른쪽에 붙어 보임 */
+.table .row-actions { position: sticky; right: 0; background: var(--surface-1); box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.15); }
+.table .row-actions:empty { box-shadow: none; }

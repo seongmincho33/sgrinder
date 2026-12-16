@@ -287,6 +287,14 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       scheduledAt: now + 9 * 3_600_000,
     })
     start(sched)
+    const ready = add({
+      name: '결제 API 부하 (저장만 함)',
+      tags: ['payment'],
+      description: '배포 전에 실행 예정',
+      config: cfg('examples/basic.lua', { agents: 1, vusers_per_agent: 100, duration: '5m', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
+      createdAt: now - 300_000,
+    })
+    ready.run.status = 'ready'
   }
 
   const get = (id: string) => {
@@ -328,6 +336,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         if (q.tag && !run.tags.includes(q.tag)) return false
         if (q.filter === 'running' && !['queued', 'running', 'stopping'].includes(run.status)) return false
         if (q.filter === 'scheduled' && run.status !== 'scheduled') return false
+        if (q.filter === 'ready' && run.status !== 'ready') return false
         if (text && !`${run.name} ${run.description} ${run.config.script_path}`.toLowerCase().includes(text)) return false
         return true
       })
@@ -348,8 +357,32 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         tags: req.tags,
         config: req.config,
         createdAt: Date.now(),
-        scheduledAt: req.scheduled_at_unix_ms,
+        scheduledAt: req.start === false ? null : req.scheduled_at_unix_ms,
       })
+      if (req.start === false) e.run.status = 'ready'
+      else start(e)
+      return clone(e.run)
+    },
+    async updateTest(id, req) {
+      await delay()
+      const old = get(id)
+      if (old.run.status !== 'ready') throw new ApiError(409, '이미 실행한 테스트는 고칠 수 없습니다. 복제해서 새로 만드세요')
+      if (!req.config.script_path) throw new ApiError(400, '스크립트를 고르세요')
+      const e = add({ name: req.name || '이름 없는 테스트', description: req.description, tags: req.tags, config: req.config, createdAt: old.run.created_at_unix_ms })
+      tests.delete(e.run.id)
+      seq--
+      e.run.id = id
+      e.run.status = 'ready'
+      tests.set(id, e)
+      return clone(e.run)
+    },
+    async startTest(id, scheduledAt) {
+      await delay()
+      const e = get(id)
+      if (e.run.status !== 'ready') throw new ApiError(409, '이미 실행했거나 실행 중인 테스트입니다')
+      const at = scheduledAt && scheduledAt > Date.now() ? scheduledAt : null
+      e.run.scheduled_at_unix_ms = at
+      setStatus(e, at ? 'scheduled' : 'queued')
       start(e)
       return clone(e.run)
     },

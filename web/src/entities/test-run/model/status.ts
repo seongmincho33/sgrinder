@@ -1,6 +1,7 @@
 import type { TestStatus } from '@/shared/api'
 
 export const STATUS_LABEL: Record<TestStatus, string> = {
+  ready: '준비됨',
   scheduled: '예약됨',
   queued: '준비 중',
   running: '실행 중',

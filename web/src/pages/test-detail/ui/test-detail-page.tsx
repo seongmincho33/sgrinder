@@ -7,13 +7,19 @@ import { ExportButtons } from '@/features/export-report'
 import { LiveDashboard } from '@/widgets/live-dashboard'
 import { ReportView } from '@/widgets/report-view'
 import { Alert, Card, CodeEditor, Empty, Tabs } from '@/shared/ui'
-import { FailurePanel, ScheduledPanel } from './state-panels'
+import { FailurePanel, ReadyPanel, ScheduledPanel } from './state-panels'
 import './test-detail.css'
 
 type Tab = 'result' | 'config' | 'logs' | 'script'
 
 export function TestDetailPage() {
   const { id = '' } = useParams()
+  // 저장만 한 테스트를 실행/예약하면 실시간 연결을 새로 엶 (예약 시각 등 최신 상태를 받음)
+  const [gen, setGen] = useState(0)
+  return <TestDetail key={`${id}:${gen}`} id={id} onStarted={() => setGen((n) => n + 1)} />
+}
+
+function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
   const live = useLiveTest(id)
   const [tab, setTab] = useState<Tab>('result')
   const test = live.test
@@ -53,9 +59,15 @@ export function TestDetailPage() {
         <div className="page__actions">
           {status === 'scheduled' && <StopTestButton id={test.id} scheduled />}
           {report && <ExportButtons test={full} />}
-          <Link to={`/tests/new?from=${test.id}`} className="btn">
-            복제해서 새 테스트
-          </Link>
+          {status === 'ready' ? (
+            <Link to={`/tests/${test.id}/edit`} className="btn">
+              설정 편집
+            </Link>
+          ) : (
+            <Link to={`/tests/new?from=${test.id}`} className="btn">
+              복제해서 새 테스트
+            </Link>
+          )}
         </div>
       </div>
 
@@ -65,7 +77,7 @@ export function TestDetailPage() {
         items={[
           {
             value: 'result',
-            label: report ? '리포트' : isActive(status) ? '실시간' : status === 'scheduled' ? '개요' : '결과',
+            label: report ? '리포트' : isActive(status) ? '실시간' : status === 'scheduled' || status === 'ready' ? '개요' : '결과',
           },
           { value: 'config', label: '설정' },
           { value: 'logs', label: `로그 (${live.logs.length})` },
@@ -89,6 +101,8 @@ export function TestDetailPage() {
         <FailurePanel test={test} error={live.error ?? test.error} />
       ) : status === 'canceled' ? (
         <Alert>예약이 취소되었습니다. 같은 설정으로 다시 하려면 오른쪽 위 "복제해서 새 테스트"를 누르세요.</Alert>
+      ) : status === 'ready' ? (
+        <ReadyPanel test={test} onStarted={onStarted} />
       ) : status === 'scheduled' ? (
         <ScheduledPanel test={test} />
       ) : report ? (

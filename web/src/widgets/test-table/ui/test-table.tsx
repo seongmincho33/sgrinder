@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { isActive, type TestListQuery, type TestRunSummary } from '@/shared/api'
 import { explainFailure, StatusBadge, useTestList } from '@/entities/test-run'
 import { DeleteTestsButton } from '@/features/delete-tests'
+import { RunTestButton } from '@/features/start-test'
 import { StopTestButton } from '@/features/stop-test'
 import { Alert, Button, Empty, Term } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
@@ -11,6 +12,7 @@ const PAGE = 15
 const FILTERS = [
   ['all', '전체'],
   ['running', '실행 중'],
+  ['ready', '준비됨'],
   ['scheduled', '예약'],
 ] as const
 
@@ -115,7 +117,7 @@ export function TestTable() {
                 <th className="num"><Term id="error-rate">에러율</Term></th>
                 <th className="num"><Term id="p95">p95</Term></th>
                 <th className="num">실행 시간</th>
-                <th>
+                <th className="row-actions">
                   <span className="sr-only">작업</span>
                 </th>
               </tr>
@@ -178,6 +180,7 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       <td>
         {when ? fmtDateTime(when) : '-'}
         {t.status === 'scheduled' && <div className="card__sub">예약</div>}
+        {t.status === 'ready' && <div className="card__sub">저장만 함</div>}
       </td>
       <td>{c.threshold === 'duration' ? c.duration : `${c.iterations}회`}</td>
       <td className="num">
@@ -194,7 +197,8 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       </td>
       <td className="num">{s ? fmtMs(s.p95_ms) : '-'}</td>
       <td className="num">{s ? fmtClock(s.duration_secs) : '-'}</td>
-      <td>
+      <td className="row-actions">
+        {t.status === 'ready' && <RunTestButton id={t.id} size="sm" />}
         {(isActive(t.status) || t.status === 'scheduled') && (
           <StopTestButton id={t.id} scheduled={t.status === 'scheduled'} disabled={t.status === 'stopping'} size="sm" />
         )}

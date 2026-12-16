@@ -4,24 +4,11 @@ import { defaultTestConfig, type TestConfig, type TestRun } from '@/shared/api'
 import { useAgents } from '@/entities/agent'
 import { useScriptFile, useScripts } from '@/entities/script'
 import { RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
-import { useStartTest } from '@/features/start-test'
+import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
 import { Alert, Button, Card, CodeEditor, Field, Labeled, Term } from '@/shared/ui'
-import { fmtDateTime, fmtInt, parseDurationSecs, fmtClock } from '@/shared/lib'
+import { fmtInt, parseDurationSecs, fmtClock } from '@/shared/lib'
 import './test-composer.css'
-
-const pad = (n: number) => String(n).padStart(2, '0')
-const toLocalInput = (ms: number) => {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-const fromNow = (ms: number) => {
-  const m = Math.round((ms - Date.now()) / 60_000)
-  if (m < 1) return '곧'
-  if (m < 60) return `${m}분 뒤`
-  const h = Math.floor(m / 60)
-  return h < 48 ? `${h}시간 ${m % 60}분 뒤` : `${Math.floor(h / 24)}일 뒤`
-}
 
 /** 칸 이름 → 사람이 읽는 이름 (오류 목록용) */
 const FIELD_NAME: Record<string, string> = {
@@ -44,20 +31,27 @@ const FIELD_NAME: Record<string, string> = {
   sloTps: '목표 TPS',
 }
 
-/** 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 시작합니다. 요약과 시작 버튼은 스크롤해도 보입니다. */
-export function TestComposer({ from, script }: { from?: TestRun; script?: string }) {
+/**
+ * 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 저장합니다. 요약과 버튼은 스크롤해도 보입니다.
+ * 기본 동작은 "저장"(준비됨) → 테스트 화면에서 실행/예약. 익숙한 사람은 "저장하고 바로 실행".
+ * edit 를 주면 저장만 해 둔 테스트를 고칩니다.
+ */
+export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: TestRun; script?: string }) {
+  const base = edit ?? from
   const nav = useNavigate()
   const scripts = useScripts()
   const agents = useAgents(5000)
-  const [name, setName] = useState(from ? `${from.name} (복제)` : '')
-  const [tags, setTags] = useState(from?.tags.join(', ') ?? '')
-  const [description, setDescription] = useState(from?.description ?? '')
-  const [draft, setDraft] = useState<TestConfig>(() => from?.config ?? defaultTestConfig(script ?? ''))
-  const [when, setWhen] = useState<'now' | 'later'>('now')
-  const [at, setAt] = useState(() => toLocalInput(Date.now() + 3_600_000))
+  const [name, setName] = useState(edit ? edit.name : from ? `${from.name} (복제)` : '')
+  const [tags, setTags] = useState(base?.tags.join(', ') ?? '')
+  const [description, setDescription] = useState(base?.description ?? '')
+  const [draft, setDraft] = useState<TestConfig>(() => base?.config ?? defaultTestConfig(script ?? ''))
   const [touched, setTouched] = useState(false)
-  const agentsTouched = useRef(!!from)
+  const agentsTouched = useRef(!!base)
   const start = useStartTest()
+  const update = useUpdateTest()
+  const runSaved = useRunTest()
+  const pending = start.isPending || update.isPending || runSaved.isPending
+  const mutationError = start.error ?? update.error ?? runSaved.error
   const validate = useValidateScript()
   const form = useRef<HTMLDivElement>(null)
   // 스크립트를 아직 안 골랐으면 첫 번째 스크립트를 씀
@@ -79,8 +73,6 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
 
   const errors = touched ? validateConfig(config, null) : {}
   const errorKeys = Object.keys(errors)
-  const scheduledAt = when === 'later' ? new Date(at).getTime() : null
-  const [scheduleError, setScheduleError] = useState<string | null>(null)
 
   const focusFirstError = () =>
     requestAnimationFrame(() => {
@@ -91,24 +83,28 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
       el.focus({ preventScroll: true })
     })
 
-  const onStart = () => {
+  const save = (run: boolean) => {
     setTouched(true)
-    const badTime = when === 'later' && !(scheduledAt && scheduledAt > Date.now())
-    setScheduleError(badTime ? '지금보다 뒤 시각을 고르세요' : null)
-    if (Object.keys(validateConfig(config, null)).length || badTime) {
+    if (Object.keys(validateConfig(config, null)).length) {
       focusFirstError()
       return
     }
-    start.mutate(
-      {
-        name: name.trim() || '이름 없는 테스트',
-        description: description.trim(),
-        tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
-        config,
-        scheduled_at_unix_ms: scheduledAt,
-      },
-      { onSuccess: (t) => nav(`/tests/${t.id}`) },
-    )
+    const req = {
+      name: name.trim() || '이름 없는 테스트',
+      description: description.trim(),
+      tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+      config,
+      scheduled_at_unix_ms: null,
+    }
+    const open = (id: string) => nav(`/tests/${id}`)
+    if (edit) {
+      update.mutate(
+        { id: edit.id, req },
+        { onSuccess: (t) => (run ? runSaved.mutate({ id: t.id }, { onSuccess: () => open(t.id) }) : open(t.id)) },
+      )
+    } else {
+      start.mutate({ ...req, start: run }, { onSuccess: (t) => open(t.id) })
+    }
   }
 
   const totalVusers = config.agents * config.vusers_per_agent
@@ -161,7 +157,7 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
         </Card>
       </div>
 
-      <aside className="composer__side" aria-label="요약과 시작">
+      <aside className="composer__side" aria-label="요약과 저장">
         <Card title="요약">
           <dl className="composer__summary">
             <div>
@@ -189,34 +185,10 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
           <RampUpPreview config={config} />
         </Card>
 
-        <Card title={<>실행 시각</>}>
-          <div style={{ display: 'grid', gap: 8 }}>
-            <div className="toolbar">
-              <label className="checkbox">
-                <input type="radio" name="when" checked={when === 'now'} onChange={() => setWhen('now')} />
-                바로 시작
-              </label>
-              <label className="checkbox">
-                <input type="radio" name="when" checked={when === 'later'} onChange={() => setWhen('later')} />
-                <Term id="schedule">예약</Term>
-              </label>
-            </div>
-            {when === 'later' && (
-              <>
-                <input className="input" type="datetime-local" lang="ko" value={at} aria-label="예약 시각" aria-invalid={!!(touched && scheduleError)} onChange={(e) => setAt(e.target.value)} />
-                <span className="field__hint">
-                  {scheduledAt && Number.isFinite(scheduledAt) ? `${fmtDateTime(scheduledAt)} · ${fromNow(scheduledAt)}` : ''}
-                </span>
-                {touched && scheduleError && <span className="field__error">{scheduleError}</span>}
-              </>
-            )}
-          </div>
-        </Card>
-
         {free !== null && config.agents > free && (
-          <Alert tone="critical">지금 쓸 수 있는 에이전트는 {free}대입니다. 이대로 시작하면 실패합니다. 예약하거나 에이전트 수를 줄이세요.</Alert>
+          <Alert tone="critical">지금 쓸 수 있는 에이전트는 {free}대입니다. 바로 실행하면 실패합니다. 저장해 두고 나중에 실행하거나 에이전트 수를 줄이세요.</Alert>
         )}
-        {start.error && <Alert tone="critical">{start.error.message}</Alert>}
+        {mutationError && <Alert tone="critical">{mutationError.message}</Alert>}
         {touched && errorKeys.length > 0 && (
           <Alert tone="critical">
             고칠 곳 {errorKeys.length}개:{' '}
@@ -231,9 +203,13 @@ export function TestComposer({ from, script }: { from?: TestRun; script?: string
           </Alert>
         )}
 
-        <Button variant="primary" className="composer__cta" onClick={onStart} disabled={start.isPending}>
-          {start.isPending ? '저장하는 중…' : when === 'later' ? '저장하고 예약' : `vuser ${fmtInt(totalVusers)}명으로 시작`}
+        <Button variant="primary" className="composer__cta" onClick={() => save(false)} disabled={pending}>
+          {pending ? '저장하는 중…' : edit ? '변경 저장' : '저장'}
         </Button>
+        <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>
+          저장하고 바로 실행 · vuser {fmtInt(totalVusers)}명
+        </Button>
+        <p className="composer__hint">저장하면 테스트 화면에서 설정을 한 번 더 보고 실행하거나 예약할 수 있습니다.</p>
         <p className="composer__legal">본인이 소유했거나 부하 테스트 허가를 받은 서버에만 부하를 주세요.</p>
       </aside>
     </div>

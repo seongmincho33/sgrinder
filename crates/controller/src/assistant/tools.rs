@@ -570,6 +570,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                     tags: i.tags,
                     config,
                     scheduled_at_unix_ms: None,
+                    start: true,
                 }),
             )
             .await
