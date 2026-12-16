@@ -1,0 +1,59 @@
+const nf0 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
+const nf1 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
+
+export const fmtInt = (v: number) => nf0.format(v)
+
+/** 1234567 → "1.23M" */
+export function fmtCompact(v: number): string {
+  const a = Math.abs(v)
+  if (a >= 1e9) return `${nf2.format(v / 1e9)}B`
+  if (a >= 1e6) return `${nf2.format(v / 1e6)}M`
+  if (a >= 1e4) return `${nf1.format(v / 1e3)}K`
+  return nf0.format(v)
+}
+
+/** 지연 시간(ms): 작으면 소수점, 크면 초 단위. */
+export function fmtMs(v: number): string {
+  if (!Number.isFinite(v)) return '-'
+  if (v >= 10_000) return `${nf2.format(v / 1000)} s`
+  if (v >= 100) return `${nf0.format(v)} ms`
+  if (v >= 10) return `${nf1.format(v)} ms`
+  return `${nf2.format(v)} ms`
+}
+
+export function fmtPct(v: number): string {
+  if (!Number.isFinite(v)) return '-'
+  if (v === 0) return '0%'
+  if (v < 0.0001) return '<0.01%'
+  return `${nf2.format(v * 100)}%`
+}
+
+export function fmtBytes(v: number): string {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${nf1.format(v)} ${u[i]}`
+}
+
+/** 초 → "1:05", "1:02:03" */
+export function fmtClock(secs: number): string {
+  const s = Math.max(0, Math.floor(secs))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`
+}
+
+const dtf = new Intl.DateTimeFormat('ko-KR', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+export const fmtDateTime = (ms: number) => dtf.format(new Date(ms))
+
+export const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0)

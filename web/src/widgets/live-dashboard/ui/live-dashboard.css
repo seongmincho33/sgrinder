@@ -1,0 +1,7 @@
+.live-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.live-progress { margin-top: 10px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.live-progress > div { height: 100%; background: var(--accent); transition: width 0.4s linear; }
+.live-errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 180px; overflow: auto; }
+.live-errors li { display: flex; gap: 12px; font-size: 13px; }
+.live-errors span { color: var(--text-2); font-variant-numeric: tabular-nums; flex: none; }
+.live-errors code { font-family: var(--mono); font-size: 12px; color: var(--critical-text); word-break: break-word; }
