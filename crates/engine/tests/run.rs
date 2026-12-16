@@ -206,3 +206,28 @@ async fn dynamic_urls_do_not_explode_names() {
     assert!(r.requests.len() <= sgrinder_engine::stats::MAX_NAMES + 1);
     assert_eq!(r.total.count, 1200);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn failing_init_aborts_the_test() {
+    let src = r#"function init(vu) error("login failed") end
+                 function run() end"#;
+    let mut o = opts(20, 30.0);
+    o.ramp_up = Duration::from_secs(2);
+    let t = Instant::now();
+    let r = go(src.to_string(), o).await;
+    assert_eq!(r.end_reason, "init_failed");
+    // The first five vusers start within 0.5 s of a 2 s ramp-up.
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    assert_eq!(r.total.count, 0);
+    assert!(r.script_errors.keys().any(|k| k.contains("login failed")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn some_init_failures_do_not_abort() {
+    // Even-numbered vusers fail; vuser 1 succeeds, so the test keeps running.
+    let src = r#"function init(vu) if vu.id % 2 == 0 then error("flaky") end end
+                 function run() sleep(0.01) end"#;
+    let r = go(src.to_string(), opts(10, 1.0)).await;
+    assert_eq!(r.end_reason, "duration");
+    assert!(r.iterations > 0);
+}

@@ -116,6 +116,11 @@ fn install_stub_api(lua: &Lua) -> mlua::Result<()> {
     Ok(())
 }
 
+/// `json` and `url` helpers, shared by the real API and the stub used to read options.
+///
+/// JSON `null` decodes to `nil`, so `if data.field then` behaves as expected. Use
+/// `json.null` to send an explicit `null`, and `json.array(t)` to send an empty table
+/// as `[]` instead of `{}`. Decoded arrays keep their array-ness when re-encoded.
 fn install_json(lua: &Lua) -> mlua::Result<()> {
     let json = lua.create_table()?;
     json.set(
@@ -130,10 +135,46 @@ fn install_json(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(|lua, s: mlua::LuaString| {
             let j: serde_json::Value = serde_json::from_slice(&s.as_bytes())
                 .map_err(|e| mlua::Error::runtime(format!("json.decode: {e}")))?;
-            lua.to_value(&j)
+            let o = mlua::serde::SerializeOptions::new()
+                .serialize_none_to_null(false)
+                .serialize_unit_to_null(false);
+            lua.to_value_with(&j, o)
         })?,
     )?;
-    lua.globals().set("json", json)
+    json.set(
+        "array",
+        lua.create_function(|lua, t: Option<Table>| {
+            let t = match t {
+                Some(t) => t,
+                None => lua.create_table()?,
+            };
+            t.set_metatable(Some(lua.array_metatable()))?;
+            Ok(t)
+        })?,
+    )?;
+    json.set("null", lua.null())?;
+    lua.globals().set("json", json)?;
+
+    let url = lua.create_table()?;
+    url.set(
+        "encode",
+        lua.create_function(|_, s: mlua::LuaString| Ok(percent_encode(&s.as_bytes())))?,
+    )?;
+    lua.globals().set("url", url)
+}
+
+/// Percent-encodes everything except RFC 3986 unreserved characters, byte by byte
+/// (so UTF-8 text such as Korean is encoded correctly).
+fn percent_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 3);
+    for &b in bytes {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// A ready-to-run vuser VM.
@@ -428,6 +469,40 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("failed to load"), "{e}");
+    }
+
+    #[test]
+    fn json_null_is_nil_and_arrays_round_trip() {
+        let lua = Lua::new();
+        install_json(&lua).unwrap();
+        let (is_nil, n): (bool, i64) = lua
+            .load(r#"local d = json.decode('{"a":null,"b":[1,2]}') return d.a == nil, #d.b"#)
+            .eval()
+            .unwrap();
+        assert!(is_nil);
+        assert_eq!(n, 2);
+        let out: Vec<String> = lua
+            .load(
+                r#"return {
+                     json.encode({ list = json.array() }),
+                     json.encode({ x = json.null }),
+                     json.encode(json.decode('{"e":[]}')),
+                   }"#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(out, [r#"{"list":[]}"#, r#"{"x":null}"#, r#"{"e":[]}"#]);
+    }
+
+    #[test]
+    fn url_encode_handles_utf8() {
+        let lua = Lua::new();
+        install_json(&lua).unwrap();
+        let s: String = lua
+            .load(r#"return url.encode("한 a/b?c=1&d~")"#)
+            .eval()
+            .unwrap();
+        assert_eq!(s, "%ED%95%9C%20a%2Fb%3Fc%3D1%26d~");
     }
 
     #[test]
