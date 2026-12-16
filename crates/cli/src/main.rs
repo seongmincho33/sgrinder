@@ -193,6 +193,13 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
             .with_context(|| format!("cannot write {}", path.display()))?;
         eprintln!("report written to {}", path.display());
     }
+    if report.end_reason == "init_failed" {
+        eprintln!(
+            "error: test aborted because vusers failed to start (see script errors above; \
+             a failing login in init() is the usual cause)"
+        );
+        return Ok(1);
+    }
     Ok(0)
 }
 

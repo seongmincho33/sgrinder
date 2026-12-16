@@ -51,7 +51,8 @@ pub struct Report {
     pub options: Options,
     pub started_at_unix_ms: u128,
     pub duration_secs: f64,
-    /// Why the test ended: "duration", "iterations", or "interrupted".
+    /// Why the test ended: "duration", "iterations", "interrupted", or "init_failed"
+    /// (vusers kept failing to start, e.g. a wrong password in `init`).
     pub end_reason: String,
     /// True if some iterations had to be cut off after the graceful-stop window.
     pub hard_stopped: bool,
@@ -93,6 +94,7 @@ pub async fn run(
     let finished = Arc::new(AtomicU64::new(0));
     let all_done = Arc::new(tokio::sync::Notify::new());
     let total_vusers = opts.vusers;
+    let init_gate = Arc::new(InitGate::new(total_vusers));
 
     let mut vusers = JoinSet::new();
     for i in 0..opts.vusers {
@@ -104,6 +106,7 @@ pub async fn run(
         let (shared, source, chunk, stop) =
             (shared.clone(), source.clone(), chunk.clone(), stop.clone());
         let (active, finished, all_done) = (active.clone(), finished.clone(), all_done.clone());
+        let init_gate = init_gate.clone();
         let mark_finished = move || {
             if finished.fetch_add(1, Ordering::Relaxed) + 1 == total_vusers {
                 all_done.notify_one();
@@ -117,7 +120,10 @@ pub async fn run(
                 _ = stop.cancelled() => { mark_finished(); return; }
             }
             active.fetch_add(1, Ordering::Relaxed);
-            vuser_loop(vu_id, &shared, &source, &chunk, &stop, iterations).await;
+            vuser_loop(
+                vu_id, &shared, &source, &chunk, &stop, &init_gate, iterations,
+            )
+            .await;
             active.fetch_sub(1, Ordering::Relaxed);
             mark_finished();
         });
@@ -201,6 +207,7 @@ pub async fn run(
             _ = &mut deadline => break "duration",
             _ = interrupt.cancelled() => break "interrupted",
             _ = all_done.notified() => break "iterations",
+            _ = init_gate.abort.cancelled() => break "init_failed",
             _ = ticker.tick() => {
                 let tick = collect(&mut total, &mut timeline, &mut last_tick);
                 on_tick(&tick);
@@ -271,6 +278,7 @@ async fn vuser_loop(
     source: &str,
     chunk: &str,
     stop: &CancellationToken,
+    init_gate: &InitGate,
     iterations: Option<u64>,
 ) {
     let rec = &shared.recorder;
@@ -284,15 +292,18 @@ async fn vuser_loop(
                     e.to_string().lines().next().unwrap_or("")
                 ),
             );
+            init_gate.failed();
             return;
         }
     };
     if let Some(init) = &vm.init {
         if let Err(e) = init.call_async::<()>(vm.vu.clone()).await {
             rec.script_error(vu_id, &format!("init: {}", error_key(&e)));
+            init_gate.failed();
             return;
         }
     }
+    init_gate.succeeded();
     let mut it: u64 = 0;
     while !stop.is_cancelled() {
         if iterations.is_some_and(|n| it >= n) {
@@ -311,6 +322,44 @@ async fn vuser_loop(
                 // Keep a script that fails instantly from starving other tasks.
                 tokio::task::yield_now().await;
             }
+        }
+    }
+}
+
+/// Ends the test early when vusers keep failing to start. Without this, a wrong
+/// password in `init` would leave every vuser idle and the test would run to the end
+/// and report zero requests as if nothing were wrong.
+///
+/// The test is aborted when, before any vuser has started successfully, the first
+/// `min(vusers, 5)` vusers have all failed, or when every vuser has failed.
+struct InitGate {
+    ok: AtomicU64,
+    failed: AtomicU64,
+    total: u64,
+    abort: CancellationToken,
+}
+
+impl InitGate {
+    const FAIL_FAST_AFTER: u64 = 5;
+
+    fn new(total: u64) -> Self {
+        Self {
+            ok: AtomicU64::new(0),
+            failed: AtomicU64::new(0),
+            total,
+            abort: CancellationToken::new(),
+        }
+    }
+
+    fn succeeded(&self) {
+        self.ok.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn failed(&self) {
+        let failed = self.failed.fetch_add(1, Ordering::SeqCst) + 1;
+        let none_ok = self.ok.load(Ordering::SeqCst) == 0;
+        if failed >= self.total || (none_ok && failed >= self.total.min(Self::FAIL_FAST_AFTER)) {
+            self.abort.cancel();
         }
     }
 }
