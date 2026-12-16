@@ -305,6 +305,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     started_at_unix_ms: run.started_at_unix_ms,
     script_path: run.config.script_path,
     config: run.config,
+    error: run.error,
     summary: run.report && {
       duration_secs: run.report.duration_secs,
       rps: run.report.rps,

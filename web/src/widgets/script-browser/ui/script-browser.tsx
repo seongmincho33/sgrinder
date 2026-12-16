@@ -16,6 +16,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
   const entries = (data ?? []).filter((e) => e.path.startsWith(prefix) && !e.path.slice(prefix.length).includes('/') && e.path !== folder)
   entries.sort((a, b) => (a.kind === b.kind ? a.path.localeCompare(b.path) : a.kind === 'dir' ? -1 : 1))
   const crumbs = folder ? folder.split('/') : []
+  const childCount = (dir: string) => (data ?? []).filter((x) => x.kind === 'file' && x.path.startsWith(`${dir}/`)).length
   const go = (f: string) => (setSelected(new Set()), onFolder(f))
   const toggle = (p: string) => {
     const s = new Set(selected)
@@ -28,8 +29,8 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="toolbar">
         <nav className="page__crumb" style={{ margin: 0, fontSize: 14 }} aria-label="폴더 경로">
-          <a href="#" onClick={(e) => (e.preventDefault(), go(''))}>
-            scripts
+          <a href="#" onClick={(e) => (e.preventDefault(), go(''))} aria-current={folder ? undefined : 'page'}>
+            모든 스크립트
           </a>
           {crumbs.map((c, i) => (
             <span key={i}>
@@ -57,13 +58,17 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
       ) : isPending ? (
         <Empty>불러오는 중…</Empty>
       ) : !entries.length ? (
-        <Empty>빈 폴더입니다.</Empty>
+        <Empty>
+          {folder ? '빈 폴더입니다.' : '아직 스크립트가 없습니다.'} 오른쪽 위 "새 스크립트"로 URL 만 넣어 바로 만들 수 있습니다.
+        </Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
-                <th />
+                <th>
+                  <span className="sr-only">선택</span>
+                </th>
                 <th>이름</th>
                 <th>마지막 커밋</th>
                 <th className="num">리비전</th>
@@ -88,10 +93,18 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
                         <Link to={`/scripts/edit?path=${encodeURIComponent(e.path)}`}>{name}</Link>
                       )}
                     </td>
-                    <td className="card__sub">{e.kind === 'file' ? e.message : ''}</td>
-                    <td className="num">{e.kind === 'file' ? `r${e.revision}` : ''}</td>
-                    <td className="num">{e.kind === 'file' ? fmtBytes(e.size) : ''}</td>
-                    <td>{e.kind === 'file' ? fmtDateTime(e.modified_at_unix_ms) : ''}</td>
+                    {e.kind === 'file' ? (
+                      <>
+                        <td className="card__sub">{e.message}</td>
+                        <td className="num">r{e.revision}</td>
+                        <td className="num">{fmtBytes(e.size)}</td>
+                        <td>{fmtDateTime(e.modified_at_unix_ms)}</td>
+                      </>
+                    ) : (
+                      <td colSpan={4} className="card__sub">
+                        폴더 · 파일 {childCount(e.path)}개
+                      </td>
+                    )}
                   </tr>
                 )
               })}

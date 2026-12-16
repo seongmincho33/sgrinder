@@ -51,19 +51,19 @@ export function RequestCharts({
     >
       <div className="timeline-charts">
         <div>
-          <h4 className="chart-title"><Term id="tps">TPS</Term></h4>
+          <h3 className="chart-title"><Term id="tps">TPS</Term></h3>
           <TimeSeriesChart data={d.tps} series={TPS} formatY={fmtCompact} height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title"><Term id="mtt">MTT</Term> / <Term id="mttfb">MTTFB</Term></h4>
+          <h3 className="chart-title"><Term id="mtt">MTT</Term> / <Term id="mttfb">MTTFB</Term></h3>
           <TimeSeriesChart data={d.lat} series={LAT} formatY={fmtMs} height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title"><Term id="error-rate">에러</Term></h4>
+          <h3 className="chart-title"><Term id="error-rate">에러</Term></h3>
           <TimeSeriesChart data={d.err} series={ERR} formatY={fmtInt} integer height={180} {...common} />
         </div>
         <div>
-          <h4 className="chart-title"><Term id="bandwidth">응답 바이트</Term></h4>
+          <h3 className="chart-title"><Term id="bandwidth">응답 바이트</Term></h3>
           <TimeSeriesChart data={d.bps} series={BPS} formatY={(v) => `${fmtBytes(v)}/s`} height={180} {...common} />
         </div>
       </div>

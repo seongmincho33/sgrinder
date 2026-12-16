@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  computeVerdict,
   LogList,
   RequestCharts,
   rowsFromAccum,
@@ -9,9 +10,11 @@ import {
   type LiveState,
   type RequestSeries,
   type TickSeries,
+  VerdictBanner,
 } from '@/entities/test-run'
 import { MonitorCharts, MonitorTable } from '@/entities/monitor'
-import { Alert, Card, Stat, Term } from '@/shared/ui'
+import type { ReactNode } from 'react'
+import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtPct, parseDurationSecs, ratio } from '@/shared/lib'
 import './live-dashboard.css'
 
@@ -23,10 +26,13 @@ export function LiveDashboard({
   live,
   series,
   perRequest,
+  stopButton,
 }: {
   live: LiveState
   series: TickSeries
   perRequest: Map<string, RequestSeries>
+  /** 실행 바에 고정할 중지 버튼 (features 는 page 에서 넣어 줌) */
+  stopButton?: ReactNode
 }) {
   const [mode, setMode] = useState<'latest' | 'accum'>('latest')
   const t = live.latest
@@ -41,6 +47,13 @@ export function LiveDashboard({
   const agents = live.monitors.filter((m) => m.kind === 'agent')
   const targets = live.monitors.filter((m) => m.kind === 'target')
   const syncKey = `live-${test?.id}`
+  const avgRps = elapsed > 0 ? tt.requests / elapsed : 0
+  const verdict = computeVerdict(
+    { requests: tt.requests, errors: tt.errors, p95_ms: t?.p95_ms ?? 0, rps: avgRps, checkPasses: 0, checkFails: 0 },
+    c?.slo,
+  )
+  const errBad = verdict.items.some((i) => i.key === 'error-rate' && !i.ok)
+  const pct = total > 0 ? Math.min(100, (elapsed / total) * 100) : null
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -51,54 +64,52 @@ export function LiveDashboard({
         <Alert>새 반복을 멈췄습니다. 진행 중인 요청을 <Term id="graceful-stop">graceful stop</Term>({c?.graceful_stop}) 동안 기다린 뒤 끝냅니다.</Alert>
       )}
 
-      <div className="live-stats">
-        <Card>
-          <Stat
-            label={<Term id="vuser">vuser</Term>}
-            value={t ? `${fmtInt(t.active_vusers)} / ${fmtInt(t.target_vusers)}` : '-'}
-            hint={c ? `에이전트 ${c.agents}대 × ${c.vusers_per_agent}명` : ' '}
-          />
-        </Card>
-        <Card>
-          <Stat label={<Term id="tps">TPS</Term>} value={t ? fmtCompact(t.rps) : '-'} hint={`Peak ${fmtCompact(tt.peakRps)}`} />
-        </Card>
-        <Card>
-          <Stat
-            label={<Term id="mtt">평균 응답 시간 (MTT)</Term>}
-            value={t ? fmtMs(t.mean_ms) : '-'}
-            hint={t ? `MTTFB ${fmtMs(t.mttfb_ms)} · p95 ${fmtMs(t.p95_ms)}` : ' '}
-          />
-        </Card>
-        <Card>
-          <Stat label={<>성공한 <Term id="request">요청</Term></>} value={fmtCompact(tt.requests - tt.errors)} hint={`전체 ${fmtCompact(tt.requests)}건`} />
-        </Card>
-        <Card>
-          <Stat
-            label={<Term id="error-rate">에러</Term>}
-            value={fmtCompact(tt.errors)}
-            tone={errRate >= 0.01 ? 'critical' : undefined}
-            hint={`누적 ${fmtPct(errRate)} · 지금 ${fmtPct(t ? ratio(t.errors, t.requests) : 0)}`}
-          />
-        </Card>
-        <Card>
-          <Stat
-            label={<Term id="threshold">경과</Term>}
-            value={fmtClock(elapsed)}
-            hint={
-              total > 0
-                ? `${fmtClock(total)} 중 ${Math.min(100, Math.round((elapsed / total) * 100))}%`
-                : c?.iterations
-                  ? `vuser당 ${c.iterations}회`
-                  : ' '
-            }
-          />
-          {total > 0 && (
-            <div className="live-progress" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={elapsed}>
-              <div style={{ width: `${Math.min(100, (elapsed / total) * 100)}%` }} />
+      <div className="run-bar" role="region" aria-label="실행 상태">
+        <div className="run-bar__progress">
+          <div className="run-bar__clock">
+            <strong>{fmtClock(elapsed)}</strong>
+            <span>{total > 0 ? `/ ${fmtClock(total)} · 남은 ${fmtClock(Math.max(0, total - elapsed))}` : c?.iterations ? `vuser당 ${c.iterations}회` : ''}</span>
+          </div>
+          {pct !== null && (
+            <div className="live-progress" role="progressbar" aria-label="진행률" aria-valuemin={0} aria-valuemax={total} aria-valuenow={elapsed}>
+              <div style={{ width: `${pct}%` }} />
             </div>
           )}
-        </Card>
+        </div>
+        <dl className="run-bar__nums">
+          <div>
+            <dt><Term id="vuser">vuser</Term></dt>
+            <dd>{t ? `${fmtInt(t.active_vusers)} / ${fmtInt(t.target_vusers)}` : '-'}</dd>
+          </div>
+          <div>
+            <dt><Term id="tps">TPS</Term></dt>
+            <dd>{t ? fmtCompact(t.rps) : '-'}</dd>
+          </div>
+          <div>
+            <dt><Term id="p95">p95</Term></dt>
+            <dd>{t ? fmtMs(t.p95_ms) : '-'}</dd>
+          </div>
+          <div className={errBad ? 'bad' : undefined}>
+            <dt><Term id="error-rate">에러율</Term></dt>
+            <dd>{fmtPct(errRate)}</dd>
+          </div>
+        </dl>
+        {stopButton}
       </div>
+
+      <VerdictBanner verdict={verdict} live />
+
+      <KpiStrip
+        main={[]}
+        more={[
+          { label: <>Peak <Term id="tps">TPS</Term></>, value: fmtCompact(tt.peakRps) },
+          { label: <Term id="mtt">평균 응답 시간 (MTT)</Term>, value: t ? fmtMs(t.mean_ms) : '-' },
+          { label: <Term id="mttfb">MTTFB</Term>, value: t ? fmtMs(t.mttfb_ms) : '-' },
+          { label: <>성공한 <Term id="request">요청</Term></>, value: `${fmtCompact(tt.requests - tt.errors)} / ${fmtCompact(tt.requests)}` },
+          { label: '에러', value: `${fmtCompact(tt.errors)}건 · 지금 ${fmtPct(t ? ratio(t.errors, t.requests) : 0)}` },
+          { label: '에이전트', value: c ? `${c.agents}대 × ${c.vusers_per_agent}명` : '-' },
+        ]}
+      />
 
       <Card
         title={<><Term id="request">요청</Term>별 통계</>}

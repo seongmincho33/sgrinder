@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { isActive, type TestListQuery, type TestRunSummary } from '@/shared/api'
-import { StatusBadge, useTestList } from '@/entities/test-run'
+import { explainFailure, StatusBadge, useTestList } from '@/entities/test-run'
 import { DeleteTestsButton } from '@/features/delete-tests'
 import { StopTestButton } from '@/features/stop-test'
 import { Alert, Button, Empty, Term } from '@/shared/ui'
@@ -19,7 +19,28 @@ export function TestTable() {
   const [q, setQ] = useState<TestListQuery>({ filter: 'all', page: 0, size: PAGE })
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [hidden, setHidden] = useState<string[] | null>(null)
   const { data, error, isPending } = useTestList(q)
+  const search = useRef<HTMLInputElement>(null)
+  // 입력을 멈추면 바로 검색 (버튼 없이)
+  useEffect(() => {
+    if ((q.q ?? '') === text) return
+    const t = setTimeout(() => (setQ((cur) => ({ ...cur, page: 0, q: text })), setSelected(new Set())), 250)
+    return () => clearTimeout(t)
+  }, [text, q.q])
+  // "/" 로 검색 칸으로
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !el.closest('input, textarea, select, [contenteditable]')) {
+        e.preventDefault()
+        search.current?.focus()
+      }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+  const items = (data?.items ?? []).filter((t) => !hidden?.includes(t.id))
   const set = (patch: Partial<TestListQuery>) => (setQ({ ...q, page: 0, ...patch }), setSelected(new Set()))
   const toggle = (id: string) => {
     const s = new Set(selected)
@@ -32,18 +53,19 @@ export function TestTable() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="toolbar">
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault()
-            set({ q: text })
-          }}
-        >
-          <input className="input" type="search" placeholder="이름, 설명, 스크립트 검색" aria-label="검색" value={text} onChange={(e) => setText(e.target.value)} />
-          <Button size="sm" type="submit">
-            검색
-          </Button>
-        </form>
+        <span className="search">
+          <input
+            ref={search}
+            className="input"
+            type="search"
+            placeholder="이름, 설명, 스크립트 검색"
+            aria-label="검색 (단축키 /)"
+            aria-keyshortcuts="/"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {!text && <kbd aria-hidden>/</kbd>}
+        </span>
         <select className="input" aria-label="태그" value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
           <option value="">모든 태그</option>
           {data?.tags.map((t) => (
@@ -56,7 +78,7 @@ export function TestTable() {
           </button>
         ))}
         <span style={{ marginLeft: 'auto' }}>
-          <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} />
+          <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} onPending={setHidden} />
         </span>
       </div>
 
@@ -64,7 +86,7 @@ export function TestTable() {
         <Alert tone="critical">목록을 불러오지 못했습니다: {error.message}</Alert>
       ) : isPending ? (
         <Empty>불러오는 중…</Empty>
-      ) : !data.items.length ? (
+      ) : !items.length ? (
         <Empty>
           조건에 맞는 테스트가 없습니다. <Link to="/tests/new">새 테스트</Link>를 만들어 보세요.
         </Empty>
@@ -77,8 +99,8 @@ export function TestTable() {
                   <input
                     type="checkbox"
                     aria-label="모두 선택"
-                    checked={data.items.length > 0 && data.items.every((t) => selected.has(t.id))}
-                    onChange={(e) => setSelected(e.target.checked ? new Set(data.items.map((t) => t.id)) : new Set())}
+                    checked={items.length > 0 && items.every((t) => selected.has(t.id))}
+                    onChange={(e) => setSelected(e.target.checked ? new Set(items.map((t) => t.id)) : new Set())}
                   />
                 </th>
                 <th>상태</th>
@@ -92,11 +114,14 @@ export function TestTable() {
                 <th className="num"><Term id="mtt">MTT</Term></th>
                 <th className="num"><Term id="error-rate">에러율</Term></th>
                 <th className="num"><Term id="p95">p95</Term></th>
-                <th />
+                <th className="num">실행 시간</th>
+                <th>
+                  <span className="sr-only">작업</span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {data.items.map((t) => (
+              {items.map((t) => (
                 <Row key={t.id} t={t} checked={selected.has(t.id)} onCheck={() => toggle(t.id)} onTag={(tag) => set({ tag })} />
               ))}
             </tbody>
@@ -134,19 +159,22 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       <td>
         <StatusBadge status={t.status} />
       </td>
-      <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
-        <Link to={`/tests/${t.id}`}>{t.name}</Link>
-        {t.tags.length > 0 && (
-          <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-            {t.tags.map((tag) => (
-              <button key={tag} type="button" className="chip" onClick={() => onTag(tag)}>
-                {tag}
-              </button>
-            ))}
+      <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
+        <div className="name-cell">
+          <Link to={`/tests/${t.id}`}>{t.name}</Link>
+          {t.tags.map((tag) => (
+            <button key={tag} type="button" className="chip chip--tag" onClick={() => onTag(tag)} title={`${tag} 태그만 보기`}>
+              {tag}
+            </button>
+          ))}
+        </div>
+        {t.status === 'failed' && t.error && (
+          <div className="row-error" title={t.error}>
+            {explainFailure(t.error)?.hint ?? t.error}
           </div>
         )}
       </td>
-      <td className="mono">{t.script_path}</td>
+      <td className="mono nowrap">{t.script_path}</td>
       <td>
         {when ? fmtDateTime(when) : '-'}
         {t.status === 'scheduled' && <div className="card__sub">예약</div>}
@@ -165,11 +193,11 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
         {s ? fmtPct(errRate) : '-'}
       </td>
       <td className="num">{s ? fmtMs(s.p95_ms) : '-'}</td>
+      <td className="num">{s ? fmtClock(s.duration_secs) : '-'}</td>
       <td>
         {(isActive(t.status) || t.status === 'scheduled') && (
-          <StopTestButton id={t.id} scheduled={t.status === 'scheduled'} disabled={t.status === 'stopping'} />
+          <StopTestButton id={t.id} scheduled={t.status === 'scheduled'} disabled={t.status === 'stopping'} size="sm" />
         )}
-        {s && <span className="card__sub">{fmtClock(s.duration_secs)}</span>}
       </td>
     </tr>
   )

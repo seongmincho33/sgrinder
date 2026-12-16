@@ -32,6 +32,9 @@ const INT_INCRS = Array.from({ length: 30 }, (_, i) => [1, 2, 5].map((m) => m * 
   .flat()
   .filter((v, i, a) => a.indexOf(v) === i)
 
+/** x 축은 경과 초. 시계 표기(0:05, 1:00)에 맞는 간격만 써서 같은 라벨이 겹치지 않게 함 */
+const CLOCK_INCRS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+
 const cssVar = (el: Element, v: string) =>
   v.startsWith('--') ? getComputedStyle(el).getPropertyValue(v).trim() || '#888' : v
 
@@ -100,7 +103,7 @@ export function TimeSeriesChart({
           y: { range: (_u, _min, max) => [yMin, max > yMin ? max * 1.1 : yMin + 1] },
         },
         axes: [
-          { ...axis, values: (_u, ticks) => ticks.map((t) => latest.current.formatX(t)) },
+          { ...axis, incrs: CLOCK_INCRS, space: 56, values: (_u, ticks) => ticks.map((t) => latest.current.formatX(t)) },
           { ...axis, size: (_u: uPlot, values: string[]) => 16 + 6.5 * Math.max(4, ...(values ?? []).map((v) => v.length)), incrs: integer ? INT_INCRS : undefined, values: (_u, ticks) => ticks.map((t) => latest.current.formatY(t)) },
         ],
         series: [

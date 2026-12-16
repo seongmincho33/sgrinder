@@ -14,10 +14,12 @@ export interface CodeEditorProps {
   readOnly?: boolean
   /** Ctrl/Cmd+Enter */
   onSubmit?(): void
+  /** 처음 열 때 이 줄(1부터)을 선택하고 가운데로 스크롤 (에러 위치로 바로 가기) */
+  line?: number
 }
 
 /** Lua 문법 강조가 있는 CodeMirror 6 편집기. */
-export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit, line }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const cb = useRef({ onChange, onSubmit })
@@ -48,6 +50,11 @@ export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit }
       }),
     })
     view.current = v
+    if (line && line > 0) {
+      const l = v.state.doc.line(Math.min(line, v.state.doc.lines))
+      v.dispatch({ selection: { anchor: l.from, head: l.to }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) })
+      v.focus()
+    }
     return () => v.destroy()
     // 편집기는 한 번만 만들고, 외부 값 변경은 아래 effect 에서 반영
     // eslint-disable-next-line react-hooks/exhaustive-deps

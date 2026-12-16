@@ -24,8 +24,8 @@ export function AgentMonitor({ id }: { id: string }) {
         title={a.name}
         actions={
           <span className="toolbar">
-            <ApproveToggle id={a.id} approved={a.approved} />
-            <AgentBulkActions ids={[a.id]} />
+            <ApproveToggle id={a.id} approved={a.approved} name={a.name} />
+            <AgentBulkActions ids={[a.id]} single />
           </span>
         }
       >

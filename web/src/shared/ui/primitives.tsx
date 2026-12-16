@@ -33,7 +33,7 @@ export function Card({
       {(title || actions) && (
         <header className="card__head">
           <div>
-            {title && <h3 className="card__title">{title}</h3>}
+            {title && <h2 className="card__title">{title}</h2>}
             {sub && <div className="card__sub">{sub}</div>}
           </div>
           {actions}
@@ -79,7 +79,7 @@ export function Field({
       </label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <input id={id} className="input" style={{ flex: 1 }} aria-invalid={!!error} {...input} />
-        {suffix}
+        {suffix && <span className="field__suffix">{suffix}</span>}
       </div>
       {error ? <span className="field__error">{error}</span> : hint && <span className="field__hint">{hint}</span>}
     </div>
@@ -136,7 +136,7 @@ export function Tabs<T extends string>({
 export function Alert({ tone, children }: { tone?: 'critical' | 'good'; children: ReactNode }) {
   return (
     <div className={['alert', tone && `alert--${tone}`].filter(Boolean).join(' ')} role={tone === 'critical' ? 'alert' : 'status'}>
-      {children}
+      <div className="alert__body">{children}</div>
     </div>
   )
 }

@@ -25,6 +25,11 @@ export function validateConfig(c: TestConfig, availableAgents: number | null): P
     if (!h.domain.trim()) e.hosts = '도메인이 빈 줄이 있습니다'
     else if (h.ip && !/^[\d.:a-fA-F]+$/.test(h.ip)) e.hosts = `${h.domain}: IP 형식이 아닙니다`
   }
+  const bad = (v: number | null | undefined) => v != null && (!Number.isFinite(v) || v < 0)
+  if (bad(c.slo?.max_error_rate_pct)) e.sloErr = '0 이상 숫자'
+  else if ((c.slo?.max_error_rate_pct ?? 0) > 100) e.sloErr = '100 이하'
+  if (bad(c.slo?.max_p95_ms)) e.sloP95 = '0 이상 숫자'
+  if (bad(c.slo?.min_tps)) e.sloTps = '0 이상 숫자'
   if (!isDuration(c.timeout)) e.timeout = '예: 30s'
   if (!isDuration(c.graceful_stop)) e.graceful = '예: 5s'
   return e

@@ -1,18 +1,20 @@
 import { useMemo, useState } from 'react'
 import {
-  ConfigSummary,
-  LogList,
+  computeVerdict,
   RequestCharts,
   requestSeriesFromTimeline,
   seriesFromTimeline,
   TimelineCharts,
+  VerdictBanner,
 } from '@/entities/test-run'
 import { MonitorCharts } from '@/entities/monitor'
 import { CommentEditor } from '@/features/test-comment'
 import type { LatencySummary, Report, TestRun } from '@/shared/api'
-import { Alert, Card, Stat, Term } from '@/shared/ui'
+import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 import './report-view.css'
+
+type Section = 'summary' | 'requests' | 'responses' | 'servers'
 
 const END_REASON: Record<string, string> = {
   duration: '설정한 시간이 끝나서 종료',
@@ -39,6 +41,18 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
   const counted = Math.max(1, r.duration_secs - c.ignore_samples * c.sampling_interval)
   const syncKey = `report-${test.id}`
   const picked = monitors[mon] ?? monitors[0]
+  const [section, setSection] = useState<Section>('summary')
+  const checkPasses = checks.reduce((a, [, ck]) => a + ck.passes, 0)
+  const checkFails = checks.reduce((a, [, ck]) => a + ck.fails, 0)
+  const verdict = computeVerdict({ requests: t.count, errors: t.errors, p95_ms: t.p95_ms, rps: r.rps, checkPasses, checkFails }, c.slo)
+  const errBad = verdict.items.some((i) => i.key === 'error-rate' && !i.ok)
+  const sections: [Section, string, number?][] = [
+    ['summary', '요약'],
+    ['requests', '요청별', requests.length],
+    ['responses', '응답 코드·에러', checks.length + scriptErrors.length + Object.keys(t.error_kinds).length],
+    ['servers', '서버 모니터링', monitors.length],
+  ]
+  const sec = (k: Section) => `report__section${section === k ? ' is-active' : ''}`
 
   return (
     <div className="report">
@@ -55,36 +69,41 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         <Alert>일부 반복이 graceful_stop({r.options.graceful_stop}) 안에 끝나지 않아 강제로 끊겼습니다. 마지막 구간 수치는 조금 적게 잡혔을 수 있습니다.</Alert>
       )}
 
-      <div className="report__stats">
-        <Card>
-          <Stat label={<Term id="vuser">vuser</Term>} value={fmtInt(c.agents * c.vusers_per_agent)} hint={`에이전트 ${c.agents}대 × ${c.vusers_per_agent}명`} />
-        </Card>
-        <Card>
-          <Stat label={<>평균 <Term id="tps">TPS</Term></>} value={fmtCompact(r.rps)} hint={`Peak ${fmtCompact(t.peak_rps)}`} />
-        </Card>
-        <Card>
-          <Stat label={<Term id="mtt">평균 응답 시간 (MTT)</Term>} value={fmtMs(t.mean_ms)} hint={<><Term id="stddev">표준편차</Term> {fmtMs(t.stddev_ms)}</>} />
-        </Card>
-        <Card>
-          <Stat label={<Term id="mttfb">MTTFB</Term>} value={fmtMs(t.mttfb_ms)} hint="첫 바이트까지 평균" />
-        </Card>
-        <Card>
-          <Stat label={<>실행한 <Term id="request">요청</Term></>} value={fmtCompact(t.count)} hint={`성공 ${fmtCompact(t.count - t.errors)} · 반복 ${fmtCompact(r.iterations)}`} />
-        </Card>
-        <Card>
-          <Stat label={<Term id="error-rate">에러</Term>} value={fmtCompact(t.errors)} tone={errRate >= 0.01 ? 'critical' : undefined} hint={`에러율 ${fmtPct(errRate)}`} />
-        </Card>
-        <Card>
-          <Stat label={<>응답 시간 <Term id="p50">p50</Term></>} value={fmtMs(t.p50_ms)} hint={`p95 ${fmtMs(t.p95_ms)} · p99 ${fmtMs(t.p99_ms)}`} />
-        </Card>
-        <Card>
-          <Stat label={<Term id="threshold">실행 시간</Term>} value={fmtClock(r.duration_secs)} hint={`받은 데이터 ${fmtBytes(t.bytes)}`} />
-        </Card>
+      <VerdictBanner verdict={verdict} cloneHref={`/tests/new?from=${test.id}`} />
+
+      <KpiStrip
+        main={[
+          { label: <>평균 <Term id="tps">TPS</Term></>, value: fmtCompact(r.rps), hint: `Peak ${fmtCompact(t.peak_rps)}` },
+          { label: <>응답 시간 <Term id="p95">p95</Term></>, value: fmtMs(t.p95_ms), hint: `p50 ${fmtMs(t.p50_ms)} · p99 ${fmtMs(t.p99_ms)}` },
+          { label: <Term id="error-rate">에러율</Term>, value: fmtPct(errRate), hint: `에러 ${fmtCompact(t.errors)}건`, tone: errBad ? 'critical' : undefined },
+          { label: <Term id="vuser">vuser</Term>, value: fmtInt(c.agents * c.vusers_per_agent), hint: `에이전트 ${c.agents}대 × ${c.vusers_per_agent}명` },
+        ]}
+        more={[
+          { label: <Term id="mtt">평균 응답 시간 (MTT)</Term>, value: <>{fmtMs(t.mean_ms)} <span className="card__sub">± {fmtMs(t.stddev_ms)}</span></> },
+          { label: <Term id="mttfb">MTTFB</Term>, value: fmtMs(t.mttfb_ms) },
+          { label: <>실행한 <Term id="request">요청</Term></>, value: <>{fmtCompact(t.count)} <span className="card__sub">반복 {fmtCompact(r.iterations)}</span></> },
+          { label: <Term id="threshold">실행 시간</Term>, value: fmtClock(r.duration_secs) },
+          { label: <Term id="bandwidth">받은 데이터</Term>, value: fmtBytes(t.bytes) },
+        ]}
+      />
+
+      <div className="report__sections" role="tablist" aria-label="리포트 보기">
+        {sections.map(([k, label, n]) => (
+          <button key={k} type="button" role="tab" className="chip" aria-selected={section === k} aria-pressed={section === k} onClick={() => setSection(k)}>
+            {label}
+            {n ? <span className="report__count">{n}</span> : null}
+          </button>
+        ))}
       </div>
 
+      <div className={sec('summary')}>
       <TimelineCharts series={series} version={series.version} syncKey={syncKey} />
-      <RequestCharts perRequest={perRequest} version={series.version} syncKey={syncKey} />
+      <Card title="코멘트">
+        <CommentEditor id={test.id} initial={test.comment} />
+      </Card>
+      </div>
 
+      <div className={sec('requests')}>
       <Card title={<><Term id="request">요청</Term>별 통계</>} sub={<><Term id="percentile">백분위</Term>는 요청별 <Term id="hdr-histogram">HDR 히스토그램</Term>을 병합해서 계산</>}>
         <div className="table-wrap">
           <table className="table">
@@ -118,6 +137,10 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         </div>
       </Card>
 
+      <RequestCharts perRequest={perRequest} version={series.version} syncKey={syncKey} />
+      </div>
+
+      <div className={sec('responses')}>
       <div className="report__grid">
         <Card title="HTTP 상태 코드">
           <CountTable rows={Object.entries(t.statuses)} total={t.count} empty="응답 없음" />
@@ -176,6 +199,10 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         </Card>
       )}
 
+      </div>
+
+      <div className={sec('servers')}>
+      {!picked && <p className="card__sub">모니터링 값이 없습니다. 새 테스트에서 대상 호스트를 넣으면 대상 서버의 CPU·메모리·네트워크도 기록합니다.</p>}
       {picked && (
         <Card
           title={<Term id="monitoring">모니터링</Term>}
@@ -194,18 +221,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         </Card>
       )}
 
-      <div className="report__grid">
-        <Card title="코멘트">
-          <CommentEditor id={test.id} initial={test.comment} />
-        </Card>
-        <Card title="테스트 설정">
-          <ConfigSummary config={c} revision={test.script_revision} />
-        </Card>
       </div>
-
-      <Card title="로그">
-        <LogList logs={test.logs} />
-      </Card>
     </div>
   )
 }

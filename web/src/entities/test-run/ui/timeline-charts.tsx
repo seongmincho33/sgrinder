@@ -36,6 +36,8 @@ const fmtBps = (v: number) => `${fmtBytes(v)}/s`
  */
 export function TimelineCharts({ series, version, syncKey }: { series: TickSeries; version: number; syncKey: string }) {
   const [table, setTable] = useState(false)
+  // 처음에는 판단에 꼭 필요한 4개(TPS, 응답 시간 백분위, 에러, vuser)만. 나머지는 펼쳐서 봄
+  const [all, setAll] = useState(false)
   // 열 배열은 series 안에서 제자리로 늘어나므로, series 가 같으면 묶음도 그대로 재사용
   const d = useMemo(
     () => ({
@@ -53,7 +55,13 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+      <div className="timeline-charts__bar">
+        <h2 className="section-head">시간에 따른 변화</h2>
+        {!table && (
+          <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+            {all ? '주요 차트 4개만' : '차트 7개 모두 보기'}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={() => setTable((v) => !v)} aria-pressed={table}>
           {table ? '차트로 보기' : '표로 보기'}
         </Button>
@@ -67,14 +75,8 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
           <Card title={<Term id="tps">TPS</Term>} sub="초당 완료된 요청과 그중 성공">
             <TimeSeriesChart data={d.tps} series={S.tps} formatY={fmtCompact} {...common} />
           </Card>
-          <Card title={<Term id="mtt">평균 응답 시간 (MTT)</Term>} sub="구간별 평균">
-            <TimeSeriesChart data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
-          </Card>
           <Card title={<>응답 시간 <Term id="percentile">백분위</Term></>} sub={<><Term id="p50">p50</Term> / <Term id="p95">p95</Term> / <Term id="p99">p99</Term></>}>
             <TimeSeriesChart data={d.pct} series={S.pct} formatY={fmtMs} {...common} />
-          </Card>
-          <Card title={<Term id="mttfb">첫 바이트까지 시간 (MTTFB)</Term>} sub="구간별 평균">
-            <TimeSeriesChart data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
           </Card>
           <Card title={<Term id="error-rate">에러</Term>} sub={<>초당 실패한 요청과 <Term id="check">check</Term></>}>
             <TimeSeriesChart data={d.err} series={S.err} formatY={fmtInt} integer {...common} />
@@ -82,9 +84,19 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
           <Card title={<Term id="vuser">가상 사용자</Term>} sub={<>활성 vuser 와 목표 (<Term id="ramp-up">램프업</Term>)</>}>
             <TimeSeriesChart data={d.vu} series={S.vu} formatY={fmtInt} integer {...common} />
           </Card>
-          <Card title={<Term id="bandwidth">응답 바이트</Term>} sub="초당 받은 응답 크기">
-            <TimeSeriesChart data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
-          </Card>
+          {all && (
+            <>
+            <Card title={<Term id="mtt">평균 응답 시간 (MTT)</Term>} sub="구간별 평균">
+              <TimeSeriesChart data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
+            </Card>
+            <Card title={<Term id="mttfb">첫 바이트까지 시간 (MTTFB)</Term>} sub="구간별 평균">
+              <TimeSeriesChart data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
+            </Card>
+            <Card title={<Term id="bandwidth">응답 바이트</Term>} sub="초당 받은 응답 크기">
+              <TimeSeriesChart data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
+            </Card>
+            </>
+          )}
         </div>
       )}
     </div>

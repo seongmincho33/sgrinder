@@ -2,14 +2,14 @@
   position: fixed; right: 20px; bottom: 20px; z-index: 40;
   display: inline-flex; align-items: center; gap: 6px;
   height: 40px; padding: 0 16px; border-radius: 999px; border: 0;
-  background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--accent-bg); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
-.assistant-fab:hover { background: var(--accent-hover); }
+.assistant-fab:hover { background: var(--accent-bg-hover); }
 .assistant-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .assistant-panel {
-  position: fixed; right: 16px; bottom: 16px; top: 68px; z-index: 40;
+  position: fixed; right: 16px; bottom: 16px; top: calc(var(--header-h) + 16px); z-index: 40;
   width: min(440px, calc(100vw - 32px));
   display: flex; flex-direction: column;
   background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px;
@@ -35,7 +35,13 @@
 .assistant-panel__form { display: flex; gap: 8px; align-items: flex-end; }
 .assistant-panel__form textarea { flex: 1; min-height: 44px; max-height: 160px; }
 
-@media (min-width: 1100px) {
+/* 넓을 때만 본문을 밀어 나란히. 좁으면 본문 위에 겹쳐 띄우고 Esc·✕로 닫음 */
+@media (min-width: 1600px) {
   body.assistant-open { padding-right: 472px; }
 }
+.assistant-panel__examples { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-1); }
 @media print { .assistant-fab, .assistant-panel { display: none !important; } }
+@media (max-width: 860px) {
+  .assistant-fab { width: 44px; height: 44px; padding: 0; justify-content: center; right: 14px; bottom: 14px; }
+  .assistant-fab__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}

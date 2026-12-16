@@ -149,6 +149,19 @@ export interface RampUp {
   interval: string
 }
 
+/**
+ * 테스트의 목표(SLO). 리포트와 실시간 화면 맨 위의 통과/실패 판정에 씁니다.
+ * null 인 항목은 판정하지 않습니다.
+ */
+export interface Slo {
+  /** 에러율 상한 (%) */
+  max_error_rate_pct: number | null
+  /** p95 응답 시간 상한 (ms) */
+  max_p95_ms: number | null
+  /** 평균 TPS 하한 */
+  min_tps: number | null
+}
+
 /** 테스트 설정. nGrinder 의 Test Configuration 과 같은 항목. */
 export interface TestConfig {
   agents: number
@@ -176,6 +189,8 @@ export interface TestConfig {
   graceful_stop: string
   timeout: string
   insecure: boolean
+  /** 목표. 예전에 저장된 테스트에는 없을 수 있음 */
+  slo?: Slo
 }
 
 /** 컨트롤 API 가 관리하는 테스트 한 건. */
@@ -215,6 +230,8 @@ export interface TestRunSummary {
   started_at_unix_ms: number | null
   script_path: string
   config: TestConfig
+  /** status 가 failed 일 때 이유 (목록에서 한 줄로 보여줌) */
+  error?: string | null
   summary: {
     duration_secs: number
     rps: number

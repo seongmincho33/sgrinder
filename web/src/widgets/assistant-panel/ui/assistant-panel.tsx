@@ -7,15 +7,27 @@ import { Alert, Button } from '@/shared/ui'
 import { pageInfo } from '../model/page-context'
 import './assistant-panel.css'
 
-const OPEN_KEY = 'sgrinder.assistant.open'
+/** 본문을 옆으로 밀어도 본문이 1100px 이상 남는 너비. 이보다 좁으면 본문 위에 겹쳐 띄움 */
+const DOCK_MIN = 1600
 
 /** 모든 화면 오른쪽 아래에 붙는 AI 도우미. 지금 보고 있는 화면과 테스트를 함께 알려 줍니다. */
 export function AssistantPanel() {
-  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1')
+  const loc = useLocation()
+  // 연 화면의 경로. 겹쳐 띄운(좁은 화면) 상태에서 다른 화면으로 가면 닫힌 것으로 봐서 새 화면을 가리지 않음
+  const [openedAt, setOpenedAt] = useState<string | null>(null)
+  const open = openedAt !== null && (openedAt === loc.pathname || innerWidth >= DOCK_MIN)
+  const setOpen = (v: boolean) => setOpenedAt(v ? loc.pathname : null)
   useEffect(() => {
-    localStorage.setItem(OPEN_KEY, open ? '1' : '0')
-    // 넓은 화면에서는 본문을 밀어서 패널이 내용을 가리지 않게 함
+    // 넓은 화면에서만 본문을 밀어서 나란히 보여줌 (CSS 가 너비를 판단)
     document.body.classList.toggle('assistant-open', open)
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('.term-tip')) setOpenedAt(null)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
   }, [open])
 
   return (
@@ -23,7 +35,7 @@ export function AssistantPanel() {
       {!open && (
         <button type="button" className="assistant-fab" onClick={() => setOpen(true)} aria-label="AI 도우미 열기">
           <Sparkle />
-          AI 도우미
+          <span className="assistant-fab__label">AI 도우미</span>
         </button>
       )}
       {open && <Panel onClose={() => setOpen(false)} />}
@@ -84,9 +96,18 @@ function Panel({ onClose }: { onClose(): void }) {
 
       <div className="assistant-panel__body" ref={scroller}>
         {API_MODE === 'mock' ? (
-          <Alert>
-            목업 모드에서는 AI 도우미를 쓸 수 없습니다. 컨트롤러(<code>sgrinder serve</code>)에 붙여서 열어 주세요.
-          </Alert>
+          <div className="assistant-panel__intro">
+            <Alert>
+              지금은 브라우저 안의 목업 데이터로 실행 중이라 AI 도우미가 답할 수 없습니다. 컨트롤러(<code>sgrinder serve</code>)에
+              붙여서 열면 바로 쓸 수 있습니다.
+            </Alert>
+            <p>연결하면 이 화면에서 이런 걸 물어볼 수 있습니다.</p>
+            <ul className="assistant-panel__examples">
+              {info.suggestions.map((q) => (
+                <li key={q}>{q}</li>
+              ))}
+            </ul>
+          </div>
         ) : settings.isPending ? null : !ready ? (
           <div className="assistant-panel__setup">
             <p>Claude API 키를 넣으면 AI 도우미가 테스트를 같이 만들고, 결과를 해석하고, 처음 해보는 분을 안내합니다.</p>

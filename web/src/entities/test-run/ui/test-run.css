@@ -1,27 +1,5 @@
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px 2px 6px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-1);
-  white-space: nowrap;
-}
-.status-badge__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
-.status-badge--running .status-badge__dot,
-.status-badge--queued .status-badge__dot { background: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
-.status-badge--stopping .status-badge__dot { background: var(--warning); animation: pulse 0.8s ease-in-out infinite; }
-.status-badge--finished .status-badge__dot { background: var(--good); }
-.status-badge--stopped .status-badge__dot { background: var(--serious); }
-.status-badge--failed .status-badge__dot { background: var(--critical); }
-@keyframes pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .status-badge__dot { animation: none !important; } }
 
 .timeline-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
 .timeline-charts__table { max-height: 420px; overflow: auto; }
-.status-badge--scheduled .status-badge__dot { background: var(--series-3); }
-.status-badge--canceled .status-badge__dot { background: var(--text-3); }
+.timeline-charts__bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.timeline-charts__bar .section-head { margin-right: auto; }

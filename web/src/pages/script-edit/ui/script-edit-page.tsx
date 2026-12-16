@@ -5,6 +5,7 @@ import { Alert } from '@/shared/ui'
 export function ScriptEditPage() {
   const [params] = useSearchParams()
   const path = params.get('path') ?? ''
+  const line = Number(params.get('line')) || undefined
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
   return (
     <main className="page">
@@ -22,7 +23,7 @@ export function ScriptEditPage() {
           <h1>{path.split('/').pop() || '스크립트'}</h1>
         </div>
       </div>
-      {path ? <ScriptWorkbench key={path} path={path} /> : <Alert tone="critical">열 스크립트 경로가 없습니다.</Alert>}
+      {path ? <ScriptWorkbench key={path} path={path} line={line} /> : <Alert tone="critical">열 스크립트 경로가 없습니다.</Alert>}
     </main>
   )
 }

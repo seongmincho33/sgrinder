@@ -13,11 +13,13 @@ export function AppHeader() {
         </svg>
         sgrinder
       </NavLink>
-      <nav className="app-header__nav">
+      <nav className="app-header__nav" aria-label="주 메뉴">
         <NavLink to="/" end>
           테스트
         </NavLink>
-        <NavLink to="/tests/new">새 테스트</NavLink>
+        <NavLink to="/tests/new" title="단축키 N" aria-keyshortcuts="n">
+          새 테스트
+        </NavLink>
         <NavLink to="/scripts">스크립트</NavLink>
         <NavLink to="/agents">에이전트</NavLink>
         <NavLink to="/glossary">용어 사전</NavLink>

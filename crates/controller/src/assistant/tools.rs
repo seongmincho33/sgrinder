@@ -308,6 +308,7 @@ fn create_config(c: &CreateIn, script_options: Option<&TestOptions>) -> TestConf
             .map(|o| o.timeout.clone())
             .unwrap_or_else(|| "30s".into()),
         insecure: script_options.is_some_and(|o| o.insecure),
+        slo: Slo::default(),
     }
 }
 

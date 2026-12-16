@@ -1,4 +1,7 @@
-import type { TestConfig, TestOptions } from './types'
+import type { Slo, TestConfig, TestOptions } from './types'
+
+/** 목표를 따로 정하지 않은 테스트에 쓰는 기본 판정 기준 */
+export const DEFAULT_SLO: Slo = { max_error_rate_pct: 1, max_p95_ms: null, min_tps: null }
 
 /** 스크립트 options 값으로 채운 기본 테스트 설정. */
 export function defaultTestConfig(scriptPath: string, o?: TestOptions | null): TestConfig {
@@ -21,5 +24,6 @@ export function defaultTestConfig(scriptPath: string, o?: TestOptions | null): T
     graceful_stop: o?.graceful_stop ?? '5s',
     timeout: o?.timeout ?? '30s',
     insecure: o?.insecure ?? false,
+    slo: { ...DEFAULT_SLO },
   }
 }

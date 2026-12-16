@@ -58,7 +58,9 @@ export function AgentTable() {
           <table className="table">
             <thead>
               <tr>
-                <th />
+                <th>
+                  <span className="sr-only">선택</span>
+                </th>
                 <th>상태</th>
                 <th>이름</th>
                 <th>IP</th>
@@ -69,7 +71,7 @@ export function AgentTable() {
                 <th>메모리</th>
                 <th className="num">네트워크 받음/보냄</th>
                 <th>테스트</th>
-                <th>승인</th>
+                <th title="승인한 에이전트만 테스트에 쓰입니다">승인</th>
               </tr>
             </thead>
             <tbody>
@@ -98,7 +100,7 @@ export function AgentTable() {
                   <td className="num">{a.state === 'offline' ? '-' : `${fmtBytes(a.rx_bps)}/s · ${fmtBytes(a.tx_bps)}/s`}</td>
                   <td>{a.test_id ? <Link to={`/tests/${a.test_id}`}>{a.test_id}</Link> : '-'}</td>
                   <td>
-                    <ApproveToggle id={a.id} approved={a.approved} />
+                    <ApproveToggle id={a.id} approved={a.approved} name={a.name} />
                   </td>
                 </tr>
               ))}

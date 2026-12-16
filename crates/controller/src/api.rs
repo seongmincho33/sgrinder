@@ -188,6 +188,24 @@ pub enum Threshold {
     Iterations,
 }
 
+/// Pass/fail targets shown at the top of the report and live view. `None` = not judged.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Slo {
+    pub max_error_rate_pct: Option<f64>,
+    pub max_p95_ms: Option<f64>,
+    pub min_tps: Option<f64>,
+}
+
+impl Default for Slo {
+    fn default() -> Self {
+        Self {
+            max_error_rate_pct: Some(1.0),
+            max_p95_ms: None,
+            min_tps: None,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TestConfig {
     pub agents: u64,
@@ -208,6 +226,9 @@ pub struct TestConfig {
     pub graceful_stop: String,
     pub timeout: String,
     pub insecure: bool,
+    /// Older stored tests have no targets; they get the default (error rate <= 1%).
+    #[serde(default)]
+    pub slo: Slo,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -253,6 +274,8 @@ pub struct TestRunSummary {
     pub started_at_unix_ms: Option<u64>,
     pub script_path: String,
     pub config: TestConfig,
+    /// Why a failed test failed, shown as one line in the list.
+    pub error: Option<String>,
     pub summary: Option<RunSummary>,
 }
 
@@ -268,6 +291,7 @@ impl From<&TestRun> for TestRunSummary {
             started_at_unix_ms: t.started_at_unix_ms,
             script_path: t.config.script_path.clone(),
             config: t.config.clone(),
+            error: t.error.clone(),
             summary: t.report.as_ref().map(|r| RunSummary {
                 duration_secs: r.duration_secs,
                 rps: r.rps,

@@ -9,7 +9,7 @@ import { Alert, Button, Card, CodeEditor, Empty, Term } from '@/shared/ui'
 import { fmtDateTime } from '@/shared/lib'
 
 /** 스크립트 편집: 리비전 보기, 검증(vuser 1명으로 한 번 실행), 커밋 메시지와 함께 저장. */
-export function ScriptWorkbench({ path }: { path: string }) {
+export function ScriptWorkbench({ path, line }: { path: string; line?: number }) {
   const [rev, setRev] = useState<number | undefined>()
   const file = useScriptFile(path, rev)
   const revs = useScriptRevisions(path)
@@ -55,7 +55,7 @@ export function ScriptWorkbench({ path }: { path: string }) {
             </Button>
           </Alert>
         )}
-        <CodeEditor value={content} onChange={setText} onSubmit={isLua ? runValidate : undefined} height="62vh" />
+        <CodeEditor value={content} onChange={setText} onSubmit={isLua ? runValidate : undefined} height="62vh" line={line} />
         <div className="toolbar">
           <input
             className="input"

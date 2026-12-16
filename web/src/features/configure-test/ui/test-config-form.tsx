@@ -1,18 +1,17 @@
 import { Link } from 'react-router'
-import type { TargetHost, TestConfig } from '@/shared/api'
+import type { Slo, TargetHost, TestConfig } from '@/shared/api'
 import { resourcesOf, useScriptRevisions, useScripts } from '@/entities/script'
 import { useAgents } from '@/entities/agent'
 import { Button, Card, Checkbox, Field, Labeled, Term } from '@/shared/ui'
 import { fmtDateTime, fmtInt } from '@/shared/lib'
-import { RampUpPreview } from './ramp-up-preview'
 
 const SAMPLING = [1, 2, 3, 4, 5, 10, 30, 60]
 
 type Errors = Partial<Record<string, string>>
 
 /**
- * nGrinder 의 Test Configuration 과 같은 항목을 한 화면에.
- * 기본(에이전트, vuser, 스크립트, 대상 호스트, 종료 조건) / 램프업 / 고급 옵션.
+ * nGrinder 의 Test Configuration 과 같은 항목. 순서대로 답하면 되도록
+ * 무엇을(스크립트·대상) → 얼마나(규모·시간·램프업) → 목표 → 고급 옵션.
  */
 export function TestConfigForm({
   value: c,
@@ -31,10 +30,22 @@ export function TestConfigForm({
   const regions = [...new Set((agents.data ?? []).map((a) => a.region))].sort()
   const usable = (agents.data ?? []).filter((a) => a.approved && a.state !== 'offline' && (!c.region || a.region === c.region))
   const free = usable.filter((a) => a.state === 'ready').length
+  const hasAdvancedError = ['sampling', 'ignore', 'timeout', 'graceful'].some((k) => errors[k])
+
+  const slo = c.slo ?? { max_error_rate_pct: null, max_p95_ms: null, min_tps: null }
+  const setSlo = (patch: Partial<Slo>) => set('slo', { ...slo, ...patch })
+  const num = (s: string) => (s.trim() === '' ? null : Number(s))
 
   return (
-    <div className="grid-2">
-      <Card title="기본 설정">
+    <div className="config-form">
+      <Card title="1. 무엇을 테스트할까요">
+        <div style={{ display: 'grid', gap: 14 }}>
+          <ScriptPicker c={c} onChange={onChange} error={errors.script} />
+          <TargetHosts hosts={c.target_hosts} onChange={(h) => set('target_hosts', h)} error={errors.hosts} />
+        </div>
+      </Card>
+
+      <Card title="2. 얼마나 많이, 얼마나 오래">
         <div style={{ display: 'grid', gap: 14 }}>
           <div className="form-grid">
             <Field
@@ -44,7 +55,18 @@ export function TestConfigForm({
               value={c.agents}
               onChange={(e) => set('agents', int(e.target.value))}
               error={errors.agents}
-              hint={agents.data ? `지금 쓸 수 있는 에이전트 ${free}대 (승인된 ${usable.length}대)` : undefined}
+              suffix="대"
+              hint={agents.data ? `지금 쓸 수 있는 에이전트 ${free}대` : undefined}
+            />
+            <Field
+              label={<>에이전트당 <Term id="vuser">vuser</Term></>}
+              type="number"
+              min={1}
+              value={c.vusers_per_agent}
+              onChange={(e) => set('vusers_per_agent', int(e.target.value))}
+              error={errors.vusers}
+              suffix="명"
+              hint={`전체 ${fmtInt(c.agents * c.vusers_per_agent)}명`}
             />
             {regions.length > 1 && (
               <Labeled label={<Term id="region">리전</Term>} hint="이 리전의 에이전트만 씀">
@@ -56,23 +78,11 @@ export function TestConfigForm({
                 </select>
               </Labeled>
             )}
-            <Field
-              label={<>에이전트당 <Term id="vuser">vuser</Term></>}
-              type="number"
-              min={1}
-              value={c.vusers_per_agent}
-              onChange={(e) => set('vusers_per_agent', int(e.target.value))}
-              error={errors.vusers}
-              hint={`전체 ${fmtInt(c.agents * c.vusers_per_agent)}명`}
-            />
           </div>
 
-          <ScriptPicker c={c} onChange={onChange} error={errors.script} />
-          <TargetHosts hosts={c.target_hosts} onChange={(h) => set('target_hosts', h)} error={errors.hosts} />
-
-          <div>
-            <span className="field__label"><Term id="threshold">종료 조건</Term></span>
-            <div className="form-grid" style={{ marginTop: 6 }}>
+          <fieldset className="fieldset">
+            <legend className="field__label"><Term id="threshold">종료 조건</Term></legend>
+            <div className="form-grid">
               <div style={{ display: 'grid', gap: 6 }}>
                 <label className="checkbox">
                   <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} />
@@ -107,10 +117,81 @@ export function TestConfigForm({
                 {errors.iterations && <span className="field__error">{errors.iterations}</span>}
               </div>
             </div>
-          </div>
+          </fieldset>
 
-          <details className="advanced">
-            <summary>고급 옵션</summary>
+          <div className="ramp">
+            <Checkbox
+              label={<><Term id="ramp-up">램프업</Term> 사용 (vuser 를 계단처럼 늘리기)</>}
+              checked={c.ramp_up.enabled}
+              onChange={(v) => setRamp({ enabled: v })}
+            />
+            {c.ramp_up.enabled ? (
+              <div className="form-grid">
+                <Field
+                  label="처음 vuser (에이전트당)"
+                  type="number"
+                  min={0}
+                  value={c.ramp_up.initial}
+                  onChange={(e) => setRamp({ initial: int(e.target.value) })}
+                  error={errors.rampInitial}
+                />
+                <Field
+                  label="단계마다 늘릴 vuser"
+                  type="number"
+                  min={1}
+                  value={c.ramp_up.step}
+                  onChange={(e) => setRamp({ step: int(e.target.value) })}
+                  error={errors.rampStep}
+                />
+                <Field label="단계 간격" value={c.ramp_up.interval} onChange={(e) => setRamp({ interval: e.target.value })} error={errors.rampInterval} />
+                <Field label="첫 대기 시간" value={c.ramp_up.initial_sleep} onChange={(e) => setRamp({ initial_sleep: e.target.value })} error={errors.rampSleep} />
+              </div>
+            ) : (
+              <p className="field__hint" style={{ margin: 0 }}>
+                끄면 시작하자마자 vuser {fmtInt(c.agents * c.vusers_per_agent)}명이 한꺼번에 요청을 보냅니다.
+              </p>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      <Card title={<>3. <Term id="slo">목표</Term> (통과 기준)</>} sub="리포트 맨 위에서 이 기준으로 통과·실패를 판정합니다. 비워 두면 판정하지 않습니다.">
+        <div className="form-grid">
+          <Field
+            label={<><Term id="error-rate">에러율</Term> 최대</>}
+            type="number"
+            min={0}
+            step="0.1"
+            suffix="%"
+            value={slo.max_error_rate_pct ?? ''}
+            onChange={(e) => setSlo({ max_error_rate_pct: num(e.target.value) })}
+            error={errors.sloErr}
+          />
+          <Field
+            label={<><Term id="p95">p95</Term> 응답 시간 최대</>}
+            type="number"
+            min={0}
+            suffix="ms"
+            value={slo.max_p95_ms ?? ''}
+            onChange={(e) => setSlo({ max_p95_ms: num(e.target.value) })}
+            error={errors.sloP95}
+            placeholder="예: 300"
+          />
+          <Field
+            label={<>평균 <Term id="tps">TPS</Term> 최소</>}
+            type="number"
+            min={0}
+            value={slo.min_tps ?? ''}
+            onChange={(e) => setSlo({ min_tps: num(e.target.value) })}
+            error={errors.sloTps}
+            placeholder="예: 1000"
+          />
+        </div>
+      </Card>
+
+      <Card>
+        <details className="advanced" open={hasAdvancedError || undefined}>
+          <summary>고급 옵션 (샘플링, 타임아웃, TLS, param …)</summary>
             <div className="form-grid">
               <Labeled label={<Term id="sampling-interval">샘플링 간격</Term>} hint="통계·모니터링 수집 주기" error={errors.sampling}>
                 <select className="input" value={c.sampling_interval} onChange={(e) => set('sampling_interval', Number(e.target.value))}>
@@ -158,55 +239,7 @@ export function TestConfigForm({
                 hint="스크립트에서 param 전역 변수로 읽는 문자열"
               />
             </div>
-          </details>
-        </div>
-      </Card>
-
-      <Card
-        title={<Term id="ramp-up">램프업</Term>}
-        actions={<Checkbox label="사용" checked={c.ramp_up.enabled} onChange={(v) => setRamp({ enabled: v })} />}
-      >
-        <div className="form-grid">
-          <Field
-            label="처음 vuser (에이전트당)"
-            type="number"
-            min={0}
-            disabled={!c.ramp_up.enabled}
-            value={c.ramp_up.initial}
-            onChange={(e) => setRamp({ initial: int(e.target.value) })}
-            error={errors.rampInitial}
-          />
-          <Field
-            label="단계마다 늘릴 vuser"
-            type="number"
-            min={1}
-            disabled={!c.ramp_up.enabled}
-            value={c.ramp_up.step}
-            onChange={(e) => setRamp({ step: int(e.target.value) })}
-            error={errors.rampStep}
-          />
-          <Field
-            label="첫 대기 시간"
-            disabled={!c.ramp_up.enabled}
-            value={c.ramp_up.initial_sleep}
-            onChange={(e) => setRamp({ initial_sleep: e.target.value })}
-            error={errors.rampSleep}
-          />
-          <Field
-            label="단계 간격"
-            disabled={!c.ramp_up.enabled}
-            value={c.ramp_up.interval}
-            onChange={(e) => setRamp({ interval: e.target.value })}
-            error={errors.rampInterval}
-          />
-        </div>
-        <p className="card__sub" style={{ margin: '12px 0 4px' }}>
-          예상 vuser 추이{c.safe_distribution ? ' (에이전트 순차 시작 포함)' : ''}
-        </p>
-        <RampUpPreview config={c} />
-        <p className="field__hint" style={{ marginTop: 8 }}>
-          nGrinder 의 프로세스/스레드 램프업은 vuser 단위 하나로 합쳤습니다. sgrinder 의 vuser 는 비동기 태스크라 프로세스와 스레드로 나눌 필요가 없습니다.
-        </p>
+                  </details>
       </Card>
     </div>
   )
