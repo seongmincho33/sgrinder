@@ -1,0 +1,25 @@
+# Agents on another host, close to the system under test, reporting to a remote
+# controller. Agents only make an outbound connection to the controller's port 7777.
+#
+#   SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
+#     docker compose -f compose.agent.yml up -d --scale agent=4
+#
+# The image is the same one the controller uses. Either build it here from a checkout
+# (`--build`), or copy it over:  docker save sgrinder:local | ssh host docker load
+
+services:
+  agent:
+    build: .
+    image: ${SGRINDER_IMAGE:-sgrinder:local}
+    command: ["agent"]
+    restart: unless-stopped
+    init: true
+    environment:
+      SGRINDER_CONTROLLER: ${SGRINDER_CONTROLLER:?set SGRINDER_CONTROLLER, e.g. http://controller.example:7777}
+      SGRINDER_REGION: ${SGRINDER_REGION:-default}
+      BASE_URL: ${BASE_URL:-}
+      TARGET_URL: ${TARGET_URL:-}
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535"
+    # For the highest throughput, skip Docker's NAT (Linux only):
+    # network_mode: host

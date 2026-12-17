@@ -1,0 +1,53 @@
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 52px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-1);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.app-header__brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: var(--text-1); text-decoration: none; }
+.app-header__brand svg { color: var(--accent); }
+.app-header__nav { display: flex; gap: 4px; }
+.app-header__nav a { padding: 6px 12px; border-radius: 6px; color: var(--text-2); text-decoration: none; font-weight: 500; white-space: nowrap; }
+.app-header__nav a:hover { background: var(--surface-2); color: var(--text-1); }
+.app-header__nav a.active { color: var(--text-1); background: var(--surface-2); font-weight: 600; }
+
+.app-header__tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.app-header__mode { font-size: 12px; color: var(--text-2); border: 1px dashed var(--border-strong); padding: 2px 8px; border-radius: 999px; margin-right: 6px; white-space: nowrap; }
+.app-header__new { gap: 6px; margin-right: 6px; }
+.app-header__new kbd { background: color-mix(in oklab, #fff 22%, transparent); border-color: transparent; color: inherit; font-size: 11px; padding: 0 5px; }
+
+.icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 0; background: none; color: var(--text-2); cursor: pointer; text-decoration: none; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text-1); }
+.icon-btn.active, .icon-btn[aria-expanded='true'] { background: var(--surface-2); color: var(--text-1); }
+.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.help-menu { position: relative; }
+.help-menu__pop {
+  position: absolute; right: 0; top: calc(100% + 6px); width: 280px; z-index: 30;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); padding: 6px;
+}
+.help-menu__row { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: 14px; color: var(--text-1); text-decoration: none; white-space: normal; }
+.help-menu__row:hover { background: var(--surface-2); }
+.help-menu__row small { display: block; color: var(--text-2); font-size: 12px; margin-top: 2px; }
+.help-menu__keys { border-top: 1px solid var(--border); margin-top: 6px; padding: 8px 10px 4px; font-size: 13px; }
+.help-menu__keys > div { color: var(--text-2); font-size: 12px; margin-bottom: 6px; }
+.help-menu__keys dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.help-menu__keys dd { margin: 0; color: var(--text-1); }
+
+/* 좁은 화면: 메뉴 3개는 두 번째 줄에 스크롤 없이 들어감. 새 테스트는 + 아이콘만 */
+@media (max-width: 860px) {
+  :root { --header-h: 90px; }
+  .app-header { flex-wrap: wrap; height: auto; padding: 8px 16px 0; gap: 4px 12px; }
+  .app-header__nav { order: 3; flex-basis: 100%; margin: 0 -16px; padding: 0 12px 6px; }
+  .app-header__mode { display: none; }
+  .app-header__new { width: 34px; padding: 0; justify-content: center; }
+  .app-header__new-label, .app-header__new kbd { display: none; }
+  .page { padding: 16px; }
+}

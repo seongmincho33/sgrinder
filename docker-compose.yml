@@ -1,0 +1,52 @@
+# sgrinder on one machine: controller (web UI + API) and N agents.
+#
+#   docker compose up -d --build --scale agent=3      # http://localhost:7777
+#   docker compose --profile demo up -d --scale agent=3   # + built-in test target
+#
+# Agents only connect out to the controller (one WebSocket on port 7777), so agents on
+# other hosts need no open port. See compose.agent.yml for those.
+
+x-sgrinder: &sgrinder
+  build: .
+  image: ${SGRINDER_IMAGE:-sgrinder:local}
+  restart: unless-stopped
+  init: true
+
+services:
+  controller:
+    <<: *sgrinder
+    command: ["serve", "--listen", "0.0.0.0:7777"]
+    environment:
+      # true: new agents wait for approval in the Agents screen (like nGrinder).
+      SGRINDER_REQUIRE_APPROVAL: ${SGRINDER_REQUIRE_APPROVAL:-false}
+      # Encrypts the AI assistant's Claude API key at rest (openssl rand -base64 32).
+      # Empty: a key file is generated in the data volume.
+      SGRINDER_SECRET_KEY: ${SGRINDER_SECRET_KEY:-}
+    ports:
+      - "${SGRINDER_PORT:-7777}:7777"
+    volumes:
+      - sgrinder-data:/data   # scripts and test results
+
+  agent:
+    <<: *sgrinder
+    command: ["agent"]
+    depends_on: [controller]
+    environment:
+      SGRINDER_CONTROLLER: http://controller:7777
+      SGRINDER_REGION: ${SGRINDER_REGION:-default}
+      # Read by the example scripts via os.getenv().
+      BASE_URL: ${BASE_URL:-http://target:8080}
+      TARGET_URL: ${TARGET_URL:-http://target:8080/}
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535"
+
+  # Built-in HTTP server to try things out (query: delay_ms, status, size).
+  target:
+    <<: *sgrinder
+    profiles: ["demo"]
+    command: ["target", "--listen", "0.0.0.0:8080"]
+    ports:
+      - "${TARGET_PORT:-8080}:8080"
+
+volumes:
+  sgrinder-data:

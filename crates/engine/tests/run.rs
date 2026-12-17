@@ -231,3 +231,15 @@ async fn some_init_failures_do_not_abort() {
     assert_eq!(r.end_reason, "duration");
     assert!(r.iterations > 0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn failing_init_with_few_vusers_reports_init_failed() {
+    // With fewer vusers than the fail-fast count, every vuser fails and finishes, which
+    // races with the abort. The reason must still be init_failed, every time.
+    for _ in 0..20 {
+        let src = r#"function init(vu) error("login failed") end
+                     function run() end"#;
+        let r = go(src.to_string(), opts(3, 30.0)).await;
+        assert_eq!(r.end_reason, "init_failed");
+    }
+}

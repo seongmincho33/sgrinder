@@ -1,0 +1,29 @@
+import { createBrowserRouter } from 'react-router'
+import { TestsPage } from '@/pages/tests'
+import { EditTestPage, NewTestPage } from '@/pages/new-test'
+import { TestDetailPage } from '@/pages/test-detail'
+import { ScriptsPage } from '@/pages/scripts'
+import { ScriptEditPage } from '@/pages/script-edit'
+import { AgentsPage } from '@/pages/agents'
+import { AgentDetailPage } from '@/pages/agent-detail'
+import { GlossaryPage } from '@/pages/term-index'
+import { SettingsPage } from '@/pages/settings'
+import { Layout } from './layout'
+
+export const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { path: '/', element: <TestsPage /> },
+      { path: '/tests/new', element: <NewTestPage /> },
+      { path: '/tests/:id', element: <TestDetailPage /> },
+      { path: '/tests/:id/edit', element: <EditTestPage /> },
+      { path: '/scripts', element: <ScriptsPage /> },
+      { path: '/scripts/edit', element: <ScriptEditPage /> },
+      { path: '/agents', element: <AgentsPage /> },
+      { path: '/agents/:id', element: <AgentDetailPage /> },
+      { path: '/glossary', element: <GlossaryPage /> },
+      { path: '/settings', element: <SettingsPage /> },
+    ],
+  },
+])

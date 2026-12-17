@@ -1,0 +1,12 @@
+.failure { display: grid; gap: 12px; }
+.failure__hint { margin: 0; font-size: 15px; }
+.failure__raw { border: 1px solid color-mix(in oklab, var(--critical) 40%, transparent); background: color-mix(in oklab, var(--critical) 7%, var(--surface-1)); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; }
+.failure__loc { font-size: 12px; color: var(--text-2); }
+.failure__raw pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; color: var(--critical-text); }
+.scheduled { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+.scheduled__count { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ready { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ready__actions { flex-wrap: wrap; }
+.btn.ready__run { height: 42px; padding: 0 20px; font-size: 15px; font-weight: 650; }
+.ready__schedule { margin-top: 12px; flex-wrap: wrap; }
+.ready__legal { margin: 10px 0 0; font-size: 11px; color: var(--text-2); }

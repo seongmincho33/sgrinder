@@ -1,0 +1,5 @@
+
+.timeline-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; }
+.timeline-charts__table { max-height: 420px; overflow: auto; }
+.timeline-charts__bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.timeline-charts__bar .section-head { margin-right: auto; }

@@ -1,0 +1,50 @@
+.term {
+  text-decoration: underline dotted color-mix(in oklab, currentColor 55%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  cursor: help;
+  border-radius: 3px;
+}
+/* 제목·표 머리·라벨처럼 용어가 몰리는 곳은 점선을 아주 옅게, 페이지 제목은 없앰 (마우스를 올리면 드러남) */
+th .term, .stat__label .term, .field__label .term, .card__title .term, .card__sub .term, .kpi__more .term, .run-bar .term, .chart-title .term, .section-head .term {
+  text-decoration-color: color-mix(in oklab, currentColor 22%, transparent);
+}
+h1 .term { text-decoration: none; }
+.term:hover, .term[aria-expanded='true'] { text-decoration-color: var(--accent); background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.term:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.term--nested { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--accent) 50%, transparent); font-weight: 500; }
+
+.term-tip {
+  position: fixed;
+  width: min(380px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  background: var(--surface-1);
+  color: var(--text-1);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  animation: term-in 0.12s ease-out;
+}
+.term-tip--locked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 10px 30px rgba(0, 0, 0, 0.35); }
+@keyframes term-in { from { opacity: 0; transform: translateY(-3px); } }
+.term-tip__head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+.term-tip__head strong { font-size: 14px; }
+.term-tip__cat { font-size: 11px; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+.term-tip__close { margin-left: auto; border: 0; background: none; color: var(--text-2); cursor: pointer; font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+.term-tip__close:hover { background: var(--surface-2); color: var(--text-1); }
+.term-tip__body { padding: 6px 12px 4px; }
+.term-tip__body p { margin: 0 0 8px; white-space: pre-line; }
+.term-tip__see { padding: 0 12px 8px; color: var(--text-2); font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.term-tip__foot { position: relative; padding: 6px 12px 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-2); }
+.term-tip__lock { position: absolute; left: 0; top: -1px; height: 2px; width: 0; background: var(--accent); animation-name: term-lock; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes term-lock { to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .term-tip { animation: none; } }
+@media print { .term { text-decoration: none; } .term-tip { display: none; } }
