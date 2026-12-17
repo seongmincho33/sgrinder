@@ -1,4 +1,5 @@
 import { createBrowserRouter } from 'react-router'
+import { HomePage } from '@/pages/home'
 import { TestsPage } from '@/pages/tests'
 import { EditTestPage, NewTestPage } from '@/pages/new-test'
 import { TestDetailPage } from '@/pages/test-detail'
@@ -14,7 +15,8 @@ export const router = createBrowserRouter([
   {
     element: <Layout />,
     children: [
-      { path: '/', element: <TestsPage /> },
+      { path: '/', element: <HomePage /> },
+      { path: '/tests', element: <TestsPage /> },
       { path: '/tests/new', element: <NewTestPage /> },
       { path: '/tests/:id', element: <TestDetailPage /> },
       { path: '/tests/:id/edit', element: <EditTestPage /> },

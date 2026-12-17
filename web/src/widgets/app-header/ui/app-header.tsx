@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { API_MODE } from '@/shared/config'
+import { replayIntro } from '@/shared/lib'
 import { useTermSettings } from '@/shared/ui'
 import './app-header.css'
 
 /** 주 메뉴는 "장소"만. 하위 화면(/tests/:id, /scripts/edit, /agents/:id)에서도 위치가 보이게 prefix 로 활성화 */
 const PLACES = [
-  { to: '/', label: '테스트', match: (p: string) => p === '/' || (p.startsWith('/tests') && p !== '/tests/new') },
+  { to: '/', label: '홈', match: (p: string) => p === '/' },
+  { to: '/tests', label: '테스트', match: (p: string) => p.startsWith('/tests') && p !== '/tests/new' },
   { to: '/scripts', label: '스크립트', match: (p: string) => p.startsWith('/scripts') },
   { to: '/agents', label: '에이전트', match: (p: string) => p.startsWith('/agents') },
 ]
@@ -70,6 +72,14 @@ function HelpMenu() {
           <Link to="/glossary" className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>
             용어 사전 전체 보기
           </Link>
+          <button
+            type="button"
+            role="menuitem"
+            className="help-menu__row help-menu__link"
+            onClick={() => (setOpen(false), replayIntro())}
+          >
+            시작 화면 다시 보기
+          </button>
           <div className="help-menu__keys">
             <div>단축키</div>
             <dl>

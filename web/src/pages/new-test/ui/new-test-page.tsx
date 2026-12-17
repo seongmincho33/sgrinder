@@ -34,7 +34,7 @@ export function EditTestPage() {
       <div className="page__head">
         <div>
           <div className="page__crumb">
-            <Link to="/">테스트</Link> / <Link to={`/tests/${id}`}>{data?.name ?? id}</Link>
+            <Link to="/tests">테스트</Link> / <Link to={`/tests/${id}`}>{data?.name ?? id}</Link>
           </div>
           <h1>설정 편집</h1>
         </div>

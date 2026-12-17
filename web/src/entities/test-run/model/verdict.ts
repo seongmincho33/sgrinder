@@ -1,4 +1,4 @@
-import { DEFAULT_SLO, type Slo } from '@/shared/api'
+import { DEFAULT_SLO, type Slo, type TestRunSummary } from '@/shared/api'
 import { fmtCompact, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
 export interface VerdictInput {
@@ -68,3 +68,11 @@ export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   const warned = items.some((i) => !i.ok && i.severity === 'warn')
   return { level: failed ? 'fail' : warned ? 'warn' : items.length ? 'pass' : 'none', items, defaulted: !slo }
 }
+
+/** 끝난 테스트 목록용 요약 판정. 실행 결과가 없으면 null. */
+export function summaryVerdict(t: TestRunSummary): Verdict | null {
+  const s = t.summary
+  if (!s) return null
+  return computeVerdict({ requests: s.requests, errors: s.errors, p95_ms: s.p95_ms, rps: s.rps, checkPasses: 0, checkFails: 0 }, t.config.slo)
+}
+

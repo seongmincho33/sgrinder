@@ -80,7 +80,7 @@ nGrinder 프론트(`ngrinder-frontend/src/js/components`)의 perftest, script, a
 ```
 src/
   app/        진입점, 라우터, 전역 스타일, Provider
-  pages/      tests, new-test, test-detail, scripts, script-edit, agents, agent-detail
+  pages/      home, tests, new-test, test-detail, scripts, script-edit, agents, agent-detail
   widgets/    app-header, test-table, test-composer, live-dashboard, report-view,
               script-browser, script-workbench, agent-table, agent-monitor
   features/   configure-test, validate-script, start-test, stop-test, delete-tests,
