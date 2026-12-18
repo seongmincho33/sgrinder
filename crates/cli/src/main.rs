@@ -53,6 +53,9 @@ enum Cmd {
         /// Region label used to pick agents for a test.
         #[arg(long, env = "SGRINDER_REGION", default_value = "default")]
         region: String,
+        /// Refuse nearby-server discovery requests from the controller.
+        #[arg(long, env = "SGRINDER_NO_DISCOVERY")]
+        no_discovery: bool,
     },
 }
 
@@ -152,6 +155,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
             controller,
             name,
             region,
+            no_discovery,
         } => {
             let name = name
                 .or_else(|| std::env::var("HOSTNAME").ok())
@@ -167,6 +171,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
                     controller,
                     name,
                     region,
+                    allow_discovery: !no_discovery,
                 });
             tokio::select! {
                 r = agent => r?,

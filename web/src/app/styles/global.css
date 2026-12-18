@@ -89,3 +89,4 @@ h1 { font-size: 22px; margin: 0; font-weight: 650; }
 .settings-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--text-1); }
 
 kbd { font-family: var(--mono); font-size: 11px; padding: 0 5px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--text-2); }
+

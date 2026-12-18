@@ -1,0 +1,12 @@
+.mcp-connect__lead { margin: 0 0 8px; color: var(--text-1); }
+.mcp-connect__actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.mcp-connect__setup { display: grid; gap: 8px; margin-top: 8px; }
+.mcp-connect__label { font-weight: 600; font-size: 13px; }
+.mcp-connect__where { margin: 0; font-size: 13px; color: var(--text-2); }
+.mcp-connect__code { position: relative; margin-top: 6px; }
+.mcp-connect__code pre {
+  margin: 0; padding: 10px 12px; padding-right: 72px; border-radius: 6px; background: var(--surface-2);
+  border: 1px solid var(--border); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all;
+  color: var(--text-1);
+}
+.mcp-connect__code .btn { position: absolute; top: 6px; right: 6px; }

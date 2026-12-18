@@ -1,8 +1,15 @@
 import { AssistantSettingsForm } from '@/features/assistant-settings'
 import { EnvEditor } from '@/features/manage-env'
+import { McpConnectCard } from '@/features/mcp-connect'
+import { useEffect } from 'react'
+import { useLocation } from 'react-router'
 import { Card } from '@/shared/ui'
 
 export function SettingsPage() {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [hash])
   return (
     <main className="page page--narrow">
       <div className="page__head">
@@ -13,6 +20,7 @@ export function SettingsPage() {
       <nav className="toolbar settings-toc" aria-label="설정 항목">
         <a href="#env" className="chip">환경 변수·비밀값</a>
         <a href="#assistant" className="chip">AI 도우미</a>
+        <a href="#mcp" className="chip">외부 AI 연결 (MCP)</a>
       </nav>
       <h2 id="env" className="section-head">환경 변수·비밀값</h2>
       <EnvEditor />
@@ -40,6 +48,8 @@ export function SettingsPage() {
           </li>
         </ul>
       </Card>
+      <h2 id="mcp" className="section-head">외부 AI 연결 (MCP)</h2>
+      <McpConnectCard />
     </main>
   )
 }

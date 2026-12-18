@@ -80,6 +80,9 @@ function HelpMenu() {
           >
             시작 화면 다시 보기
           </button>
+          <Link to="/settings#mcp" className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>
+            외부 AI 연결 (MCP)
+          </Link>
           <div className="help-menu__keys">
             <div>단축키</div>
             <dl>
