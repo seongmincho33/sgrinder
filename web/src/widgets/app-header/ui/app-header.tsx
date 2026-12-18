@@ -70,6 +70,9 @@ function HelpMenu() {
           <Link to="/glossary" className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>
             용어 사전 전체 보기
           </Link>
+          <Link to="/settings#mcp" className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>
+            외부 AI 연결 (MCP)
+          </Link>
           <div className="help-menu__keys">
             <div>단축키</div>
             <dl>

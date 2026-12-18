@@ -4,6 +4,7 @@
 //! controller goes away, and cancels a running test if it loses the controller, so a
 //! load test can never keep running unsupervised.
 
+use crate::discovery::AgentEvent;
 use crate::protocol::{ToAgent, ToController, PROTOCOL_VERSION};
 use crate::sysmon::SysMon;
 use anyhow::{Context, Result};
@@ -20,6 +21,8 @@ pub struct AgentConfig {
     pub controller: String,
     pub name: String,
     pub region: String,
+    /// Accept nearby-server discovery requests (`--no-discovery` turns this off).
+    pub allow_discovery: bool,
 }
 
 /// Runs forever, reconnecting as needed. Returns only on a shutdown request.
@@ -78,6 +81,20 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
         version: env!("CARGO_PKG_VERSION").to_string(),
     })?;
 
+    // What discovery would scan from here (sent even when discovery is refused, so the
+    // UI can say why).
+    let networks = crate::discovery::net::local_networks();
+    let own: Vec<std::net::Ipv4Addr> = networks
+        .iter()
+        .filter_map(|n| n.addr.parse().ok())
+        .collect();
+    out_tx.send(ToController::Discovery {
+        event: AgentEvent::Networks {
+            networks,
+            allowed: cfg.allow_discovery,
+        },
+    })?;
+
     // Writer task.
     let writer = tokio::spawn(async move {
         while let Some(m) = out_rx.recv().await {
@@ -114,6 +131,7 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
     });
 
     let mut running: Option<Running> = None;
+    let mut scanning: Option<(String, CancelToken)> = None;
     let mut shutdown = false;
     while let Some(msg) = stream.next().await {
         let text = match msg {
@@ -198,6 +216,46 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                     }
                 }
             }
+            ToAgent::Discover { request } => {
+                let refuse = if !cfg.allow_discovery {
+                    Some("이 에이전트는 --no-discovery 로 실행되어 탐색을 거절합니다")
+                } else if running.as_ref().is_some_and(|r| !r.cancel.is_cancelled()) {
+                    Some("부하 테스트 중에는 탐색하지 않습니다")
+                } else if scanning.as_ref().is_some_and(|(_, c)| !c.is_cancelled()) {
+                    Some("이미 탐색 중입니다")
+                } else {
+                    None
+                };
+                if let Some(why) = refuse {
+                    let _ = out_tx.send(ToController::Discovery {
+                        event: AgentEvent::Done {
+                            scan_id: request.scan_id,
+                            error: Some(why.into()),
+                            cancelled: false,
+                        },
+                    });
+                    continue;
+                }
+                eprintln!("scanning {} for HTTP services", request.cidr);
+                let cancel = CancelToken::new();
+                scanning = Some((request.scan_id.clone(), cancel.clone()));
+                let tx = out_tx.clone();
+                let send = std::sync::Arc::new(move |event| {
+                    let _ = tx.send(ToController::Discovery { event });
+                });
+                let own = own.clone();
+                tokio::spawn(async move {
+                    crate::discovery::scan::run(request, own, cancel.clone(), send).await;
+                    cancel.cancel();
+                });
+            }
+            ToAgent::CancelDiscover { scan_id } => {
+                if let Some((id, c)) = &scanning {
+                    if *id == scan_id {
+                        c.cancel();
+                    }
+                }
+            }
             ToAgent::Shutdown => {
                 shutdown = true;
                 break;
@@ -207,6 +265,9 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
     // Never keep generating load without a controller watching.
     if let Some(r) = running {
         r.cancel.cancel();
+    }
+    if let Some((_, c)) = scanning {
+        c.cancel();
     }
     reporter.abort();
     drop(out_tx);

@@ -20,7 +20,10 @@ use std::sync::Arc;
 
 /// Tools that need the user's explicit approval in the UI.
 pub fn needs_confirmation(name: &str) -> bool {
-    matches!(name, "create_test" | "save_script" | "validate_script")
+    matches!(
+        name,
+        "create_test" | "save_script" | "validate_script" | "discover_nearby"
+    )
 }
 
 pub fn definitions() -> Value {
@@ -137,6 +140,23 @@ pub fn definitions() -> Value {
                     "region": {"type": "string"}
                 },
                 "required": ["name", "script_path", "vusers_per_agent"]
+            }
+        },
+        {
+            "name": "list_nearby_services",
+            "description": "가장 최근 주변 서버 탐색 결과를 봅니다. 에이전트 근처(같은 사설 대역)에서 HTTP 로 답한 서버마다 주소, 첫 화면 상태 코드, 제목, 헬스 체크 경로, OpenAPI 문서의 엔드포인트, 추천 이유와 추천 스크립트가 나옵니다. 탐색이 진행 중이면 진행률이 나오니 몇 초 뒤 다시 보세요. 추천 스크립트를 쓰려면 save_script 로 저장하세요.",
+            "input_schema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": "discover_nearby",
+            "description": "에이전트가 자기 주변 사설 대역(기본: 에이전트 네트워크의 /24)에서 웹 포트(80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000)를 초당 50회 정도로 천천히 두드려 보고, 응답하는 서버의 /health 와 OpenAPI 문서를 읽어 부하 테스트 대상을 찾습니다. 탐색 요청이 실제로 나가므로 사용자 승인이 필요하고, 설정에서 탐색 기능을 켜 둬야 합니다. 시작한 뒤에는 list_nearby_services 로 결과를 보세요.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "agent_id": {"type": "string", "description": "생략하면 쓸 수 있는 첫 에이전트"},
+                    "cidr": {"type": "string", "description": "예: 10.0.1.0/24. 사설 대역, /22 보다 좁게. 생략하면 에이전트 네트워크에서 고름"},
+                    "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "maxItems": 16}
+                }
             }
         }
     ]);
@@ -448,6 +468,37 @@ pub async fn confirmation(
             item.targets = script_targets(&f.content);
             item.warnings.extend(dynamic_url_warning(&f.content));
         }
+        "discover_nearby" => {
+            let i: crate::discovery::ScanInput = parse(input)?;
+            let p = crate::discovery::plan(app, &i).await?;
+            item.title = format!("주변 서버 탐색: {}", p.cidr);
+            item.details.push(("에이전트".into(), p.agent_name.clone()));
+            item.details.push((
+                "범위".into(),
+                format!(
+                    "주소 {}개 × 포트 {}개 ({})",
+                    p.hosts,
+                    p.ports.len(),
+                    p.ports
+                        .iter()
+                        .map(|x| x.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
+            item.details.push((
+                "속도".into(),
+                format!(
+                    "연결 시도 초당 {}회, 포트 확인 약 {}초",
+                    p.rate, p.estimated_secs
+                ),
+            ));
+            item.details.push((
+                "보내는 것".into(),
+                "열린 포트마다 GET 요청 15개 안팎 (/, 헬스 체크, OpenAPI 문서)".into(),
+            ));
+            item.targets = vec![p.cidr];
+        }
         _ => return Err(format!("확인이 필요 없는 도구입니다: {name}")),
     }
     Ok(item)
@@ -579,6 +630,15 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
             Ok(json!({
                 "id": run.id, "status": run.status, "options": run.options,
                 "link": format!("/tests/{}", run.id),
+            }))
+        }
+        "list_nearby_services" => Ok(crate::discovery::latest_for_tool(app)),
+        "discover_nearby" => {
+            let i: crate::discovery::ScanInput = parse(input)?;
+            let s = crate::discovery::start(app, &i).await?;
+            Ok(json!({
+                "scan_id": s.id, "cidr": s.cidr, "agent_id": s.agent_id, "status": s.status,
+                "note": "탐색을 시작했습니다. 보통 수십 초 걸립니다. list_nearby_services 로 결과를 보세요",
             }))
         }
         _ => Err(format!("알 수 없는 도구: {name}")),

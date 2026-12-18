@@ -19,7 +19,7 @@
 //! controller keeps no chat state. Thinking blocks travel through unchanged.
 
 mod claude;
-mod prompt;
+pub(crate) mod prompt;
 mod store;
 pub mod tools;
 

@@ -21,3 +21,17 @@ export type {
   ConfirmItem,
   PageContext,
 } from './assistant'
+export { mcpApi } from './mcp'
+export type { McpApproval, McpSettings } from './mcp'
+export { discoveryApi } from './discovery'
+export type {
+  DiscoveredService,
+  DiscoveryAgent,
+  DiscoveryOverview,
+  NetInfo,
+  Recommendation,
+  Scan,
+  ScanInput,
+  ScanPlan,
+  ScanStatus,
+} from './discovery'

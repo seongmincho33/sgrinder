@@ -1,7 +1,14 @@
 import { AssistantSettingsForm } from '@/features/assistant-settings'
+import { McpConnectCard } from '@/features/mcp-connect'
+import { useEffect } from 'react'
+import { useLocation } from 'react-router'
 import { Card } from '@/shared/ui'
 
 export function SettingsPage() {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [hash])
   return (
     <main className="page page--narrow">
       <div className="page__head">
@@ -33,6 +40,10 @@ export function SettingsPage() {
           </li>
         </ul>
       </Card>
+      <div id="mcp" className="settings-page__section">
+        <h2>외부 AI 연결 (MCP)</h2>
+        <McpConnectCard />
+      </div>
     </main>
   )
 }

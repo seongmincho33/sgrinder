@@ -400,6 +400,30 @@ sgrinder는 [[vuser]]마다 작은 Lua 실행기를 따로 둬서 서로 간섭�
 드래그하면 확대, 더블클릭하면 전체 보기입니다. "표로 보기"로 숫자를 직접 볼 수도 있습니다.`,
     category: '지표',
   },
+  cidr: {
+    title: '대역 (CIDR)',
+    summary: '주소 범위를 적는 방법. 10.0.1.0/24 는 10.0.1.0 ~ 10.0.1.255 의 256개 주소',
+    body: `IP 주소 범위를 "시작 주소/접두사 길이"로 적는 방법입니다. 슬래시 뒤 숫자가 클수록 범위가 좁습니다. /24 는 256개, /22 는 1024개 주소입니다.
+
+[[discovery|주변 서버 탐색]]은 사설 대역(10.x, 172.16~31.x, 192.168.x)에서 /22 보다 좁은 범위만 탐색합니다. AWS, GCP, NCP 의 VPC 서브넷도 보통 이 사설 대역을 씁니다.`,
+    see: ['discovery'],
+    category: '구성 요소',
+  },
+  discovery: {
+    title: '주변 서버 탐색',
+    summary: '에이전트가 같은 사설 네트워크의 HTTP 서버를 찾아 테스트 대상과 스크립트를 추천하는 기능',
+    body: `[[agent|에이전트]]가 자기 네트워크 [[cidr|대역]]에서 웹 포트(80, 443, 8080 등)를 초당 50회 정도로 천천히 두드려 보고, 응답하는 서버의 첫 화면, 헬스 체크(/health 등), [[openapi|OpenAPI 문서]]를 읽습니다. 클라우드 API 를 쓰지 않아 AWS, GCP, NCP 어디서든 똑같이 동작합니다.
+
+보안 장비가 포트 탐색을 공격으로 볼 수 있으니 기본으로 꺼져 있고, 켠 뒤에도 탐색할 때마다 대역을 확인받습니다. 찾은 서버라도 부하 테스트 허가가 있는 곳에만 테스트하세요.`,
+    see: ['cidr', 'openapi'],
+    category: '구성 요소',
+  },
+  openapi: {
+    title: 'OpenAPI (Swagger) 문서',
+    summary: '서버가 가진 API 목록과 입력 형식을 적은 JSON 문서',
+    body: `Spring 의 springdoc(/v3/api-docs), FastAPI(/openapi.json) 같은 프레임워크가 자동으로 만들어 주는 API 설명서입니다. [[discovery|주변 서버 탐색]]은 이 문서에서 입력 없이 부를 수 있는 GET 엔드포인트를 골라 추천 스크립트를 만듭니다.`,
+    category: '구성 요소',
+  },
 } satisfies Record<string, GlossaryTerm>
 
 export type TermId = keyof typeof TERMS

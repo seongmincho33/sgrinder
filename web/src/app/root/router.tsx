@@ -6,6 +6,7 @@ import { ScriptsPage } from '@/pages/scripts'
 import { ScriptEditPage } from '@/pages/script-edit'
 import { AgentsPage } from '@/pages/agents'
 import { AgentDetailPage } from '@/pages/agent-detail'
+import { DiscoverPage } from '@/pages/discover'
 import { GlossaryPage } from '@/pages/term-index'
 import { SettingsPage } from '@/pages/settings'
 import { Layout } from './layout'
@@ -21,6 +22,7 @@ export const router = createBrowserRouter([
       { path: '/scripts', element: <ScriptsPage /> },
       { path: '/scripts/edit', element: <ScriptEditPage /> },
       { path: '/agents', element: <AgentsPage /> },
+      { path: '/agents/discover', element: <DiscoverPage /> },
       { path: '/agents/:id', element: <AgentDetailPage /> },
       { path: '/glossary', element: <GlossaryPage /> },
       { path: '/settings', element: <SettingsPage /> },

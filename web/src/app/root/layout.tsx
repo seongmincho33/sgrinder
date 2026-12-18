@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Outlet, useNavigate } from 'react-router'
 import { AppHeader } from '@/widgets/app-header'
 import { AssistantPanel } from '@/widgets/assistant-panel'
+import { McpApprovals } from '@/widgets/mcp-approvals'
 
 /** 입력 중이 아닐 때만 쓰는 단축키: N = 새 테스트 (목록의 / = 검색은 목록에서) */
 function useShortcuts() {
@@ -27,6 +28,7 @@ export function Layout() {
       <AppHeader />
       <Outlet />
       <AssistantPanel />
+      <McpApprovals />
     </>
   )
 }

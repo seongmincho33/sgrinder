@@ -20,6 +20,8 @@ export const TOOL_LABELS: Record<string, string> = {
   save_script: '스크립트 저장 (대상 서버 등록)',
   validate_script: '스크립트 검증 실행',
   create_test: '부하 테스트 시작',
+  list_nearby_services: '주변 서버 탐색 결과 읽기',
+  discover_nearby: '주변 서버 탐색 (승인 필요)',
 }
 
 const blocksOf = (m: AssistantMessage): AssistantBlock[] =>

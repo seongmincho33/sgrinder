@@ -87,6 +87,7 @@ async fn distributed_test_merges_agents_and_can_stop() {
             controller: base.clone(),
             name: name.into(),
             region: "default".into(),
+            allow_discovery: true,
         };
         tokio::spawn(run_agent(cfg));
     }
