@@ -9,6 +9,7 @@ import { AgentsPage } from '@/pages/agents'
 import { AgentDetailPage } from '@/pages/agent-detail'
 import { GlossaryPage } from '@/pages/term-index'
 import { SettingsPage } from '@/pages/settings'
+import { ComparePage } from '@/pages/compare'
 import { Layout } from './layout'
 
 export const router = createBrowserRouter([
@@ -20,6 +21,7 @@ export const router = createBrowserRouter([
       { path: '/tests/new', element: <NewTestPage /> },
       { path: '/tests/:id', element: <TestDetailPage /> },
       { path: '/tests/:id/edit', element: <EditTestPage /> },
+      { path: '/compare', element: <ComparePage /> },
       { path: '/scripts', element: <ScriptsPage /> },
       { path: '/scripts/edit', element: <ScriptEditPage /> },
       { path: '/agents', element: <AgentsPage /> },

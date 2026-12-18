@@ -309,6 +309,9 @@ fn create_config(c: &CreateIn, script_options: Option<&TestOptions>) -> TestConf
             .unwrap_or_else(|| "30s".into()),
         insecure: script_options.is_some_and(|o| o.insecure),
         slo: Slo::default(),
+        load_model: LoadModel::Vusers,
+        rate: None,
+        env: vec![],
     }
 }
 
@@ -479,6 +482,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                     q: i.query,
                     tag: None,
                     filter: i.filter.filter(|f| f != "all"),
+                    script: None,
                     page: Some(0),
                     size: Some(i.limit.unwrap_or(10).clamp(1, 50)),
                 }),
@@ -550,10 +554,15 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
         "validate_script" => {
             let i: ScriptIn = parse(input)?;
             let f = read(app, &i.path, i.revision).await?;
-            let v = validate_script(Json(ValidateBody {
-                content: f.content,
-                target_hosts: vec![],
-            }))
+            let v = validate_script(
+                State(app.clone()),
+                Json(ValidateBody {
+                    content: f.content,
+                    target_hosts: vec![],
+                    path: Some(f.path.clone()),
+                    env: vec![],
+                }),
+            )
             .await
             .0;
             Ok(json!(v))

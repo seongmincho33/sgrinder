@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import {
+  agentSaturation,
+  ErrorSampleList,
   computeVerdict,
   LogList,
   RequestCharts,
@@ -53,6 +55,9 @@ export function LiveDashboard({
     c?.slo,
   )
   const errBad = verdict.items.some((i) => i.key === 'error-rate' && !i.ok)
+  const rateModel = c?.load_model === 'rate'
+  const saturated = agentSaturation(live.monitors)
+  const slo = c?.slo
   const pct = total > 0 ? Math.min(100, (elapsed / total) * 100) : null
 
   return (
@@ -78,7 +83,7 @@ export function LiveDashboard({
         </div>
         <dl className="run-bar__nums">
           <div>
-            <dt><Term id="vuser">vuser</Term></dt>
+            <dt>{rateModel ? <>일하는 <Term id="vuser">vuser</Term></> : <Term id="vuser">vuser</Term>}</dt>
             <dd>{t ? `${fmtInt(t.active_vusers)} / ${fmtInt(t.target_vusers)}` : '-'}</dd>
           </div>
           <div>
@@ -97,7 +102,25 @@ export function LiveDashboard({
         {stopButton}
       </div>
 
+      {saturated.length > 0 && (
+        <Alert tone="warning">
+          <Term id="agent-saturation">에이전트 포화</Term>: {saturated.map((a) => `${a.name} CPU ${a.peakCpu.toFixed(0)}%`).join(', ')}. 지금 응답 시간에는
+          부하를 만드는 쪽의 지연이 섞여 있습니다. 에이전트를 늘려 다시 재는 것을 권합니다.
+        </Alert>
+      )}
+      {tt.dropped > 0 && (
+        <Alert tone="warning">
+          vuser 가 모자라 <Term id="dropped-iterations">시작하지 못한 반복</Term> {fmtInt(tt.dropped)}회 · 서버가 느려져 목표 초당 {fmtInt(c?.rate ?? 0)}회를
+          채우지 못하고 있습니다.
+        </Alert>
+      )}
+
       <VerdictBanner verdict={verdict} live />
+      {slo?.abort_on_breach && (
+        <p className="card__sub" style={{ margin: '-8px 0 0' }}>
+          <Term id="auto-stop">자동 중지</Term> 켜짐: 최근 {slo.abort_window_secs ?? 10}초 동안 에러율이나 p95 목표를 넘으면 멈춥니다.
+        </p>
+      )}
 
       <KpiStrip
         main={[]}
@@ -108,6 +131,7 @@ export function LiveDashboard({
           { label: <>성공한 <Term id="request">요청</Term></>, value: `${fmtCompact(tt.requests - tt.errors)} / ${fmtCompact(tt.requests)}` },
           { label: '에러', value: `${fmtCompact(tt.errors)}건 · 지금 ${fmtPct(t ? ratio(t.errors, t.requests) : 0)}` },
           { label: '에이전트', value: c ? `${c.agents}대 × ${c.vusers_per_agent}명` : '-' },
+          ...(rateModel ? [{ label: <Term id="arrival-rate">목표 초당 반복</Term>, value: fmtInt(c?.rate ?? 0) }] : []),
         ]}
       />
 
@@ -138,6 +162,12 @@ export function LiveDashboard({
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {(live.errorSamples.length > 0 || tt.errors > 0) && (
+        <Card title={<Term id="error-sample">실패한 요청</Term>} sub="에러 종류마다 최근 몇 건의 실제 요청과 응답. 멈추지 않고도 원인을 볼 수 있습니다.">
+          <ErrorSampleList samples={live.errorSamples} empty="샘플을 모으는 중…" />
         </Card>
       )}
 

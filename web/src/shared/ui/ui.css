@@ -81,6 +81,7 @@
   align-items: flex-start;
 }
 .alert--critical { border-color: color-mix(in oklab, var(--critical) 50%, transparent); background: color-mix(in oklab, var(--critical) 12%, var(--surface-1)); }
+.alert--warning { border-color: color-mix(in oklab, var(--warning) 60%, transparent); background: color-mix(in oklab, var(--warning) 12%, var(--surface-1)); }
 .alert--good { border-color: color-mix(in oklab, var(--good) 50%, transparent); background: color-mix(in oklab, var(--good) 10%, var(--surface-1)); }
 .alert__body { flex: 1; min-width: 0; }
 .alert code { font-family: var(--mono); font-size: 12px; white-space: nowrap; background: color-mix(in oklab, var(--text-1) 7%, transparent); border-radius: 4px; padding: 0 4px; }
@@ -203,3 +204,19 @@ details.advanced[open] > summary { margin-bottom: 12px; }
 /* 넓은 표에서 마지막 동작 칸(실행/중지)은 가로 스크롤해도 오른쪽에 붙어 보임 */
 .table .row-actions { position: sticky; right: 0; background: var(--surface-1); box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.15); }
 .table .row-actions:empty { box-shadow: none; }
+
+/* 부하 모델 고르기: 큰 라디오 두 개 */
+.model-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.model-pick__opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.model-pick__opt:hover { border-color: var(--border-strong, var(--text-3)); }
+.model-pick__opt.is-on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, var(--surface-1)); }
+.model-pick__opt input { margin-top: 3px; }
+.model-pick__opt > span { display: grid; gap: 2px; }
+.model-pick__opt > span > span { color: var(--text-2); font-size: 12px; line-height: 1.45; }
+.auto-stop { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.auto-stop__row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.auto-stop__row .input { width: 72px; }
+.script-inputs { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.script-inputs__files { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.script-inputs__files li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.script-inputs__files li.is-missing { color: var(--critical-text, var(--critical)); }

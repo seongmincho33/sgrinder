@@ -9,6 +9,7 @@ use crate::sysmon::SysMon;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use sgrinder_engine::runner::CancelToken;
+use sgrinder_engine::script::ScriptEnv;
 use sgrinder_engine::stats::wire;
 use sgrinder_engine::{run_with_intervals, Options, RunConfig};
 use std::time::Duration;
@@ -131,6 +132,11 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                 test_id,
                 script,
                 options,
+                env,
+                files,
+                secrets,
+                vu_id_offset,
+                partition,
             } => {
                 if let Some(r) = &running {
                     if !r.cancel.is_cancelled() {
@@ -159,6 +165,14 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                             source: script,
                             chunk_name: format!("@{test_id}"),
                             options: opts,
+                            script_env: ScriptEnv {
+                                env,
+                                files: files.into_iter().map(|(k, v)| (k, v.into())).collect(),
+                                base_dir: None,
+                                secrets,
+                                partition,
+                            },
+                            vu_id_offset,
                         },
                         cancel.clone(),
                         move |t, iv| {

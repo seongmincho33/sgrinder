@@ -1,4 +1,5 @@
 import { AssistantSettingsForm } from '@/features/assistant-settings'
+import { EnvEditor } from '@/features/manage-env'
 import { Card } from '@/shared/ui'
 
 export function SettingsPage() {
@@ -6,10 +7,16 @@ export function SettingsPage() {
     <main className="page page--narrow">
       <div className="page__head">
         <div>
-          <div className="page__crumb">설정</div>
-          <h1>AI 도우미</h1>
+          <h1>설정</h1>
         </div>
       </div>
+      <nav className="toolbar settings-toc" aria-label="설정 항목">
+        <a href="#env" className="chip">환경 변수·비밀값</a>
+        <a href="#assistant" className="chip">AI 도우미</a>
+      </nav>
+      <h2 id="env" className="section-head">환경 변수·비밀값</h2>
+      <EnvEditor />
+      <h2 id="assistant" className="section-head">AI 도우미</h2>
       <AssistantSettingsForm />
       <Card title="AI 도우미가 하는 일">
         <ul className="settings-list">

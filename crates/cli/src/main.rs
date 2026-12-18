@@ -80,6 +80,12 @@ struct RunArgs {
     /// Skip TLS certificate verification.
     #[arg(long)]
     insecure: bool,
+    /// Arrival-rate model: start this many iterations per second (vusers = pool size).
+    #[arg(long)]
+    rate: Option<f64>,
+    /// Script variable readable as env.NAME (repeatable): -e BASE_URL=http://host
+    #[arg(short = 'e', long = "env", value_name = "NAME=VALUE")]
+    env: Vec<String>,
     /// Write the full report (summary and per-second timeline) as JSON.
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -205,7 +211,17 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
     if a.insecure {
         o.insecure = true;
     }
+    if let Some(r) = a.rate {
+        o.rate = Some(r);
+    }
     o.validate()?;
+    let mut env = std::collections::BTreeMap::new();
+    for kv in &a.env {
+        let (k, v) = kv
+            .split_once('=')
+            .with_context(|| format!("--env expects NAME=VALUE, got `{kv}`"))?;
+        env.insert(k.to_string(), v.to_string());
+    }
 
     eprintln!(
         "sgrinder {} | {} | {} vusers | duration {}{}{}",
@@ -224,7 +240,8 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
         },
         o.iterations
             .map(|n| format!(" | {n} iterations/vuser"))
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            + &o.rate.map(|r| format!(" | rate {r}/s")).unwrap_or_default(),
     );
 
     let interrupt = CancellationToken::new();
@@ -245,6 +262,13 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
             source,
             chunk_name: name,
             options: o,
+            script_env: sgrinder_engine::script::ScriptEnv {
+                env,
+                base_dir: a.script.parent().map(|p| p.to_path_buf()),
+                partition: (0, 1),
+                ..Default::default()
+            },
+            vu_id_offset: 0,
         },
         interrupt,
         move |t: &Tick| {
@@ -410,6 +434,40 @@ fn print_report(r: &Report) {
         println!("script errors:");
         for (k, v) in &r.script_errors {
             println!("  {:>8}x  {}", group(*v), k);
+        }
+    }
+    if r.dropped_iterations > 0 {
+        println!();
+        println!(
+            "dropped iterations: {} (every vuser in the pool was busy; raise vusers or lower rate)",
+            group(r.dropped_iterations)
+        );
+    }
+    if !r.error_samples.is_empty() {
+        println!();
+        println!("failed request samples (first of each kind, full list in --out JSON):");
+        let mut seen = std::collections::HashSet::new();
+        for e in &r.error_samples {
+            if !seen.insert((e.name.as_str(), e.error.as_str())) {
+                continue;
+            }
+            let body: String = e
+                .response_body
+                .chars()
+                .take(160)
+                .collect::<String>()
+                .replace('\n', " ");
+            println!(
+                "  [{}] {} {} -> {}",
+                e.error,
+                e.method,
+                e.url,
+                if body.is_empty() {
+                    e.detail.clone()
+                } else {
+                    body
+                }
+            );
         }
     }
 }

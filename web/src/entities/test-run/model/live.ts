@@ -4,6 +4,7 @@ import {
   type ConnectionState,
   type LogEntry,
   type MonitorSeries,
+  type ErrorSample,
   type Report,
   type TestRun,
   type TestStatus,
@@ -28,6 +29,8 @@ export interface LiveTotals {
   ttfbSum: number
   bytes: number
   peakRps: number
+  /** 도착률 모델에서 vuser 가 모자라 시작 못 한 반복 */
+  dropped: number
 }
 
 export interface LiveState {
@@ -42,13 +45,15 @@ export interface LiveState {
   /** 실행 중에 새로 나타난 스크립트 에러 (최근 것이 앞) */
   scriptErrors: { at: number; message: string }[]
   logs: LogEntry[]
+  /** 실패한 요청 샘플 (요청·응답 본문 포함, 오래된 것이 앞) */
+  errorSamples: ErrorSample[]
   monitors: MonitorSeries[]
   report: Report | null
   /** 시계열이 바뀔 때마다 증가. 차트가 다시 그릴 신호. */
   version: number
 }
 
-const emptyTotals = (): LiveTotals => ({ requests: 0, errors: 0, failedChecks: 0, latSum: 0, ttfbSum: 0, bytes: 0, peakRps: 0 })
+const emptyTotals = (): LiveTotals => ({ requests: 0, errors: 0, failedChecks: 0, latSum: 0, ttfbSum: 0, bytes: 0, peakRps: 0, dropped: 0 })
 
 const initial = (): LiveState => ({
   connection: 'connecting',
@@ -60,6 +65,7 @@ const initial = (): LiveState => ({
   accum: {},
   scriptErrors: [],
   logs: [],
+  errorSamples: [],
   monitors: [],
   report: null,
   version: 0,
@@ -133,6 +139,7 @@ export class LiveTestStore {
     tt.ttfbSum += (t.mttfb_ms ?? 0) * t.requests
     tt.bytes += t.bytes ?? 0
     tt.peakRps = Math.max(tt.peakRps, t.rps)
+    tt.dropped += t.dropped_iterations ?? 0
     for (const m of t.new_script_errors) d.scriptErrors.unshift({ at: t.elapsed_secs, message: m })
     d.scriptErrors.length = Math.min(d.scriptErrors.length, 50)
     d.latest = t
@@ -157,11 +164,15 @@ export class LiveTestStore {
               report: e.test.report,
               logs: e.test.logs,
               monitors: e.monitors,
+              errorSamples: e.error_samples ?? e.test.report?.error_samples ?? [],
             })
             for (const t of e.timeline) this.addTick(d, t)
             d.version = this.series.version
             break
           }
+          case 'error_samples':
+            d.errorSamples = [...d.errorSamples, ...e.samples].slice(-200)
+            break
           case 'tick':
             this.addTick(d, e.tick)
             break
@@ -171,6 +182,7 @@ export class LiveTestStore {
             break
           case 'report':
             d.report = e.report
+            if (e.report.error_samples?.length) d.errorSamples = e.report.error_samples
             break
           case 'log':
             d.logs.push(e.entry)

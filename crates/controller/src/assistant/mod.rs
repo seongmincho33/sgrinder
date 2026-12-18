@@ -20,7 +20,7 @@
 
 mod claude;
 mod prompt;
-mod store;
+pub(crate) mod store;
 pub mod tools;
 
 pub use store::{PublicSettings, Store};

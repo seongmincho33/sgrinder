@@ -69,6 +69,8 @@ export function checkScript(src: string): ScriptCheckResult {
     }
   }
   o.insecure = /\binsecure\s*=\s*true/.test(body)
+  const rate = /\brate\s*=\s*(\d+(?:\.\d+)?)/.exec(body)
+  if (rate) o.rate = Number(rate[1])
   return validate(o)
 }
 
@@ -102,6 +104,11 @@ function validate(o: TestOptions): ScriptCheckResult {
     return { ok: false, error: `ramp_up (${o.ramp_up}) is longer than duration (${o.duration}); some vusers would never start` }
   if ((parseDuration(o.timeout) ?? 0) === 0) return { ok: false, error: 'timeout must be greater than zero' }
   return { ok: true, options: o }
+}
+
+/** data.csv("users.csv") 처럼 스크립트가 이름으로 읽는 데이터 파일 (엔진의 data_file_names 와 같음) */
+export function dataFileNames(src: string): string[] {
+  return [...new Set([...src.matchAll(/data\.(?:csv|text|json)\(\s*["']([^"']+)["']/g)].map((m) => m[1]))]
 }
 
 /** 스크립트의 name = "..." 들. 목업 리포트의 요청별 표에 씁니다. */

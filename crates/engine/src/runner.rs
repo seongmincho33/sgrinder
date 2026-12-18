@@ -6,8 +6,8 @@
 //!    interrupted, so a stuck request or script can never keep the test alive.
 
 use crate::options::Options;
-use crate::script::{error_key, new_vm, Shared};
-use crate::stats::{Interval, LatencySummary, Recorder};
+use crate::script::{error_key, new_vm, ScriptEnv, Shared};
+use crate::stats::{ErrorSample, Interval, LatencySummary, Recorder};
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -17,10 +17,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+#[derive(Default)]
 pub struct RunConfig {
     pub source: String,
     pub chunk_name: String,
     pub options: Options,
+    /// `env`, data files and secrets for the script.
+    pub script_env: ScriptEnv,
+    /// Added to every vuser id, so ids stay unique across agents (agent i of a test
+    /// gets `i * vusers_per_agent`).
+    pub vu_id_offset: u64,
 }
 
 /// Live progress, emitted once per second.
@@ -38,6 +44,8 @@ pub struct Tick {
     pub failed_checks: u64,
     /// Script errors seen for the first time in this interval.
     pub new_script_errors: Vec<String>,
+    /// Arrival-rate tests: iterations that could not start because no vuser was free.
+    pub dropped_iterations: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -62,6 +70,8 @@ pub struct Report {
     pub requests: BTreeMap<String, LatencySummary>,
     pub checks: BTreeMap<String, CheckSummary>,
     pub script_errors: BTreeMap<String, u64>,
+    pub dropped_iterations: u64,
+    pub error_samples: Vec<ErrorSample>,
     pub timeline: Vec<Tick>,
 }
 
@@ -88,7 +98,8 @@ pub async fn run_with_intervals(
         .map(|n| n.get())
         .unwrap_or(4);
     let recorder = Arc::new(Recorder::new(workers * 8));
-    let shared = Arc::new(Shared::new(recorder.clone(), &opts)?);
+    let shared = Arc::new(Shared::with_env(recorder.clone(), &opts, cfg.script_env)?);
+    let vu_offset = cfg.vu_id_offset;
     let source: Arc<str> = cfg.source.into();
     let chunk: Arc<str> = cfg.chunk_name.into();
 
@@ -106,14 +117,18 @@ pub async fn run_with_intervals(
     let all_done = Arc::new(tokio::sync::Notify::new());
     let total_vusers = opts.vusers;
     let init_gate = Arc::new(InitGate::new(total_vusers));
+    // Arrival-rate model: every vuser starts at once and waits for a slot; the
+    // scheduler below hands out slots at the requested rate.
+    let gate = opts.rate.map(|_| Arc::new(RateGate::default()));
 
     let mut vusers = JoinSet::new();
     for i in 0..opts.vusers {
-        let offset = if opts.vusers > 1 {
+        let offset = if opts.vusers > 1 && gate.is_none() {
             opts.ramp_up.mul_f64(i as f64 / opts.vusers as f64)
         } else {
             Duration::ZERO
         };
+        let gate = gate.clone();
         let (shared, source, chunk, stop) =
             (shared.clone(), source.clone(), chunk.clone(), stop.clone());
         let (active, finished, all_done) = (active.clone(), finished.clone(), all_done.clone());
@@ -124,7 +139,7 @@ pub async fn run_with_intervals(
             }
         };
         let iterations = opts.iterations;
-        let vu_id = i + 1;
+        let vu_id = vu_offset + i + 1;
         vusers.spawn(async move {
             tokio::select! {
                 _ = tokio::time::sleep(offset) => {}
@@ -132,11 +147,37 @@ pub async fn run_with_intervals(
             }
             active.fetch_add(1, Ordering::Relaxed);
             vuser_loop(
-                vu_id, &shared, &source, &chunk, &stop, &init_gate, iterations,
+                vu_id,
+                &shared,
+                &source,
+                &chunk,
+                &stop,
+                &init_gate,
+                iterations,
+                gate.as_deref(),
             )
             .await;
             active.fetch_sub(1, Ordering::Relaxed);
             mark_finished();
+        });
+    }
+
+    if let (Some(rate), Some(gate)) = (opts.rate, gate.clone()) {
+        let (recorder, stop, ramp) = (recorder.clone(), stop.clone(), opts.ramp_up);
+        let init_gate = init_gate.clone();
+        tokio::spawn(async move {
+            // Let the pool finish `init` first (like k6's pre-allocated vusers), so the
+            // first arrivals are not counted as dropped only because VMs were loading.
+            let ready_by = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < ready_by && !stop.is_cancelled() {
+                let failed = init_gate.failed.load(Ordering::SeqCst);
+                let idle = gate.idle.load(Ordering::SeqCst).max(0) as u64;
+                if idle + failed >= total_vusers {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            schedule_arrivals(rate, ramp, gate, recorder, stop).await
         });
     }
 
@@ -161,9 +202,15 @@ pub async fn run_with_intervals(
             .filter(|k| seen_errors.insert((*k).clone()))
             .cloned()
             .collect();
+        let busy = match &gate {
+            Some(g) => active
+                .load(Ordering::Relaxed)
+                .saturating_sub(g.idle.load(Ordering::Relaxed).max(0) as u64),
+            None => active.load(Ordering::Relaxed),
+        };
         let tick = Tick {
             elapsed_secs: start.elapsed().as_secs_f64(),
-            active_vusers: active.load(Ordering::Relaxed),
+            active_vusers: busy,
             target_vusers: opts.vusers,
             requests: t.count,
             errors: t.errors,
@@ -173,6 +220,7 @@ pub async fn run_with_intervals(
             p99_ms: s.p99_ms,
             failed_checks: iv.checks.values().map(|c| c.1).sum(),
             new_script_errors,
+            dropped_iterations: iv.dropped_iterations,
         };
         total.merge(&iv);
         timeline.push(tick.clone());
@@ -286,10 +334,13 @@ pub async fn run_with_intervals(
             })
             .collect(),
         script_errors: total.script_errors.clone(),
+        dropped_iterations: total.dropped_iterations,
+        error_samples: total.error_samples.clone(),
         timeline,
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn vuser_loop(
     vu_id: u64,
     shared: &Arc<Shared>,
@@ -298,6 +349,7 @@ async fn vuser_loop(
     stop: &CancellationToken,
     init_gate: &InitGate,
     iterations: Option<u64>,
+    gate: Option<&RateGate>,
 ) {
     let rec = &shared.recorder;
     let vm = match new_vm(source, chunk, shared.clone(), vu_id) {
@@ -305,10 +357,10 @@ async fn vuser_loop(
         Err(e) => {
             rec.script_error(
                 vu_id,
-                &format!(
+                &shared.senv.mask(&format!(
                     "vuser failed to start: {}",
                     e.to_string().lines().next().unwrap_or("")
-                ),
+                )),
             );
             init_gate.failed();
             return;
@@ -316,7 +368,10 @@ async fn vuser_loop(
     };
     if let Some(init) = &vm.init {
         if let Err(e) = init.call_async::<()>(vm.vu.clone()).await {
-            rec.script_error(vu_id, &format!("init: {}", error_key(&e)));
+            rec.script_error(
+                vu_id,
+                &shared.senv.mask(&format!("init: {}", error_key(&e))),
+            );
             init_gate.failed();
             return;
         }
@@ -327,6 +382,11 @@ async fn vuser_loop(
         if iterations.is_some_and(|n| it >= n) {
             break;
         }
+        if let Some(g) = gate {
+            if !g.wait(stop).await {
+                break;
+            }
+        }
         it += 1;
         let _ = vm.vu.set("iteration", it);
         match vm.run.call_async::<()>(vm.vu.clone()).await {
@@ -336,10 +396,105 @@ async fn vuser_loop(
                     break;
                 }
                 rec.iteration(vu_id);
-                rec.script_error(vu_id, &error_key(&e));
+                rec.script_error(vu_id, &shared.senv.mask(&error_key(&e)));
                 // Keep a script that fails instantly from starving other tasks.
                 tokio::task::yield_now().await;
             }
+        }
+    }
+}
+
+/// Slots for the arrival-rate model. A vuser marks itself idle and waits for a permit;
+/// the scheduler adds a permit only when some vuser is idle, and otherwise counts the
+/// iteration as dropped. It never queues work for later: a queued start would run late
+/// and its latency would hide how long it really waited (coordinated omission).
+struct RateGate {
+    idle: std::sync::atomic::AtomicI64,
+    permits: tokio::sync::Semaphore,
+}
+
+impl Default for RateGate {
+    fn default() -> Self {
+        Self {
+            idle: Default::default(),
+            permits: tokio::sync::Semaphore::new(0),
+        }
+    }
+}
+
+impl RateGate {
+    /// Waits for the next slot. Returns false if the test is stopping.
+    async fn wait(&self, stop: &CancellationToken) -> bool {
+        self.idle.fetch_add(1, Ordering::SeqCst);
+        tokio::select! {
+            p = self.permits.acquire() => {
+                if let Ok(p) = p { p.forget(); }
+                true
+            }
+            _ = stop.cancelled() => false,
+        }
+    }
+
+    /// Hands a slot to an idle vuser, or returns false if none is idle.
+    fn release_one(&self) -> bool {
+        let mut cur = self.idle.load(Ordering::SeqCst);
+        while cur > 0 {
+            match self
+                .idle
+                .compare_exchange(cur, cur - 1, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => {
+                    self.permits.add_permits(1);
+                    return true;
+                }
+                Err(v) => cur = v,
+            }
+        }
+        false
+    }
+}
+
+/// Iterations that should have started by `t` seconds: the rate grows linearly over
+/// `ramp` seconds, then stays flat. The first one starts at t = 0.
+fn arrivals_due(rate: f64, ramp: f64, t: f64) -> u64 {
+    let n = if ramp <= 0.0 {
+        rate * t
+    } else if t <= ramp {
+        rate * t * t / (2.0 * ramp)
+    } else {
+        rate * ramp / 2.0 + rate * (t - ramp)
+    };
+    n.floor() as u64 + 1
+}
+
+async fn schedule_arrivals(
+    rate: f64,
+    ramp: Duration,
+    gate: Arc<RateGate>,
+    recorder: Arc<Recorder>,
+    stop: CancellationToken,
+) {
+    let start = Instant::now();
+    let ramp = ramp.as_secs_f64();
+    let mut sent: u64 = 0;
+    while !stop.is_cancelled() {
+        let t = start.elapsed().as_secs_f64();
+        let due = arrivals_due(rate, ramp, t);
+        while sent < due {
+            sent += 1;
+            if !gate.release_one() {
+                recorder.dropped_iteration();
+            }
+        }
+        let current = if ramp > 0.0 && t < ramp {
+            rate * t / ramp
+        } else {
+            rate
+        };
+        let wait = if current > 0.0 { 1.0 / current } else { 0.05 };
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs_f64(wait.clamp(0.001, 0.05))) => {}
+            _ = stop.cancelled() => break,
         }
     }
 }
@@ -384,3 +539,17 @@ impl InitGate {
 
 /// Re-exported so callers do not need a direct tokio-util dependency.
 pub use tokio_util::sync::CancellationToken as CancelToken;
+
+#[cfg(test)]
+mod tests {
+    use super::arrivals_due;
+
+    #[test]
+    fn arrivals_follow_rate_and_ramp() {
+        assert_eq!(arrivals_due(10.0, 0.0, 0.0), 1);
+        assert_eq!(arrivals_due(10.0, 0.0, 1.0), 11);
+        // Ramping to 10/s over 10s: 50 by the end of the ramp, then 10 more per second.
+        assert_eq!(arrivals_due(10.0, 10.0, 10.0), 51);
+        assert_eq!(arrivals_due(10.0, 10.0, 12.0), 71);
+    }
+}

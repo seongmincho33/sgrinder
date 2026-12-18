@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { isActive, type TestListQuery, type TestRunSummary } from '@/shared/api'
 import { explainFailure, StatusBadge, useTestList } from '@/entities/test-run'
 import { DeleteTestsButton } from '@/features/delete-tests'
@@ -14,6 +14,7 @@ const FILTERS = [
   ['running', '실행 중'],
   ['ready', '준비됨'],
   ['scheduled', '예약'],
+  ['done', '끝남'],
 ] as const
 
 /** 테스트 목록: 검색, 태그, 실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소. */
@@ -50,6 +51,9 @@ export function TestTable() {
     else s.add(id)
     setSelected(s)
   }
+  const nav = useNavigate()
+  const comparable = items.filter((t) => selected.has(t.id) && t.summary)
+  const canCompare = comparable.length >= 2 && comparable.length <= 4 && comparable.length === selected.size
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1
 
   return (
@@ -79,7 +83,18 @@ export function TestTable() {
             {label}
           </button>
         ))}
-        <span style={{ marginLeft: 'auto' }}>
+        <span style={{ marginLeft: 'auto' }} className="toolbar">
+          {selected.size > 0 && (
+            <Button
+              size="sm"
+              disabled={!canCompare}
+              title={canCompare ? undefined : '끝난 테스트를 2~4개 고르세요'}
+              onClick={() => nav(`/compare?ids=${comparable.map((t) => t.id).join(',')}`)}
+            >
+              비교{canCompare ? ` (${comparable.length})` : ''}
+            </Button>
+          )}
+          {selected.size > 0 && !canCompare && <span className="card__sub">끝난 테스트 2~4개를 고르면 비교할 수 있습니다</span>}
           <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} onPending={setHidden} />
         </span>
       </div>
@@ -160,10 +175,16 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       </td>
       <td>
         <StatusBadge status={t.status} />
+        {s?.end_reason === 'slo_breach' && <div className="card__sub" title={s.abort_reason ?? undefined}>목표 초과로 자동 중지</div>}
       </td>
       <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
         <div className="name-cell">
           <Link to={`/tests/${t.id}`}>{t.name}</Link>
+          {t.baseline && (
+            <span className="chip chip--baseline" title="이 스크립트의 기준 실행. 다른 실행의 리포트가 이 실행과 비교됩니다">
+              ★ <Term id="baseline">기준</Term>
+            </span>
+          )}
           {t.tags.map((tag) => (
             <button key={tag} type="button" className="chip chip--tag" onClick={() => onTag(tag)} title={`${tag} 태그만 보기`}>
               {tag}
@@ -184,7 +205,7 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       </td>
       <td>{c.threshold === 'duration' ? c.duration : `${c.iterations}회`}</td>
       <td className="num">
-        {fmtInt(c.agents * c.vusers_per_agent)}
+        {c.load_model === 'rate' ? `초당 ${fmtCompact(c.rate ?? 0)}회` : fmtInt(c.agents * c.vusers_per_agent)}
         <div className="card__sub">
           {c.agents}×{c.vusers_per_agent}
         </div>

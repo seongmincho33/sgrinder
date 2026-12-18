@@ -3,3 +3,34 @@
 .timeline-charts__table { max-height: 420px; overflow: auto; }
 .timeline-charts__bar { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .timeline-charts__bar .section-head { margin-right: auto; }
+
+/* 실패한 요청 샘플 */
+.samples { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.samples__group { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.samples__head { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; cursor: pointer; flex-wrap: wrap; }
+.samples__head:hover { background: color-mix(in oklab, var(--text-1) 4%, transparent); }
+.samples__head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.samples__caret { width: 1em; color: var(--text-3); }
+.samples__err { color: var(--critical-text); }
+.samples__n { margin-left: auto; color: var(--text-3); font-size: 12px; }
+.samples__body { display: grid; gap: 4px; padding: 0 12px 10px; }
+.sample { border-top: 1px solid var(--border); padding-top: 6px; }
+.sample > summary { cursor: pointer; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; padding: 2px 0; }
+.sample__line { font-size: 12px; overflow-wrap: anywhere; }
+.sample__meta { color: var(--text-3); font-size: 12px; }
+.sample__detail { margin: 6px 0; font-size: 13px; color: var(--critical-text); }
+.sample__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 8px 0; }
+.sample__cols h4 { margin: 0 0 4px; font-size: 13px; }
+.sample__headers { margin: 0 0 6px; display: grid; gap: 1px; font-family: var(--mono); font-size: 11.5px; }
+.sample__headers > div { display: flex; gap: 6px; }
+.sample__headers dt { color: var(--text-3); white-space: nowrap; }
+.sample__headers dt::after { content: ':'; }
+.sample__headers dd { margin: 0; overflow-wrap: anywhere; }
+.sample__body { margin: 0; max-height: 280px; overflow: auto; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; background: color-mix(in oklab, var(--text-1) 5%, transparent); border-radius: 6px; padding: 8px; }
+
+.compare-table__v { white-space: nowrap; font-size: 12.5px; }
+.compare-table__v.is-better { color: var(--good-text, var(--good)); }
+.compare-table__v.is-worse { color: var(--critical-text); font-weight: 600; }
+.compare-table__v.is-same { color: var(--text-3); }
+.trend { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.trend .card__sub { margin: 0 0 4px; }

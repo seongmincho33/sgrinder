@@ -17,9 +17,20 @@ export function useTestList(q: TestListQuery) {
   })
 }
 
-export function useTest(id: string) {
+export function useTest(id: string | null | undefined) {
   return useQuery({
-    queryKey: testKeys.detail(id),
-    queryFn: () => api.getTest(id),
+    queryKey: testKeys.detail(id ?? ''),
+    queryFn: () => api.getTest(id!),
+    enabled: !!id,
+  })
+}
+
+/** 같은 스크립트로 끝난 실행들 (최신 순). 추이·비교·용량 추정에 씀 */
+export function useScriptRuns(scriptPath: string | null | undefined, size = 30) {
+  return useQuery({
+    queryKey: testKeys.list({ script: scriptPath ?? '', filter: 'done', size, page: 0 }),
+    queryFn: () => api.listTests({ script: scriptPath ?? '', filter: 'done', size, page: 0 }),
+    enabled: !!scriptPath,
+    staleTime: 10_000,
   })
 }

@@ -34,10 +34,11 @@ npm run dev:engine   # 실제 엔진 컨트롤 API(기본 127.0.0.1:7777)에 붙
 | `/tests/new` 새 테스트 | 이름·태그·설명, 에이전트 수(지금 쓸 수 있는 대수 표시)·리전·에이전트당 vuser, 스크립트·리비전·리소스, 대상 호스트(도메인=IP), 시간 또는 반복 횟수, 단계 램프업(처음 vuser, 증가량, 첫 대기, 간격)과 예상 그래프, 고급(샘플링 간격, 무시할 샘플, 순차 시작, 에러가 많아도 계속, param, 타임아웃, graceful stop, TLS 검증 생략), 스크립트 검증, 기본은 "저장"(준비됨) 후 테스트 화면에서 실행·예약, 보조 버튼 "저장하고 바로 실행" (nGrinder Save / Save & Start) |
 | `/tests/:id` 실시간 | 화면 위에 고정되는 실행 바(경과·남은 시간, vuser, TPS, p95, 에러율, 빨간 중지 버튼)와 목표 판정, 그리고 vuser, TPS·Peak TPS, MTT·MTTFB·p95, 성공·에러, 진행률. 요청별 표(최근 구간/누적), 7개 차트, 요청별 차트, 에이전트·대상 서버 상태와 차트, 진행 로그, 중지 |
 | `/tests/:id` 리포트 | 목표(SLO) 대비 통과/주의/실패 판정, 핵심 숫자 4개, 요약·요청별·응답 코드·에러·서버 모니터링 보기 전환. 요약(vuser, 평균·Peak TPS, MTT·표준편차, MTTFB, 실행·성공·에러, 백분위, 실행 시간), 차트, 요청별 차트와 통계표, 상태 코드, 에러 종류, check, 스크립트 에러, 에이전트·대상 서버 모니터링(CPU, 메모리, 네트워크, 사용자 지표), 코멘트, 설정, 로그. JSON/CSV/로그/인쇄 내보내기, 복제 |
-| `/scripts` 스크립트 | 폴더 이동, 새 스크립트(URL, 메서드, 헤더, 쿠키, 파라미터, 본문으로 생성), 폴더 만들기, 리소스 올리기, 선택 삭제 |
+| `/compare?ids=a,b` 실행 비교 | 끝난 실행 2~4개의 핵심 수치(첫 실행 대비 변화와 좋아짐/나빠짐, ±5% 는 비슷), TPS·p95 겹친 차트, 설정 차이. 부하 설정이 다르면 경고. 목록에서 골라 "비교" |
+| `/scripts` 스크립트 | 폴더 이동, 새 스크립트(URL 하나, curl 붙여넣기, HAR 파일: 호스트 고르기·정적 파일 빼기·생각 시간 유지, 주소는 `env.BASE_URL` 로), 폴더 만들기, 리소스 올리기, 선택 삭제 |
 | `/scripts/edit` 편집 | Lua 편집기, 커밋 메시지와 저장(리비전 증가), 리비전 보기·되돌리기, 검증(vuser 1명으로 한 번 실행한 로그), 이 스크립트로 테스트 |
 | `/agents` 에이전트 | 상태, IP·포트, 리전, 버전(업데이트 필요 표시), CPU·메모리·네트워크, 실행 중인 테스트, 승인, 중지·업데이트, 새로고침 간격 |
-| `/settings` 설정 | Claude API 키(확인 후 컨트롤러에 암호화 저장, 끝 4자리만 표시)·모델(Sonnet 5.5 기본, Opus 5.5), AI 도우미 안전 장치 설명 |
+| `/settings` 설정 | 스크립트 변수·비밀값(`env.NAME`), Claude API 키(확인 후 컨트롤러에 암호화 저장, 끝 4자리만 표시)·모델(Sonnet 5.5 기본, Opus 5.5), AI 도우미 안전 장치 설명 |
 | 모든 화면 | 오른쪽 아래 AI 도우미: 현재 화면·테스트를 함께 보내는 채팅, 화면별 추천 질문, 도구 실행 표시, 트래픽을 보내는 작업의 승인 카드(대상 서버, 규모, 허가 확인 체크) |
 | `/agents/:id` | 에이전트 정보와 최근 5분 CPU·메모리·네트워크 차트 |
 
@@ -109,7 +110,8 @@ src/
 
 | 메서드 | 경로 | 요청 | 응답 |
 |---|---|---|---|
-| GET | `/api/tests?q=&tag=&filter=all\|running\|ready\|scheduled&page=&size=` | | `TestListPage` (`items`, `total`, `tags`) |
+| GET | `/api/tests?q=&tag=&filter=all\|running\|ready\|scheduled\|done&script=&page=&size=` | | `TestListPage` (`items`, `total`, `tags`). `script` 는 그 스크립트로 돈 테스트만 (추이·비교용) |
+| PUT | `/api/tests/:id/baseline` | `{ baseline }` | `204`. 같은 스크립트의 기준 실행은 하나. 리포트가 끝난 테스트만 |
 | POST | `/api/tests` | `CreateTestRequest` (`name`, `description`, `tags`, `config`, `scheduled_at_unix_ms`, `start`) | `TestRun`. `start: false` 면 저장만 (`ready`), 아니면 `queued` 또는 `scheduled` |
 | PUT | `/api/tests/:id` | `CreateTestRequest` | `TestRun`. `ready` 인 테스트만 고칠 수 있고, 아니면 `409` |
 | POST | `/api/tests/:id/start` | `{ scheduled_at_unix_ms }` (생략 가능) | `TestRun`. `ready` 인 테스트를 실행하거나 예약. 아니면 `409` |
@@ -119,7 +121,7 @@ src/
 | PUT | `/api/tests/:id/comment` | `{ comment }` | `204` |
 | WS | `/api/tests/:id/live` | | `LiveEvent` 스트림 (아래) |
 
-`config` 는 `TestConfig` 입니다: `agents`, `vusers_per_agent`, `region`, `script_path`, `script_revision`, `target_hosts[{domain, ip}]`, `threshold`(`duration`\|`iterations`), `duration`, `iterations`, `ramp_up{enabled, initial, step, initial_sleep, interval}`, `sampling_interval`, `ignore_samples`, `safe_distribution`, `ignore_too_many_errors`, `param`, `graceful_stop`, `timeout`, `insecure`.
+`config` 는 `TestConfig` 입니다: `agents`, `vusers_per_agent`, `region`, `script_path`, `script_revision`, `target_hosts[{domain, ip}]`, `threshold`(`duration`\|`iterations`), `duration`, `iterations`, `ramp_up{enabled, initial, step, initial_sleep, interval}`, `sampling_interval`, `ignore_samples`, `safe_distribution`, `ignore_too_many_errors`, `param`, `graceful_stop`, `timeout`, `insecure`, `slo{max_error_rate_pct, max_p95_ms, min_tps, abort_on_breach, abort_window_secs}`, `load_model`(`vusers`\|`rate`), `rate`(모든 에이전트 합계 초당 반복, 에이전트끼리 나눔), `env[{name, value}]`(전역 값 덮어쓰기). 테스트를 만들 때 스크립트가 읽는 데이터 파일(`data.csv("…")`)을 스크립트 폴더 기준으로 찾아 그 리비전으로 고정하고 `TestRun.data_files` 에 남깁니다. 리포트에는 `dropped_iterations`, `error_samples`, `abort_reason`(`end_reason: slo_breach`)이 붙습니다.
 
 상태: `scheduled` → `queued` → `running` → (`stopping`) → `finished` \| `stopped`. 시작 전에 실패하면 `failed`(`error` 에 이유), 예약을 취소하면 `canceled`.
 
@@ -133,7 +135,9 @@ src/
 | POST | `/api/scripts/folder` | `{ path }` | `204` |
 | POST | `/api/scripts/delete` | `{ paths }` | `204` (폴더면 안의 것까지) |
 | GET | `/api/scripts/revisions?path=` | | `ScriptRevision[]` (최신순) |
-| POST | `/api/scripts/validate` | `{ content, target_hosts }` | `ScriptValidation` (`ok`, `log`, `options`) |
+| POST | `/api/scripts/validate` | `{ content, target_hosts, path?, env? }` | `ScriptValidation` (`ok`, `log`, `options`). `path` 를 주면 데이터 파일을 그 폴더에서 찾고, 실패한 요청은 샘플로 로그에 남김 |
+| GET | `/api/env` | | `GlobalVar[]` (`name`, `secret`, `value`(비밀값이면 `null`), `hint`(끝 두 글자)) |
+| PUT | `/api/env` | `[{ name, secret, value }]` | `GlobalVar[]`. 전체를 바꿈. 비밀값의 `value: null` 은 기존 값 유지. 비밀값은 AI 키와 같은 키로 암호화 |
 | GET | `/api/agents` | | `Agent[]` |
 | PUT | `/api/agents/:id/approved` | `{ approved }` | `204` |
 | POST | `/api/agents/stop` · `/api/agents/update` | `{ ids }` | `204` |
@@ -160,11 +164,13 @@ src/
 
 ```jsonc
 // 접속(재접속) 직후 한 번: 지금까지의 전체 타임라인과 모니터 값
-{ "type": "snapshot", "test": TestRun, "timeline": Tick[], "monitors": MonitorSeries[] }
+{ "type": "snapshot", "test": TestRun, "timeline": Tick[], "monitors": MonitorSeries[], "error_samples": ErrorSample[] }
+// 새로 모인 실패 요청 샘플 (method, url, status, error, 요청·응답 헤더와 본문 앞 4KB, 비밀값은 ••••)
+{ "type": "error_samples", "samples": ErrorSample[] }
 // sampling_interval 마다
 { "type": "tick", "tick": { "elapsed_secs": 12, "active_vusers": 50, "target_vusers": 50,
   "requests": 9120, "errors": 3, "rps": 9120, "p50_ms": 4.1, "p95_ms": 11.2, "p99_ms": 19.8,
-  "mean_ms": 5.0, "mttfb_ms": 3.2, "bytes": 4560000, "failed_checks": 0, "new_script_errors": [],
+  "mean_ms": 5.0, "mttfb_ms": 3.2, "bytes": 4560000, "failed_checks": 0, "new_script_errors": [], "dropped_iterations": 0,
   "per_request": { "home": { "requests": 4560, "errors": 1, "mean_ms": 4.2, "mttfb_ms": 2.9, "bytes": 1368000 } } } }
 // 에이전트·대상 서버 자원 사용량
 { "type": "monitor", "kind": "target", "name": "api.shop.local",

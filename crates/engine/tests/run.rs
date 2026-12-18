@@ -21,6 +21,7 @@ async fn go(src: String, o: Options) -> Report {
             source: src,
             chunk_name: "test".into(),
             options: o,
+            ..Default::default()
         },
         CancelToken::new(),
         |_| {},
@@ -161,6 +162,7 @@ async fn interrupt_stops_early() {
             source: "function run() sleep(0.01) end".into(),
             chunk_name: "t".into(),
             options: opts(4, 60.0),
+            ..Default::default()
         },
         token,
         |_| {},
@@ -178,6 +180,7 @@ async fn broken_script_fails_before_load_starts() {
             source: "function run( end".into(),
             chunk_name: "t".into(),
             options: opts(1, 1.0),
+            ..Default::default()
         },
         CancelToken::new(),
         |_| {},
@@ -242,4 +245,140 @@ async fn failing_init_with_few_vusers_reports_init_failed() {
         let r = go(src.to_string(), opts(3, 30.0)).await;
         assert_eq!(r.end_reason, "init_failed");
     }
+}
+
+// ── arrival rate, data files, env, error samples ─────────────────────
+
+async fn go_env(src: String, o: Options, env: sgrinder_engine::script::ScriptEnv) -> Report {
+    run(
+        RunConfig {
+            source: src,
+            chunk_name: "test".into(),
+            options: o,
+            script_env: env,
+            vu_id_offset: 0,
+        },
+        CancelToken::new(),
+        |_| {},
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn arrival_rate_holds_rate_even_when_server_is_slow() {
+    let srv = target::start("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    // Each request takes 200 ms; 50 vusers can sustain 250/s, we ask for 100/s.
+    let src = format!(
+        r#"function run() http.get("{}/?delay_ms=200") end"#,
+        srv.url()
+    );
+    let mut o = opts(50, 3.0);
+    o.rate = Some(100.0);
+    let r = go(src, o).await;
+    let n = r.iterations as f64;
+    assert!(
+        (270.0..=330.0).contains(&n),
+        "expected ~300 iterations, got {n}"
+    );
+    assert_eq!(r.dropped_iterations, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn arrival_rate_counts_dropped_iterations_instead_of_waiting() {
+    let srv = target::start("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    // 5 vusers × (1 / 0.5 s) = 10/s capacity, asked for 50/s.
+    let src = format!(
+        r#"function run() http.get("{}/?delay_ms=500") end"#,
+        srv.url()
+    );
+    let mut o = opts(5, 2.0);
+    o.rate = Some(50.0);
+    let r = go(src, o).await;
+    assert!(
+        r.dropped_iterations >= 60,
+        "dropped {}",
+        r.dropped_iterations
+    );
+    // Latency stays the server's latency: nothing waited in a queue.
+    assert!(r.total.p99_ms < 700.0, "p99 {}", r.total.p99_ms);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn csv_env_and_error_samples() {
+    let srv = target::start("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let mut env = sgrinder_engine::script::ScriptEnv::default();
+    env.env.insert("BASE".into(), srv.url());
+    env.env.insert("TOKEN".into(), "sekret-123".into());
+    env.secrets.push("sekret-123".into());
+    env.files.insert(
+        "users.csv".into(),
+        "id,name\n1,\"Kim, A\"\n2,Lee\n3,Park\n".into(),
+    );
+    env.partition = (0, 1);
+    let src = r#"
+        local users = data.csv("users.csv")
+        function run(vu)
+          local u = users:for_vu(vu)
+          check(users:len() == 3 and #users == 3, "len")
+          check(u.name ~= nil, "row")
+          check(users:get(1).name == "Kim, A", "quoted")
+          local n = users:next()
+          check(n.id ~= nil, "next")
+          local r = http.get(env.BASE .. "/?status=500&token=" .. env.TOKEN,
+            { name = "bad", headers = { Authorization = "Bearer " .. env.TOKEN } })
+          check(r.status == 200, "is 200", r)
+        end"#
+        .to_string();
+    let mut o = opts(2, 0.0);
+    o.iterations = Some(3);
+    let r = go_env(src, o, env).await;
+    assert!(r.script_errors.is_empty(), "{:?}", r.script_errors);
+    for c in ["len", "row", "quoted", "next"] {
+        assert_eq!(r.checks[c].fails, 0, "{c}");
+    }
+    assert_eq!(r.checks["is 200"].fails, 6);
+    let http = r
+        .error_samples
+        .iter()
+        .filter(|s| s.error == "HTTP 500")
+        .count();
+    let chk = r
+        .error_samples
+        .iter()
+        .filter(|s| s.error == "check: is 200")
+        .count();
+    assert_eq!(http, 5, "5 samples per kind");
+    assert_eq!(chk, 5);
+    let s = r
+        .error_samples
+        .iter()
+        .find(|s| s.error == "HTTP 500")
+        .unwrap();
+    assert_eq!(s.status, 500);
+    assert!(!s.url.contains("sekret"), "{}", s.url);
+    let auth = s
+        .request_headers
+        .iter()
+        .find(|(k, _)| k == "Authorization")
+        .unwrap();
+    assert!(!auth.1.contains("sekret"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn missing_data_file_is_a_clear_error() {
+    let src = r#"local d = data.csv("nope.csv") function run() end"#.to_string();
+    let res = run(
+        RunConfig {
+            source: src,
+            chunk_name: "t".into(),
+            options: opts(1, 1.0),
+            ..Default::default()
+        },
+        CancelToken::new(),
+        |_| {},
+    )
+    .await;
+    let e = format!("{:#}", res.expect_err("should fail"));
+    assert!(e.contains("nope.csv"), "{e}");
 }

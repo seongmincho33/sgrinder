@@ -78,6 +78,9 @@ pub struct Tick {
     pub p99_ms: f64,
     pub failed_checks: u64,
     pub new_script_errors: Vec<String>,
+    /// Arrival-rate tests: iterations that could not start because no vuser was free.
+    #[serde(default)]
+    pub dropped_iterations: u64,
     pub mean_ms: f64,
     pub mttfb_ms: f64,
     pub bytes: u64,
@@ -124,7 +127,17 @@ pub struct Report {
     pub script_errors: BTreeMap<String, u64>,
     pub timeline: Vec<Tick>,
     pub monitors: Vec<MonitorSeries>,
+    #[serde(default)]
+    pub dropped_iterations: u64,
+    /// Failed requests with their request and response (a few per error kind).
+    #[serde(default)]
+    pub error_samples: Vec<ErrorSample>,
+    /// Set when the controller stopped the test because a target (SLO) was broken.
+    #[serde(default)]
+    pub abort_reason: Option<String>,
 }
+
+pub use sgrinder_engine::stats::ErrorSample;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct MonitorSample {
@@ -196,6 +209,16 @@ pub struct Slo {
     pub max_error_rate_pct: Option<f64>,
     pub max_p95_ms: Option<f64>,
     pub min_tps: Option<f64>,
+    /// Stop the test when the error rate or p95 over the last `abort_window_secs`
+    /// breaks its target (minimum TPS is not used: it is low during ramp-up).
+    #[serde(default)]
+    pub abort_on_breach: bool,
+    #[serde(default = "default_abort_window")]
+    pub abort_window_secs: u64,
+}
+
+fn default_abort_window() -> u64 {
+    10
 }
 
 impl Default for Slo {
@@ -204,8 +227,40 @@ impl Default for Slo {
             max_error_rate_pct: Some(1.0),
             max_p95_ms: None,
             min_tps: None,
+            abort_on_breach: false,
+            abort_window_secs: default_abort_window(),
         }
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadModel {
+    /// Closed model: a fixed number of vusers loop as fast as the script lets them.
+    #[default]
+    Vusers,
+    /// Open model: a fixed number of iterations start per second (`rate`), whatever
+    /// the server's speed; `vusers_per_agent` is the pool that runs them.
+    Rate,
+}
+
+/// A test-level variable, readable in the script as `env.NAME`. Overrides a global one.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EnvVar {
+    pub name: String,
+    pub value: String,
+}
+
+/// A data file a test reads (`data.csv("users.csv")`), pinned to a revision when the
+/// test is saved so a later upload cannot change a finished test's input.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DataFileRef {
+    /// The name used in the script.
+    pub name: String,
+    /// Path in the script store.
+    pub path: String,
+    pub revision: u64,
+    pub size: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -231,6 +286,13 @@ pub struct TestConfig {
     /// Older stored tests have no targets; they get the default (error rate <= 1%).
     #[serde(default)]
     pub slo: Slo,
+    #[serde(default)]
+    pub load_model: LoadModel,
+    /// Iterations per second across all agents (`load_model = rate`).
+    #[serde(default)]
+    pub rate: Option<f64>,
+    #[serde(default)]
+    pub env: Vec<EnvVar>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -251,6 +313,11 @@ pub struct TestRun {
     pub error: Option<String>,
     pub comment: String,
     pub logs: Vec<LogEntry>,
+    /// The reference run other runs of the same script are compared with.
+    #[serde(default)]
+    pub baseline: bool,
+    #[serde(default)]
+    pub data_files: Vec<DataFileRef>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -263,6 +330,8 @@ pub struct RunSummary {
     pub mean_ms: f64,
     pub p95_ms: f64,
     pub p99_ms: f64,
+    pub end_reason: String,
+    pub abort_reason: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -279,6 +348,7 @@ pub struct TestRunSummary {
     /// Why a failed test failed, shown as one line in the list.
     pub error: Option<String>,
     pub summary: Option<RunSummary>,
+    pub baseline: bool,
 }
 
 impl From<&TestRun> for TestRunSummary {
@@ -303,7 +373,10 @@ impl From<&TestRun> for TestRunSummary {
                 mean_ms: r.total.mean_ms,
                 p95_ms: r.total.p95_ms,
                 p99_ms: r.total.p99_ms,
+                end_reason: r.end_reason.clone(),
+                abort_reason: r.abort_reason.clone(),
             }),
+            baseline: t.baseline,
         }
     }
 }
@@ -340,6 +413,11 @@ pub enum LiveEvent {
         test: Box<TestRun>,
         timeline: Vec<Tick>,
         monitors: Vec<MonitorSeries>,
+        error_samples: Vec<ErrorSample>,
+    },
+    /// New failed-request samples while the test runs.
+    ErrorSamples {
+        samples: Vec<ErrorSample>,
     },
     Tick {
         tick: Tick,

@@ -1,5 +1,16 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import {
+  agentSaturation,
+  compareHeadline,
+  compareKpis,
+  CompareTable,
+  ErrorSampleList,
+  kpisFromReport,
+  kpisFromSummary,
+  TrendCharts,
+  useScriptRuns,
+  type RunKpis,
   computeVerdict,
   RequestCharts,
   requestSeriesFromTimeline,
@@ -9,12 +20,13 @@ import {
 } from '@/entities/test-run'
 import { MonitorCharts } from '@/entities/monitor'
 import { CommentEditor } from '@/features/test-comment'
+import { BaselineToggle } from '@/features/set-baseline'
 import type { LatencySummary, Report, TestRun } from '@/shared/api'
 import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 import './report-view.css'
 
-type Section = 'summary' | 'requests' | 'responses' | 'servers'
+type Section = 'summary' | 'history' | 'requests' | 'responses' | 'servers'
 
 const END_REASON: Record<string, string> = {
   duration: '설정한 시간이 끝나서 종료',
@@ -22,6 +34,7 @@ const END_REASON: Record<string, string> = {
   interrupted: '사용자가 중지',
   too_many_errors: '에러가 너무 많아 자동 중지',
   init_failed: 'vuser 시작(init) 실패로 자동 중지',
+  slo_breach: '목표를 넘어서 자동 중지',
 }
 
 /**
@@ -47,10 +60,34 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
   const checkFails = checks.reduce((a, [, ck]) => a + ck.fails, 0)
   const verdict = computeVerdict({ requests: t.count, errors: t.errors, p95_ms: t.p95_ms, rps: r.rps, checkPasses, checkFails }, c.slo)
   const errBad = verdict.items.some((i) => i.key === 'error-rate' && !i.ok)
+  const samples = r.error_samples ?? []
+  const saturated = agentSaturation(monitors)
+  const runs = useScriptRuns(c.script_path, 30)
+  const current = useMemo(() => kpisFromReport(test, r), [test, r])
+  const others = useMemo(
+    () => (runs.data?.items ?? []).filter((x) => x.id !== test.id).map(kpisFromSummary).filter((x): x is RunKpis => !!x),
+    [runs.data, test.id],
+  )
+  // 비교 대상 기본값: 기준 실행 → 이 실행 바로 전 실행
+  const before = others.filter((o) => o.at < current.at)
+  const defaultRef =
+    others.find((o) => o.baseline) ?? before.find((o) => o.shape === current.shape) ?? before[0] ?? null
+  const [refId, setRefId] = useState<string | null>(null)
+  const ref = others.find((o) => o.id === refId) ?? defaultRef
+  const deltas = ref ? compareKpis(ref, current) : null
+  const sameShape = !ref || ref.shape === current.shape
+  const headline = deltas
+    ? sameShape
+      ? compareHeadline(deltas)
+      : { tone: undefined, text: `부하 설정이 달라 직접 비교하기 어렵습니다 (${ref!.shape} → ${current.shape})` }
+    : null
+  const trendRuns = [...others.filter((o) => o.shape === current.shape), current]
+  const trendHidden = others.length + 1 - trendRuns.length
   const sections: [Section, string, number?][] = [
     ['summary', '요약'],
+    ['history', '비교·추이', others.length],
     ['requests', '요청별', requests.length],
-    ['responses', '응답 코드·에러', checks.length + scriptErrors.length + Object.keys(t.error_kinds).length],
+    ['responses', '응답 코드·에러', samples.length + checks.length + scriptErrors.length + Object.keys(t.error_kinds).length],
     ['servers', '서버 모니터링', monitors.length],
   ]
   const sec = (k: Section) => `report__section${section === k ? ' is-active' : ''}`
@@ -70,7 +107,36 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         <Alert>일부 반복이 graceful_stop({r.options.graceful_stop}) 안에 끝나지 않아 강제로 끊겼습니다. 마지막 구간 수치는 조금 적게 잡혔을 수 있습니다.</Alert>
       )}
 
+      {r.end_reason === 'slo_breach' && (
+        <Alert tone="critical">
+          <strong>목표를 넘어서 자동으로 멈췄습니다.</strong> {r.abort_reason ?? ''} 아래 수치는 멈추기 전까지의 값입니다.
+        </Alert>
+      )}
+      {(r.dropped_iterations ?? 0) > 0 && (
+        <Alert tone="warning">
+          vuser 가 모자라 <Term id="dropped-iterations">시작하지 못한 반복</Term> {fmtInt(r.dropped_iterations!)}회가 있었습니다. 서버가 느려져
+          목표 초당 반복 수를 채우지 못했다는 뜻입니다. 에이전트당 최대 vuser 를 늘리면 더 많이 시도합니다.
+        </Alert>
+      )}
+      {saturated.length > 0 && (
+        <Alert tone="warning">
+          <Term id="agent-saturation">에이전트 포화</Term>: {saturated.map((a) => `${a.name} (CPU 최고 ${a.peakCpu.toFixed(0)}%)`).join(', ')}.
+          부하를 만드는 쪽이 한계여서 응답 시간이 실제보다 길게 잡혔을 수 있습니다. 에이전트를 늘려 다시 재 보세요.
+        </Alert>
+      )}
+
       <VerdictBanner verdict={verdict} cloneHref={`/tests/new?from=${test.id}`} />
+
+      {headline && ref && (
+        <div className={`report__compare-line${headline.tone ? ` is-${headline.tone}` : ''}`}>
+          <span>
+            {ref.baseline ? '기준 실행' : '직전 실행'}({ref.name}) 대비: <strong>{headline.text}</strong>
+          </span>
+          <button type="button" className="link-btn" onClick={() => setSection('history')}>
+            자세히
+          </button>
+        </div>
+      )}
 
       <KpiStrip
         main={[
@@ -102,6 +168,50 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       <Card title="코멘트">
         <CommentEditor id={test.id} initial={test.comment} />
       </Card>
+      </div>
+
+      <div className={sec('history')}>
+        <Card
+          title={<>다른 실행과 비교</>}
+          sub={<>같은 스크립트({c.script_path})로 끝난 실행. ±5% 안쪽 변화는 측정 오차로 보고 "비슷"으로 표시</>}
+          actions={<BaselineToggle id={test.id} baseline={!!test.baseline} />}
+        >
+          {!others.length ? (
+            <p className="card__sub">
+              이 스크립트로 끝난 다른 실행이 아직 없습니다. 한 번 더 돌리면 여기서 자동으로 비교합니다. 비교 기준으로 쓰고 싶은 실행은 "기준
+              실행으로 지정"을 눌러 두세요.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              <label className="toolbar" style={{ fontSize: 13 }}>
+                비교 대상
+                <select className="input" value={ref?.id ?? ''} onChange={(e) => setRefId(e.target.value)}>
+                  {others.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.baseline ? '★ ' : ''}
+                      {o.name} · {fmtDateTime(o.at)}
+                    </option>
+                  ))}
+                </select>
+                {ref && <Link to={`/compare?ids=${ref.id},${test.id}`}>차트 겹쳐 보기</Link>}
+              </label>
+              {!sameShape && ref && (
+                <Alert tone="warning">
+                  부하 설정이 다릅니다: 비교 대상은 {ref.shape}, 이 실행은 {current.shape}. 수치 차이에는 서버 변화와 부하 차이가 섞여 있습니다.
+                </Alert>
+              )}
+              {deltas && ref && <CompareTable deltas={deltas} baseLabel={ref.baseline ? '기준' : '비교 대상'} curLabel="이 실행" />}
+            </div>
+          )}
+        </Card>
+        {trendRuns.length > 1 && (
+          <Card
+            title="추이"
+            sub={`부하 설정이 같은(${current.shape}) 최근 ${trendRuns.length}번 실행. 점선은 기준 실행${trendHidden ? ` · 설정이 다른 ${trendHidden}번은 뺐습니다` : ''}`}
+          >
+            <TrendCharts runs={trendRuns} />
+          </Card>
+        )}
       </div>
 
       <div className={sec('requests')}>
@@ -142,6 +252,9 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       </div>
 
       <div className={sec('responses')}>
+      <Card title={<Term id="error-sample">실패한 요청</Term>} sub="에러 종류마다 최근 몇 건의 실제 요청과 응답 (본문 앞 4KB)">
+        <ErrorSampleList samples={samples} empty={t.errors ? '보관된 샘플이 없습니다 (이전 버전에서 실행한 테스트).' : '실패한 요청이 없습니다.'} />
+      </Card>
       <div className="report__grid">
         <Card title="HTTP 상태 코드">
           <CountTable rows={Object.entries(t.statuses)} total={t.count} empty="응답 없음" />

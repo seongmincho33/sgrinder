@@ -1,0 +1,3 @@
+.import-preview { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.import-preview ol { margin: 0; padding-left: 22px; display: grid; gap: 2px; font-size: 13px; max-height: 240px; overflow: auto; }
+.import-preview code { font-size: 12px; }
