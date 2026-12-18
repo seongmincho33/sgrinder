@@ -81,19 +81,19 @@ export function TestConfigForm({
               </label>
             </div>
           </fieldset>
-          {rate && (
-            <Field
-              label={<>초당 시작할 <Term id="arrival-rate">반복</Term> (모든 에이전트 합계)</>}
-              type="number"
-              min={1}
-              suffix="회/초"
-              value={c.rate ?? ''}
-              onChange={(e) => set('rate', e.target.value === '' ? null : Number(e.target.value))}
-              error={errors.rate}
-              hint={`스크립트의 run() 한 번이 반복 하나입니다. 에이전트 ${c.agents}대가 나눠서 각각 초당 ${fmtInt((c.rate ?? 0) / Math.max(1, c.agents))}번`}
-            />
-          )}
           <div className="form-grid">
+          {rate && (
+              <Field
+                label={<>초당 시작할 <Term id="arrival-rate">반복</Term> (합계)</>}
+                type="number"
+                min={1}
+                suffix="회/초"
+                value={c.rate ?? ''}
+                onChange={(e) => set('rate', e.target.value === '' ? null : Number(e.target.value))}
+                error={errors.rate}
+                hint={`run() 한 번 = 반복 하나. 에이전트마다 초당 ${fmtInt((c.rate ?? 0) / Math.max(1, c.agents))}번`}
+              />
+            )}
             <Field
               label={<Term id="agent">에이전트</Term>}
               type="number"
@@ -130,10 +130,14 @@ export function TestConfigForm({
             <legend className="field__label"><Term id="threshold">종료 조건</Term></legend>
             <div className="form-grid">
               <div style={{ display: 'grid', gap: 6 }}>
-                <label className="checkbox">
-                  <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} />
-                  시간
-                </label>
+                {rate ? (
+                  <span className="field__hint" style={{ margin: 0 }}>정해진 시간 동안 (초당 반복 모델은 시간으로만 끝납니다)</span>
+                ) : (
+                  <label className="checkbox">
+                    <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} />
+                    시간
+                  </label>
+                )}
                 <input
                   className="input"
                   value={c.duration}
@@ -256,7 +260,7 @@ export function TestConfigForm({
         </div>
         <div className="auto-stop">
           <Checkbox
-            label={<><Term id="auto-stop">목표를 넘으면 자동으로 중지</Term> (에러율·p95)</>}
+            label={<>목표를 넘으면 자동으로 중지 <span className="field__hint">(에러율·p95 기준 · <Term id="auto-stop">자동 중지란?</Term>)</span></>}
             checked={!!slo.abort_on_breach}
             onChange={(v) => setSlo({ abort_on_breach: v, abort_window_secs: slo.abort_window_secs ?? 10 })}
           />

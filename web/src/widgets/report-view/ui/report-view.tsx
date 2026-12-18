@@ -69,11 +69,20 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
     [runs.data, test.id],
   )
   // 비교 대상 기본값: 기준 실행 → 이 실행 바로 전 실행
-  const defaultRef = others.find((o) => o.baseline) ?? others.find((o) => o.at < current.at) ?? null
+  const before = others.filter((o) => o.at < current.at)
+  const defaultRef =
+    others.find((o) => o.baseline) ?? before.find((o) => o.shape === current.shape) ?? before[0] ?? null
   const [refId, setRefId] = useState<string | null>(null)
   const ref = others.find((o) => o.id === refId) ?? defaultRef
   const deltas = ref ? compareKpis(ref, current) : null
-  const headline = deltas ? compareHeadline(deltas) : null
+  const sameShape = !ref || ref.shape === current.shape
+  const headline = deltas
+    ? sameShape
+      ? compareHeadline(deltas)
+      : { tone: undefined, text: `부하 설정이 달라 직접 비교하기 어렵습니다 (${ref!.shape} → ${current.shape})` }
+    : null
+  const trendRuns = [...others.filter((o) => o.shape === current.shape), current]
+  const trendHidden = others.length + 1 - trendRuns.length
   const sections: [Section, string, number?][] = [
     ['summary', '요약'],
     ['history', '비교·추이', others.length],
@@ -186,13 +195,21 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
                 </select>
                 {ref && <Link to={`/compare?ids=${ref.id},${test.id}`}>차트 겹쳐 보기</Link>}
               </label>
+              {!sameShape && ref && (
+                <Alert tone="warning">
+                  부하 설정이 다릅니다: 비교 대상은 {ref.shape}, 이 실행은 {current.shape}. 수치 차이에는 서버 변화와 부하 차이가 섞여 있습니다.
+                </Alert>
+              )}
               {deltas && ref && <CompareTable deltas={deltas} baseLabel={ref.baseline ? '기준' : '비교 대상'} curLabel="이 실행" />}
             </div>
           )}
         </Card>
-        {others.length > 0 && (
-          <Card title="추이" sub={`최근 ${others.length + 1}번 실행. 점선은 기준 실행`}>
-            <TrendCharts runs={[...others, current]} />
+        {trendRuns.length > 1 && (
+          <Card
+            title="추이"
+            sub={`부하 설정이 같은(${current.shape}) 최근 ${trendRuns.length}번 실행. 점선은 기준 실행${trendHidden ? ` · 설정이 다른 ${trendHidden}번은 뺐습니다` : ''}`}
+          >
+            <TrendCharts runs={trendRuns} />
           </Card>
         )}
       </div>

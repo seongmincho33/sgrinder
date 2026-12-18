@@ -3,7 +3,7 @@ import type { Tick } from '@/shared/api'
 import { alignTimelines, compareHeadline, compareKpis, type RunKpis } from './compare'
 
 const k = (p: Partial<RunKpis>): RunKpis => ({
-  id: 'a', name: 'a', at: 0, rps: 100, peak_rps: 120, mean_ms: 50, p95_ms: 100, p99_ms: 200, error_pct: 0, requests: 1000, vusers: 10, baseline: false, ...p,
+  id: 'a', name: 'a', at: 0, rps: 100, peak_rps: 120, mean_ms: 50, p95_ms: 100, p99_ms: 200, error_pct: 0, requests: 1000, vusers: 10, baseline: false, shape: 's', ...p,
 })
 
 describe('compare', () => {

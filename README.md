@@ -95,6 +95,7 @@ options = {
   duration = "30s",     -- 테스트 시간
   ramp_up = "5s",       -- 이 시간 동안 vuser를 고르게 시작
   -- iterations = 100,  -- vuser당 반복 횟수 (선택)
+  -- rate = 500,        -- 초당 500번 run() 을 시작 (도착률 모델, vusers 는 최대 일꾼 수)
   -- graceful_stop = "5s", timeout = "30s", insecure = false
 }
 
@@ -120,13 +121,29 @@ end
 | `http.post/put/patch(url, body, opts)` | 위와 같음 |
 | `http.request{method=, url=, body=, ...}` | 임의 메서드 |
 | 응답 | `status`(실패 시 0), `ok`, `body`, `headers`, `size`, `duration_ms`, `error` |
-| `check(조건, 이름)` | 통과율을 집계하고 조건을 boolean으로 반환 |
+| `check(조건, 이름, res)` | 통과율을 집계하고 조건을 boolean으로 반환. `res` 를 주면 실패할 때 그 요청·응답을 실패 샘플로 남김 |
 | `sleep(초)` | 비동기 대기 (스레드를 막지 않음) |
 | `json.encode / json.decode` | JSON 변환. JSON `null`은 `nil`이 된다 |
 | `json.null` | 값을 명시적으로 `null`로 보낼 때 |
 | `json.array(t)` | 빈 테이블을 `{}` 대신 `[]`로 보낼 때 (`json.array()`는 빈 배열) |
 | `url.encode(s)` | 쿼리 값 퍼센트 인코딩 (한글 포함) |
 | `vu.id`, `vu.iteration` | vuser 번호, 현재 반복 번호 |
+| `env.NAME` | 읽기 전용 변수. CLI `-e NAME=값`, 웹 설정의 전역 변수·비밀값, 테스트별 덮어쓰기. 없으면 `nil` |
+| `data.csv(경로)` / `data.text` / `data.json` | 스크립트 옆 파일을 한 번만 읽어 모든 vuser 가 공유. `#d`, `d:get(i)`, `d:next()`(에이전트끼리 겹치지 않게 나눠 순서대로), `d:random()`, `d:for_vu(vu)`(vuser 마다 고정 행). csv 행은 첫 줄 이름으로 된 테이블 |
+
+```lua
+local users = data.csv("resources/users.csv")   -- id,password
+function init(vu) vu.user = users:for_vu(vu) end
+function run(vu)
+  local r = http.post(env.BASE_URL .. "/login", json.encode(vu.user),
+    { headers = { authorization = "Bearer " .. env.API_TOKEN } })
+  check(r.status == 200, "login ok", r)
+end
+```
+
+- **도착률 모델** (`rate`, CLI `--rate 500`): 서버가 느려져도 초당 N번씩 시작합니다. vuser 가 모두 바쁘면 기다리지 않고 "시작 못 한 반복"으로 셉니다 (coordinated omission 방지).
+- **실패 샘플**: 실패한 요청은 (요청 이름, 에러)마다 5건, 전체 200건까지 요청·응답 헤더와 본문 앞 4KB 를 남깁니다. 비밀값과 `authorization`·`cookie` 같은 헤더는 `••••` 로 가립니다.
+- **자동 중지** (웹): 목표(에러율·p95)를 최근 N초(기본 10초, 3~120) 동안 넘으면 테스트를 멈추고 리포트에 이유를 남깁니다.
 
 요청 이름을 주지 않으면 `메서드 + 쿼리 뺀 URL`을 씁니다. 이름은 최대 500개까지 따로 집계하고 넘치면 `(other)`로 묶어서, 동적 URL 때문에 메모리가 늘지 않습니다.
 

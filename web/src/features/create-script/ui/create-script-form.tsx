@@ -37,6 +37,17 @@ function PairsEditor({ label, value, onChange }: { label: string; value: Pairs; 
  * 새 스크립트 만들기. 세 가지 출발점:
  * URL 하나(nGrinder 방식), 개발자도구에서 복사한 curl, 브라우저에서 녹화한 HAR 파일.
  */
+function suggestName(url: string | undefined): string {
+  if (!url) return ''
+  try {
+    const u = new URL(url)
+    const seg = u.pathname.split('/').filter((x) => x && !/^\d+$/.test(x) && !/^v\d+$/.test(x)).pop()
+    return (seg ?? u.hostname.split('.')[0]).replace(/[^\w-]+/g, '-').slice(0, 40)
+  } catch {
+    return ''
+  }
+}
+
 export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: string; onCreated(path: string): void; onCancel(): void }) {
   const [name, setName] = useState('')
   const [mode, setMode] = useState<Mode>('url')
@@ -51,12 +62,14 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
     mutationFn: (v: { path: string; content: string }) => api.saveScript(v.path, v.content, '새 스크립트'),
     onSuccess: () => qc.invalidateQueries({ queryKey: scriptKeys.all }),
   })
-  const file = name.trim().replace(/\.lua$/, '')
-  const path = `${folder ? `${folder}/` : ''}${file}.lua`
   const hostList = har ? safe(() => harHosts(har.text)) : null
   let imported: { result?: ImportResult; error?: string } = {}
   if (mode === 'curl' && curl.trim()) imported = safe(() => ({ result: parseCurl(curl) })) ?? {}
   if (mode === 'har' && har) imported = safe(() => ({ result: parseHar(har.text, { hosts, skipStatic, keepThinkTime: think }) })) ?? {}
+  // 이름을 안 적으면 첫 요청 주소에서 지어 줌 (/v1/orders → orders)
+  const suggested = suggestName(mode === 'url' ? t.url : imported.result?.requests[0]?.url)
+  const file = (name.trim() || suggested).replace(/\.lua$/, '')
+  const path = `${folder ? `${folder}/` : ''}${file}.lua`
   const content =
     mode === 'url' ? scriptTemplate(t) : imported.result ? toLuaScript(imported.result.requests, mode === 'curl' ? 'curl' : har?.file ?? 'HAR') : null
   const submit = () => {
@@ -86,7 +99,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
             </button>
           ))}
         </div>
-        <Field label="파일 이름" value={name} onChange={(e) => setName(e.target.value)} placeholder="checkout" suffix={<span className="card__sub">.lua</span>} autoFocus />
+        <Field label="파일 이름" value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || 'checkout'} suffix={<span className="card__sub">.lua</span>} hint={!name.trim() && suggested ? `비워 두면 ${suggested}.lua 로 저장합니다` : undefined} autoFocus />
 
         {mode === 'curl' && (
           <Labeled

@@ -205,7 +205,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
               <dt>목표</dt>
               <dd>
                 {sloText.length ? sloText.join(' · ') : <span>정하지 않음 (판정 없음)</span>}
-                {slo?.abort_on_breach && <span>넘으면 {slo.abort_window_secs ?? 10}초 안에 자동 중지</span>}
+                {slo?.abort_on_breach && <span>최근 {slo.abort_window_secs ?? 10}초 기준으로 넘으면 자동 중지</span>}
               </dd>
             </div>
           </dl>

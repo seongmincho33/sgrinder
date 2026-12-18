@@ -42,8 +42,7 @@ export function EnvEditor() {
 
   return (
     <Card
-      title={<><Term id="env-var">환경 변수</Term>와 비밀값</>}
-      sub={<>스크립트에서 <code>env.BASE_URL</code> 처럼 읽습니다. 테스트마다 덮어쓸 수 있습니다.</>}
+      sub={<><Term id="env-var">스크립트에서</Term> <code>env.BASE_URL</code> 처럼 읽습니다. 테스트마다 덮어쓸 수 있습니다.</>}
     >
       {!rows ? (
         <Empty>불러오는 중…</Empty>

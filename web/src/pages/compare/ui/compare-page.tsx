@@ -74,11 +74,17 @@ export function ComparePage() {
                   {i === 0 && <span className="chip chip--tag">{r.k.baseline ? '★ 기준 실행' : '비교 기준'}</span>}
                   <span className="card__sub"> · {fmtDateTime(r.k.at)} · {r.t.config.script_path}</span>
                 </span>
-                {i > 0 && <Headline d={deltas[i - 1]} />}
+                {i > 0 && (r.k.shape === ref.k.shape ? <Headline d={deltas[i - 1]} /> : <span className="compare-runs__head">부하 설정이 달라 수치만 참고</span>)}
               </li>
             ))}
           </ol>
 
+          {new Set(runs.map((r) => r.k.shape)).size > 1 && (
+            <Alert tone="warning">
+              부하 설정이 서로 다릅니다 ({runs.map((r) => r.k.shape).join(' / ')}). 아래 차이에는 서버 변화와 부하 차이가 섞여 있으니, 같은 설정으로 다시 돌린
+              실행끼리 비교하는 것이 정확합니다. 다른 설정은 맨 아래 "설정 차이"에 있습니다.
+            </Alert>
+          )}
           <Card title="핵심 수치" sub={`첫 번째 실행 대비. ±5% 안쪽 변화는 측정 오차로 보고 "비슷"으로 표시`}>
             <div className="table-wrap">
               <table className="table">

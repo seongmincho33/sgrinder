@@ -30,6 +30,7 @@ export {
   compareHeadline,
   kpisFromReport,
   kpisFromSummary,
+  loadShape,
   KPI_DEFS,
   NOISE_PCT,
   type KpiDelta,

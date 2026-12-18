@@ -12,7 +12,7 @@ const TPS: ChartSeries[] = [
   { label: '기준 TPS', color: '--text-3', dash: [4, 4] },
 ]
 
-const md = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric' })
+const md = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
  * 같은 스크립트로 돌린 실행들의 p95·TPS 추이 (오래된 것 → 최근). 점선은 기준 실행 값.

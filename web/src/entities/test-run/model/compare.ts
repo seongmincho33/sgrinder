@@ -1,4 +1,4 @@
-import type { Report, Tick, TestRun, TestRunSummary } from '@/shared/api'
+import type { Report, Tick, TestConfig, TestRun, TestRunSummary } from '@/shared/api'
 
 /** 비교에 쓰는 실행 하나의 핵심 수치 */
 export interface RunKpis {
@@ -14,6 +14,14 @@ export interface RunKpis {
   requests: number
   vusers: number
   baseline: boolean
+  /** 부하 모양(모델·규모·시간). 다르면 수치를 그대로 비교하기 어려움 */
+  shape: string
+}
+
+/** "vuser 50명 · 30s" / "초당 300회 · 2m" */
+export function loadShape(c: TestConfig): string {
+  const load = c.load_model === 'rate' ? `초당 ${c.rate ?? 0}회` : `vuser ${c.agents * c.vusers_per_agent}명`
+  return `${load} · ${c.threshold === 'duration' ? c.duration : `${c.iterations}회 반복`}`
 }
 
 export function kpisFromReport(t: TestRun, r: Report): RunKpis {
@@ -31,6 +39,7 @@ export function kpisFromReport(t: TestRun, r: Report): RunKpis {
     requests: tot.count,
     vusers: t.config.agents * t.config.vusers_per_agent,
     baseline: !!t.baseline,
+    shape: loadShape(t.config),
   }
 }
 
@@ -50,6 +59,7 @@ export function kpisFromSummary(t: TestRunSummary): RunKpis | null {
     requests: s.requests,
     vusers: t.config.agents * t.config.vusers_per_agent,
     baseline: !!t.baseline,
+    shape: loadShape(t.config),
   }
 }
 

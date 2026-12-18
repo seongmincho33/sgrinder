@@ -94,6 +94,7 @@ export function TestTable() {
               비교{canCompare ? ` (${comparable.length})` : ''}
             </Button>
           )}
+          {selected.size > 0 && !canCompare && <span className="card__sub">끝난 테스트 2~4개를 고르면 비교할 수 있습니다</span>}
           <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} onPending={setHidden} />
         </span>
       </div>
