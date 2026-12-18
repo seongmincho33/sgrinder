@@ -17,3 +17,8 @@
   .report__sections { display: none; }
   .report__section { display: grid !important; break-before: page; }
 }
+
+.report__compare-line { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13.5px; }
+.report__compare-line.is-critical { border-color: color-mix(in oklab, var(--critical) 45%, transparent); }
+.report__compare-line.is-critical strong { color: var(--critical-text); }
+.report__compare-line.is-good strong { color: var(--good-text); }

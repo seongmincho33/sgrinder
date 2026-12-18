@@ -133,7 +133,7 @@ export function Tabs<T extends string>({
   )
 }
 
-export function Alert({ tone, children }: { tone?: 'critical' | 'good'; children: ReactNode }) {
+export function Alert({ tone, children }: { tone?: 'critical' | 'warning' | 'good' | 'info'; children: ReactNode }) {
   return (
     <div className={['alert', tone && `alert--${tone}`].filter(Boolean).join(' ')} role={tone === 'critical' ? 'alert' : 'status'}>
       <div className="alert__body">{children}</div>

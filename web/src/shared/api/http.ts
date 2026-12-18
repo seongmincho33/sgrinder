@@ -84,6 +84,7 @@ export const httpApi: SgrinderApi = {
   stopTest: (id) => request('POST', `/api/tests/${enc(id)}/stop`),
   deleteTests: (ids) => request('POST', '/api/tests/delete', { ids }),
   setComment: (id, comment) => request('PUT', `/api/tests/${enc(id)}/comment`, { comment }),
+  setBaseline: (id, baseline) => request('PUT', `/api/tests/${enc(id)}/baseline`, { baseline }),
   subscribe,
 
   listScripts: () => request('GET', '/api/scripts'),
@@ -93,7 +94,10 @@ export const httpApi: SgrinderApi = {
   createFolder: (path) => request('POST', '/api/scripts/folder', { path }),
   deleteScripts: (paths) => request('POST', '/api/scripts/delete', { paths }),
   listRevisions: (path) => request('GET', `/api/scripts/revisions${qs({ path })}`),
-  validateScript: (content, target_hosts) => request('POST', '/api/scripts/validate', { content, target_hosts }),
+  validateScript: (content, target_hosts, o) =>
+    request('POST', '/api/scripts/validate', { content, target_hosts, path: o?.path ?? null, env: o?.env ?? [] }),
+  listEnv: () => request('GET', '/api/env'),
+  saveEnv: (vars) => request('PUT', '/api/env', vars),
 
   listAgents: () => request('GET', '/api/agents'),
   setAgentApproved: (id, approved) => request('PUT', `/api/agents/${enc(id)}/approved`, { approved }),

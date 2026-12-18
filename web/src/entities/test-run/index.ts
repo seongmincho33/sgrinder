@@ -1,4 +1,4 @@
-export { testKeys, useTest, useTestList } from './api/queries'
+export { testKeys, useScriptRuns, useTest, useTestList } from './api/queries'
 export { useLiveTest, LiveTestStore, type LiveState, type LiveTotals } from './model/live'
 export {
   createTickSeries,
@@ -21,3 +21,19 @@ export { computeVerdict, summaryVerdict, type Verdict, type VerdictInput } from 
 export { VerdictBanner } from './ui/verdict-banner'
 export { explainFailure, type FailureInfo } from './model/failure'
 export { VerdictBadge } from './ui/verdict-badge'
+export { agentSaturation, iterationSecs, SATURATED_CPU, type AgentSaturation } from './model/saturation'
+export { ErrorSampleList } from './ui/error-sample-list'
+export { groupSamples, toCurl, type SampleGroup } from './model/error-samples'
+export {
+  alignTimelines,
+  compareKpis,
+  compareHeadline,
+  kpisFromReport,
+  kpisFromSummary,
+  KPI_DEFS,
+  NOISE_PCT,
+  type KpiDelta,
+  type RunKpis,
+} from './model/compare'
+export { CompareTable } from './ui/compare-table'
+export { TrendCharts } from './ui/trend-charts'

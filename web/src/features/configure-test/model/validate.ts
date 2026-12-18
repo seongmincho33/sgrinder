@@ -30,6 +30,16 @@ export function validateConfig(c: TestConfig, availableAgents: number | null): P
   else if ((c.slo?.max_error_rate_pct ?? 0) > 100) e.sloErr = '100 이하'
   if (bad(c.slo?.max_p95_ms)) e.sloP95 = '0 이상 숫자'
   if (bad(c.slo?.min_tps)) e.sloTps = '0 이상 숫자'
+  if (c.load_model === 'rate') {
+    if (c.rate == null || !Number.isFinite(c.rate) || c.rate <= 0) e.rate = '0보다 큰 숫자'
+  }
+  if (c.slo?.abort_on_breach) {
+    const w = c.slo.abort_window_secs ?? 10
+    if (!Number.isInteger(w) || w < 3 || w > 120) e.abortWindow = '3~120초'
+  }
+  for (const v of c.env ?? []) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(v.name)) e.env = `변수 이름 "${v.name}": 영문자·숫자·밑줄만, 숫자로 시작하지 않게`
+  }
   if (!isDuration(c.timeout)) e.timeout = '예: 30s'
   if (!isDuration(c.graceful_stop)) e.graceful = '예: 5s'
   return e

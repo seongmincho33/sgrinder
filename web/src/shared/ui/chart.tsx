@@ -117,6 +117,7 @@ export function TimeSeriesChart({
               dash: s.dash,
               fill: s.fill ? `color-mix(in oklab, ${c} 14%, transparent)` : undefined,
               points: { show: false },
+              spanGaps: true,
               value: (_u: uPlot, v: number | null) => (v == null ? '-' : latest.current.formatY(v)),
             }
           }),

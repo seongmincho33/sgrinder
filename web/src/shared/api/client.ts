@@ -1,6 +1,9 @@
 import type {
   Agent,
   CreateTestRequest,
+  EnvVar,
+  GlobalVar,
+  GlobalVarInput,
   LiveEvent,
   MonitorSample,
   ScriptEntry,
@@ -38,6 +41,8 @@ export interface SgrinderApi {
   stopTest(id: string): Promise<void>
   deleteTests(ids: string[]): Promise<void>
   setComment(id: string, comment: string): Promise<void>
+  /** 같은 스크립트의 기준 실행으로 정하거나 해제 (스크립트마다 하나) */
+  setBaseline(id: string, baseline: boolean): Promise<void>
   subscribe(id: string, h: LiveHandlers): LiveSubscription
 
   // 스크립트 저장소
@@ -48,7 +53,12 @@ export interface SgrinderApi {
   createFolder(path: string): Promise<void>
   deleteScripts(paths: string[]): Promise<void>
   listRevisions(path: string): Promise<ScriptRevision[]>
-  validateScript(content: string, targetHosts: TargetHost[]): Promise<ScriptValidation>
+  /** path 를 주면 그 폴더의 데이터 파일(data.csv 등)을 찾고, env 는 전역 변수 위에 덮어씀 */
+  validateScript(content: string, targetHosts: TargetHost[], opts?: { path?: string; env?: EnvVar[] }): Promise<ScriptValidation>
+
+  // 전역 변수·비밀값
+  listEnv(): Promise<GlobalVar[]>
+  saveEnv(vars: GlobalVarInput[]): Promise<GlobalVar[]>
 
   // 에이전트
   listAgents(): Promise<Agent[]>

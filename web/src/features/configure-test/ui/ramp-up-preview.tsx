@@ -4,11 +4,27 @@ import { TimeSeriesChart, type ChartSeries } from '@/shared/ui'
 import { fmtClock, fmtInt, parseDurationSecs } from '@/shared/lib'
 
 const SERIES: ChartSeries[] = [{ label: '활성 vuser', color: '--series-1', fill: true }]
+const RATE_SERIES: ChartSeries[] = [{ label: '초당 반복', color: '--series-1', fill: true }]
 
 /** 설정대로라면 시간에 따라 vuser 가 어떻게 늘어나는지 (nGrinder 의 램프업 그래프). */
 export function RampUpPreview({ config: c }: { config: TestConfig }) {
   const data = useMemo(() => {
     const r = c.ramp_up
+    if (c.load_model === 'rate') {
+      // 도착률: 0 → 목표까지 한 번에 고르게 올라감 (엔진과 같은 규칙)
+      const ramp = r.enabled ? parseDurationSecs(r.interval) : 0
+      const total = Math.max(parseDurationSecs(c.duration), 1)
+      const target = c.rate ?? 0
+      const n = Math.min(400, Math.ceil(total) + 1)
+      const xs: number[] = []
+      const ys: number[] = []
+      for (let i = 0; i < n; i++) {
+        const t = (total * i) / (n - 1)
+        xs.push(t)
+        ys.push(ramp > 0 && t < ramp ? (target * t) / ramp : target)
+      }
+      return [xs, ys]
+    }
     const sleep = parseDurationSecs(r.initial_sleep)
     const interval = Math.max(0.001, parseDurationSecs(r.interval))
     const steps = Math.ceil((c.vusers_per_agent - r.initial) / Math.max(1, r.step))
@@ -33,5 +49,5 @@ export function RampUpPreview({ config: c }: { config: TestConfig }) {
     }
     return [xs, ys]
   }, [c])
-  return <TimeSeriesChart data={data} version={0} series={SERIES} formatX={fmtClock} formatY={fmtInt} integer height={160} />
+  return <TimeSeriesChart data={data} version={0} series={c.load_model === 'rate' ? RATE_SERIES : SERIES} formatX={fmtClock} formatY={fmtInt} integer height={160} />
 }

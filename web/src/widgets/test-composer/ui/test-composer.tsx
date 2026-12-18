@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router'
 import { defaultTestConfig, type TestConfig, type TestRun } from '@/shared/api'
 import { useAgents } from '@/entities/agent'
 import { useScriptFile, useScripts } from '@/entities/script'
-import { RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
+import { capacityWarnings, RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
+import { useScriptRuns, useTest } from '@/entities/test-run'
 import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
 import { Alert, Button, Card, CodeEditor, Field, Labeled, Term } from '@/shared/ui'
@@ -29,6 +30,9 @@ const FIELD_NAME: Record<string, string> = {
   sloErr: '목표 에러율',
   sloP95: '목표 p95',
   sloTps: '목표 TPS',
+  rate: '초당 반복 수',
+  abortWindow: '자동 중지 판단 구간',
+  env: '스크립트 변수',
 }
 
 /**
@@ -71,6 +75,16 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
     setDraft(c)
   }
 
+  // 같은 스크립트로 돌린 직전 테스트: 풀 크기·에이전트 포화 경고에 씀
+  const runs = useScriptRuns(config.script_path || null, 1)
+  const prevId = runs.data?.items.find((r) => r.id !== edit?.id)?.id
+  const prev = useTest(prevId)
+  const warnings = capacityWarnings(
+    config,
+    agents.data,
+    prev.data?.report ? { name: prev.data.name, config: prev.data.config, report: prev.data.report } : null,
+  )
+
   const errors = touched ? validateConfig(config, null) : {}
   const errorKeys = Object.keys(errors)
 
@@ -107,6 +121,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
     }
   }
 
+  const rate = config.load_model === 'rate'
   const totalVusers = config.agents * config.vusers_per_agent
   const secs = config.threshold === 'duration' ? parseDurationSecs(config.duration) : 0
   const slo = config.slo
@@ -141,7 +156,10 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
             <Button
               size="sm"
               disabled={!file.data || validate.isPending}
-              onClick={() => file.data && validate.mutate({ content: file.data.content, hosts: config.target_hosts })}
+              onClick={() =>
+                file.data &&
+                validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env })
+              }
             >
               {validate.isPending ? '검증 중…' : '스크립트 검증'}
             </Button>
@@ -163,8 +181,17 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
             <div>
               <dt>규모</dt>
               <dd>
-                <strong>vuser {fmtInt(totalVusers)}명</strong>
-                <span>에이전트 {config.agents}대 × {fmtInt(config.vusers_per_agent)}명</span>
+                {rate ? (
+                  <>
+                    <strong>초당 {fmtInt(config.rate ?? 0)}회</strong>
+                    <span>에이전트 {config.agents}대 · 최대 vuser {fmtInt(totalVusers)}명</span>
+                  </>
+                ) : (
+                  <>
+                    <strong>vuser {fmtInt(totalVusers)}명</strong>
+                    <span>에이전트 {config.agents}대 × {fmtInt(config.vusers_per_agent)}명</span>
+                  </>
+                )}
               </dd>
             </div>
             <div>
@@ -176,11 +203,14 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
             </div>
             <div>
               <dt>목표</dt>
-              <dd>{sloText.length ? sloText.join(' · ') : <span>정하지 않음 (판정 없음)</span>}</dd>
+              <dd>
+                {sloText.length ? sloText.join(' · ') : <span>정하지 않음 (판정 없음)</span>}
+                {slo?.abort_on_breach && <span>넘으면 {slo.abort_window_secs ?? 10}초 안에 자동 중지</span>}
+              </dd>
             </div>
           </dl>
           <p className="card__sub" style={{ margin: '10px 0 2px' }}>
-            예상 vuser 추이{config.safe_distribution ? ' (에이전트 순차 시작 포함)' : ''}
+            {rate ? '예상 초당 반복 추이' : '예상 vuser 추이'}{!rate && config.safe_distribution ? ' (에이전트 순차 시작 포함)' : ''}
           </p>
           <RampUpPreview config={config} />
         </Card>
@@ -188,6 +218,11 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
         {free !== null && config.agents > free && (
           <Alert tone="critical">지금 쓸 수 있는 에이전트는 {free}대입니다. 바로 실행하면 실패합니다. 저장해 두고 나중에 실행하거나 에이전트 수를 줄이세요.</Alert>
         )}
+        {warnings.map((w, i) => (
+          <Alert key={i} tone={w.tone}>
+            {w.text}
+          </Alert>
+        ))}
         {mutationError && <Alert tone="critical">{mutationError.message}</Alert>}
         {touched && errorKeys.length > 0 && (
           <Alert tone="critical">
@@ -207,7 +242,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
           {pending ? '저장하는 중…' : edit ? '변경 저장' : '저장'}
         </Button>
         <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>
-          저장하고 바로 실행 · vuser {fmtInt(totalVusers)}명
+          저장하고 바로 실행 · {rate ? `초당 ${fmtInt(config.rate ?? 0)}회` : `vuser ${fmtInt(totalVusers)}명`}
         </Button>
         <p className="composer__hint">저장하면 테스트 화면에서 설정을 한 번 더 보고 실행하거나 예약할 수 있습니다.</p>
         <p className="composer__legal">본인이 소유했거나 부하 테스트 허가를 받은 서버에만 부하를 주세요.</p>

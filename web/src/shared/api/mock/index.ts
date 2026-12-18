@@ -2,6 +2,8 @@ import { ApiError, type LiveHandlers, type SgrinderApi } from '../client'
 import { defaultTestConfig } from '../defaults'
 import type {
   Agent,
+  DataFileRef,
+  GlobalVar,
   LiveEvent,
   MonitorSample,
   ScriptEntry,
@@ -12,7 +14,7 @@ import type {
   TestStatus,
 } from '../types'
 import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
-import { applyOverrides, checkScript, configToOverrides, fakeValidationLog } from './script'
+import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
 import { Simulator } from './simulator'
 
 interface Entry {
@@ -68,6 +70,25 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   putFile('examples/max_rps.lua', MAX_RPS_SCRIPT, '최대 처리량 측정', now0 - 2 * 86_400_000)
   putFile('shop/login.lua', LOGIN_SCRIPT, '로그인 시나리오', now0 - 86_400_000)
   putFile('shop/resources/users.csv', USERS_CSV, '테스트 계정', now0 - 86_400_000)
+
+  // ── 전역 변수·비밀값 ──
+  let envVars: { name: string; value: string; secret: boolean }[] = [
+    { name: 'BASE_URL', value: 'http://api.shop.local', secret: false },
+    { name: 'API_TOKEN', value: 'tok_live_51Hx9QaZ', secret: true },
+  ]
+  const publicEnv = (): GlobalVar[] =>
+    envVars.map((v) => ({ name: v.name, secret: v.secret, value: v.secret ? null : v.value, hint: v.secret ? `…${v.value.slice(-2)}` : null }))
+  /** 스크립트 폴더 기준으로 data.csv 등의 파일을 찾아 리비전을 고정 */
+  const resolveDataFiles = (scriptPath: string, content: string): DataFileRef[] => {
+    const dir = scriptPath.includes('/') ? scriptPath.slice(0, scriptPath.lastIndexOf('/')) : ''
+    return dataFileNames(content).map((name) => {
+      const path = dir ? `${dir}/${name}` : name
+      const s = scripts.get(path)
+      const last = s?.kind === 'file' ? s.revisions.at(-1) : undefined
+      if (!last) throw new ApiError(400, `스크립트가 읽는 데이터 파일 \`${name}\` 이 없습니다. 스크립트 화면에서 ${path} 로 올리세요`)
+      return { name, path, revision: last.revision, size: new Blob([last.content]).size }
+    })
+  }
 
   // ── 에이전트 ──
   const agents: Agent[] = [1, 2, 3, 4, 5].map((i) => ({
@@ -128,6 +149,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     clearInterval(e.timer)
     releaseAgents(e.run.id)
     e.run.report = e.sim.report()
+    if (e.sim.endReason === 'slo_breach') e.run.logs.push({ at_unix_ms: Date.now(), level: 'warn', source: 'controller', message: `목표를 넘어 자동으로 중지했습니다: ${e.sim.abortReason}` })
     setStatus(e, e.sim.endReason === 'duration' || e.sim.endReason === 'iterations' ? 'finished' : 'stopped')
     emit(e, { type: 'report', report: e.run.report })
   }
@@ -144,6 +166,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       }
       emit(e, { type: 'monitor', kind, name, sample })
     }
+    e.sim.onSamples = (samples) => emit(e, { type: 'error_samples', samples })
   }
 
   const add = (p: {
@@ -155,6 +178,8 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     scheduledAt?: number | null
     seedTicks?: number
     failed?: string
+    baseline?: boolean
+    comment?: string
   }) => {
     const id = `t${String(++seq).padStart(4, '0')}`
     const file = readFile(p.config.script_path, p.config.script_revision)
@@ -162,6 +187,12 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     if (!chk.ok) throw new ApiError(400, chk.error)
     const merged = applyOverrides(chk.options, configToOverrides(p.config))
     if (!merged.ok) throw new ApiError(400, merged.error)
+    if (p.config.load_model === 'rate') {
+      if (!p.config.rate || p.config.rate <= 0) throw new ApiError(400, '초당 시작할 반복 수를 입력하세요')
+      if (p.config.threshold !== 'duration') throw new ApiError(400, '초당 요청 수(도착률) 모델은 실행 시간으로만 끝낼 수 있습니다')
+      merged.options.rate = p.config.rate / p.config.agents
+    }
+    const dataFiles = resolveDataFiles(p.config.script_path, file.content)
     const startedAt = p.scheduledAt ?? p.createdAt
     const sim = new Simulator(p.config, merged.options, file.content, seq * 7919, startedAt)
     const e: Entry = {
@@ -180,8 +211,10 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         options: merged.options,
         report: null,
         error: null,
-        comment: '',
+        comment: p.comment ?? '',
         logs: [],
+        baseline: p.baseline ?? false,
+        data_files: dataFiles,
       },
       sim,
       listeners: new Set(),
@@ -201,7 +234,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         sim.step()
       }
       e.run.report = sim.report()
-      e.run.status = sim.endReason === 'interrupted' ? 'stopped' : 'finished'
+      e.run.status = sim.endReason === 'interrupted' || sim.endReason === 'slo_breach' ? 'stopped' : 'finished'
     }
     return e
   }
@@ -272,12 +305,38 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       createdAt: now - 3_600_000,
       failed: "shop/login.lua:12: attempt to call a nil value (global 'htpp')",
     })
+    // 같은 스크립트로 여러 번 돌린 기록: 추이와 비교 화면에 씁니다.
+    for (const [i, days] of [5, 4, 3, 2].entries()) {
+      add({
+        name: i === 0 ? '주문 API 스모크 (기준)' : `주문 API 스모크 #${i + 1}`,
+        tags: ['smoke', 'order'],
+        config: cfg('examples/basic.lua', { vusers_per_agent: 50, duration: '30s', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
+        createdAt: now - days * 86_400_000,
+        seedTicks: 30,
+        baseline: i === 0,
+        comment: i === 0 ? '배포 v2.3 기준선' : '',
+      })
+    }
     add({
       name: '주문 API 스모크',
       tags: ['smoke', 'order'],
       config: cfg('examples/basic.lua', { vusers_per_agent: 50, duration: '30s', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
       createdAt: now - 1_800_000,
       seedTicks: 30,
+    })
+    add({
+      name: '초당 300건 유지 (도착률)',
+      tags: ['rate', 'order'],
+      config: cfg('examples/basic.lua', {
+        agents: 2,
+        vusers_per_agent: 40,
+        duration: '2m',
+        load_model: 'rate',
+        rate: 300,
+        target_hosts: [{ domain: 'api.shop.local', ip: null }],
+      }),
+      createdAt: now - 900_000,
+      seedTicks: 120,
     })
     const sched = add({
       name: '내일 아침 피크 재현',
@@ -323,7 +382,10 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       mean_ms: run.report.total.mean_ms,
       p95_ms: run.report.total.p95_ms,
       p99_ms: run.report.total.p99_ms,
+      end_reason: run.report.end_reason,
+      abort_reason: run.report.abort_reason ?? null,
     },
+    baseline: run.baseline ?? false,
   })
 
   return {
@@ -337,6 +399,8 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         if (q.filter === 'running' && !['queued', 'running', 'stopping'].includes(run.status)) return false
         if (q.filter === 'scheduled' && run.status !== 'scheduled') return false
         if (q.filter === 'ready' && run.status !== 'ready') return false
+        if (q.filter === 'done' && !run.report) return false
+        if (q.script && run.config.script_path !== q.script) return false
         if (text && !`${run.name} ${run.description} ${run.config.script_path}`.toLowerCase().includes(text)) return false
         return true
       })
@@ -417,6 +481,15 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       await delay()
       get(id).run.comment = comment
     },
+    async setBaseline(id, baseline) {
+      await delay()
+      const e = get(id)
+      if (baseline && !e.run.report) throw new ApiError(400, '끝난 테스트만 기준으로 정할 수 있습니다')
+      for (const x of tests.values()) {
+        if (x.run.id === id) x.run.baseline = baseline
+        else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
+      }
+    },
     subscribe(id, h) {
       let closed = false
       h.onConnection?.('connecting')
@@ -428,7 +501,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
           return
         }
         h.onConnection?.('open')
-        h.onEvent(clone({ type: 'snapshot', test: e.run, timeline: e.sim.timeline, monitors: e.sim.monitors }))
+        h.onEvent(clone({ type: 'snapshot', test: e.run, timeline: e.sim.timeline, monitors: e.sim.monitors, error_samples: e.sim.errorSamples }))
         e.listeners.add(h)
       }, 50)
       return {
@@ -488,12 +561,49 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       if (!s) throw new ApiError(404, `${path} 가 없습니다`)
       return s.revisions.map(({ revision, at_unix_ms, message }) => ({ revision, at_unix_ms, message })).reverse()
     },
-    async validateScript(content, targetHosts) {
+    async validateScript(content, targetHosts, o) {
       await delay(600)
       const chk = checkScript(content)
       if (!chk.ok) return { ok: false, log: ['스크립트를 불러오는 중 에러', chk.error], options: null }
       const hosts = targetHosts.map((h) => `대상 호스트: ${h.domain}${h.ip ? ` -> ${h.ip}` : ''}`)
-      return { ok: true, log: [...hosts, ...fakeValidationLog(content)], options: chk.options }
+      const path = o?.path ?? ''
+      const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+      const files: string[] = []
+      let missing = false
+      for (const name of dataFileNames(content)) {
+        const full = dir ? `${dir}/${name}` : name
+        const f = scripts.get(full)
+        if (f?.kind === 'file') files.push(`데이터 파일 ${name}: ${new Blob([f.revisions.at(-1)!.content]).size} 바이트`)
+        else {
+          files.push(`데이터 파일 ${name} 을 찾지 못했습니다 (${full} 에 올리세요)`)
+          missing = true
+        }
+      }
+      if (missing) return { ok: false, log: [...hosts, ...files, '검증 실패'], options: chk.options }
+      return { ok: true, log: [...hosts, ...files, ...fakeValidationLog(content)], options: chk.options }
+    },
+    async listEnv() {
+      await delay()
+      return publicEnv()
+    },
+    async saveEnv(vars) {
+      await delay()
+      const next: typeof envVars = []
+      for (const v of vars) {
+        const name = v.name.trim()
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name))
+          throw new ApiError(400, `변수 이름은 영문자·숫자·밑줄만 쓸 수 있고 숫자로 시작할 수 없습니다: ${name}`)
+        if (next.some((x) => x.name === name)) throw new ApiError(400, `같은 이름이 두 번 있습니다: ${name}`)
+        let value = v.value
+        if (value == null) {
+          const old = envVars.find((x) => x.name === name && x.secret)
+          if (v.secret && !old) throw new ApiError(400, `비밀값 ${name} 의 값을 입력하세요`)
+          value = old?.value ?? ''
+        }
+        next.push({ name, value, secret: v.secret })
+      }
+      envVars = next
+      return publicEnv()
     },
 
     async listAgents() {

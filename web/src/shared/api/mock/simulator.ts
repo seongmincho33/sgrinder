@@ -1,4 +1,5 @@
 import type {
+  ErrorSample,
   LatencySummary,
   LogEntry,
   MonitorSample,
@@ -97,11 +98,16 @@ export class Simulator {
   private lastActive = 0
   private incident: { to: number; kind: string } | null = null
   private highErrorStreak = 0
+  private dropped = 0
+  private window: { requests: number; errors: number; p95: number }[] = []
+  readonly errorSamples: ErrorSample[] = []
+  abortReason: string | null = null
   stopping = false
   endReason: string | null = null
   /** 새 로그·모니터 값을 바깥(목업 API)으로 알림 */
   onLog?: (e: LogEntry) => void
   onMonitor?: (kind: 'agent' | 'target', name: string, s: MonitorSample) => void
+  onSamples?: (s: ErrorSample[]) => void
 
   constructor(config: TestConfig, options: TestOptions, script: string, seed: number, startedAt: number) {
     this.config = config
@@ -179,13 +185,26 @@ export class Simulator {
       this.log('info', '에러율 정상으로 돌아옴')
     }
 
-    const load = Math.min(3, active / 400)
+    const pool = c.agents * c.vusers_per_agent
+    const rateModel = c.load_model === 'rate' && !!c.rate
+    const load = Math.min(3, (rateModel ? Math.min(pool, (c.rate ?? 0) * 0.05) : active) / 400)
     const wobble = 1 + 0.15 * Math.sin(t / 17) + (r() - 0.5) * 0.2
     const p50 = this.baseLatency * (1 + load * 0.6) * wobble * (inIncident ? 4 : 1)
     const p95 = p50 * (2.2 + r() * 0.6)
     const p99 = p95 * (1.6 + r() * 0.8)
     const iterSecs = (p50 * 1.2 * this.names.length) / 1000 + this.sleep
     let iters = Math.round((active / Math.max(iterSecs, 0.0002)) * dt * (0.97 + r() * 0.06))
+    let dropped = 0
+    let busy = active
+    if (rateModel) {
+      const rampSecs = c.ramp_up.enabled ? (parseDuration(o.ramp_up) ?? 0) : 0
+      const want = (c.rate ?? 0) * (rampSecs > 0 ? Math.min(1, t / rampSecs) : 1) * dt
+      const cap = this.stopping ? 0 : (pool / Math.max(iterSecs, 0.0002)) * dt
+      iters = Math.round(Math.min(want, cap))
+      dropped = this.stopping ? 0 : Math.max(0, Math.round(want - cap))
+      busy = Math.min(pool, Math.round((iters / dt) * iterSecs))
+      this.dropped += dropped
+    }
     if (o.iterations !== null) iters = Math.max(0, Math.min(iters, o.iterations * c.agents * c.vusers_per_agent - this.iterationsDone))
     if (this.stopping) iters = 0
     this.iterationsDone += iters
@@ -237,10 +256,13 @@ export class Simulator {
 
     this.sampleMonitors(t, perAgent, requests / dt, bytes / dt)
 
+    if (errors > 0) this.sampleErrors(t, errors, p95)
+
     const tick: Tick = {
       elapsed_secs: t,
-      active_vusers: active,
+      active_vusers: rateModel ? busy : active,
       target_vusers: target,
+      dropped_iterations: dropped,
       requests,
       errors,
       rps: requests / dt,
@@ -257,9 +279,18 @@ export class Simulator {
     this.timeline.push(tick)
 
     this.highErrorStreak = requests > 0 && errors / requests > 0.5 ? this.highErrorStreak + 1 : 0
+    if (counted) {
+      this.window.push({ requests, errors, p95 })
+      if (this.window.length > 120) this.window.shift()
+    }
+    const breach = this.breach()
     if (this.stopping) {
       this.endReason = 'interrupted'
       this.log('info', '사용자 요청으로 중지')
+    } else if (breach) {
+      this.endReason = 'slo_breach'
+      this.abortReason = breach
+      this.log('warn', `목표를 넘어 자동으로 중지합니다: ${breach}`)
     } else if (!c.ignore_too_many_errors && this.highErrorStreak >= 10) {
       this.endReason = 'too_many_errors'
       this.log('error', '10초 넘게 에러율이 50%를 넘어 테스트를 멈춤')
@@ -272,6 +303,70 @@ export class Simulator {
     }
     if (this.endReason) this.log('info', `테스트 종료: 요청 ${this.total.count}건, 에러 ${this.total.errors}건`)
     return tick
+  }
+
+  /** 컨트롤러의 slo_breach 와 같은 규칙: 최근 N초 에러율·p95 가 목표를 넘으면 */
+  private breach(): string | null {
+    const slo = this.config.slo
+    if (!slo?.abort_on_breach) return null
+    const n = Math.min(120, Math.max(3, slo.abort_window_secs ?? 10))
+    if (this.window.length < n) return null
+    const w = this.window.slice(-n)
+    const req = w.reduce((a, x) => a + x.requests, 0)
+    if (req < 20) return null
+    const err = w.reduce((a, x) => a + x.errors, 0)
+    const rate = (err * 100) / req
+    if (slo.max_error_rate_pct != null && rate > slo.max_error_rate_pct)
+      return `최근 ${n}초 에러율 ${rate.toFixed(1)}% > 목표 ${slo.max_error_rate_pct}% 이하`
+    const p95 = Math.max(...w.map((x) => x.p95))
+    if (slo.max_p95_ms != null && p95 > slo.max_p95_ms) return `최근 ${n}초 p95 ${Math.round(p95)} ms > 목표 ${slo.max_p95_ms} ms 이하`
+    return null
+  }
+
+  /** 에러 종류마다 최대 5건, 전체 200건까지 실패 요청을 남김 (엔진과 같은 한도) */
+  private sampleErrors(t: number, errors: number, p95: number) {
+    const kind = this.incident?.kind ?? 'http_4xx'
+    const fresh: ErrorSample[] = []
+    const n = Math.min(errors, 2)
+    for (let i = 0; i < n; i++) {
+      const name = this.names[Math.floor(this.rand() * this.names.length)]
+      const status = kind === 'http_5xx' ? 503 : kind === 'http_4xx' ? 404 : 0
+      const error = status ? `HTTP ${status}` : kind === 'timeout' ? 'timeout' : 'connection failed'
+      const same = this.errorSamples.filter((x) => x.name === name && x.error === error).length
+      if (same >= 5 || this.errorSamples.length >= 200) continue
+      const isPost = /order|login/.test(name)
+      const body =
+        status === 503
+          ? '{"error":"upstream_unavailable","message":"order-db connection pool exhausted (active=50/50)","trace_id":"' +
+            Math.floor(this.rand() * 1e12).toString(16) + '"}'
+          : status === 404
+            ? '{"error":"not_found","message":"product 98431 does not exist"}'
+            : ''
+      fresh.push({
+        at_unix_ms: this.startedAt + t * 1000,
+        vu: 1 + Math.floor(this.rand() * Math.max(1, this.config.vusers_per_agent * this.config.agents)),
+        name,
+        method: isPost ? 'POST' : 'GET',
+        url: `http://api.shop.local${isPost ? '/orders' : '/products/98431'}`,
+        status,
+        error,
+        detail: status ? '' : kind === 'timeout' ? 'operation timed out after 30s' : 'tcp connect error: Connection refused (os error 111)',
+        duration_ms: status ? p95 * (1 + this.rand()) : kind === 'timeout' ? 30_000 : 1.2,
+        request_headers: [
+          ['content-type', 'application/json'],
+          ['authorization', '••••'],
+        ],
+        request_body: isPost ? '{"user":17,"items":[{"sku":"A-100","qty":2}]}' : '',
+        request_bytes: isPost ? 45 : 0,
+        response_headers: status ? [['content-type', 'application/json'], ['x-request-id', 'r-' + Math.floor(this.rand() * 1e6)]] : [],
+        response_body: body,
+        response_bytes: body.length,
+      })
+    }
+    if (fresh.length) {
+      this.errorSamples.push(...fresh)
+      this.onSamples?.(fresh)
+    }
   }
 
   private add(a: Acc, cnt: number, e: number, b: number, mean: number, ttfb: number, p50: number, p95: number, p99: number, dt: number) {
@@ -352,6 +447,9 @@ export class Simulator {
       script_errors: Object.fromEntries(this.scriptErrors),
       timeline: this.timeline,
       monitors: this.monitors,
+      dropped_iterations: this.dropped,
+      error_samples: this.errorSamples,
+      abort_reason: this.abortReason,
     }
   }
 }

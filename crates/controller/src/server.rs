@@ -394,7 +394,10 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
     }
     // The engine ramps linearly; a stepped ramp-up is mapped onto the time it takes to
     // reach every vuser.
-    o.ramp_up = if c.ramp_up.enabled && c.vusers_per_agent > c.ramp_up.initial {
+    o.ramp_up = if c.ramp_up.enabled && c.load_model == LoadModel::Rate {
+        // Arrival rate: one linear ramp from 0 to the target rate over `interval`.
+        parse_duration(&c.ramp_up.interval)?
+    } else if c.ramp_up.enabled && c.vusers_per_agent > c.ramp_up.initial {
         let steps = (c.vusers_per_agent - c.ramp_up.initial).div_ceil(c.ramp_up.step.max(1));
         parse_duration(&c.ramp_up.initial_sleep)?
             + parse_duration(&c.ramp_up.interval)? * steps as u32
