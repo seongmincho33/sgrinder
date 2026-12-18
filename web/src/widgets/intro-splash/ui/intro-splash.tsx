@@ -1,0 +1,163 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { introSeen, markIntroSeen, onIntroReplay, prefersReducedMotion } from '@/shared/lib'
+import './intro-splash.css'
+
+/** 램프업 → 정상 구간 → 살짝 흔들리는 TPS 곡선 (480×160 안) */
+const CURVE =
+  'M0 150 C40 150 60 148 90 128 S150 60 190 46 S240 38 270 40 S310 34 340 38 S390 42 420 36 S460 40 480 38'
+const AREA = `${CURVE} L480 160 L0 160 Z`
+const PEAK = 12480
+/** 곡선이 다 그려지는 시간과 숫자가 다 오르는 시간을 맞춤 */
+const DRAW_MS = 1300
+const HOLD_MS = 2500
+const EXIT_MS = 650
+
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+
+/**
+ * 처음 들어왔을 때 한 번 보이는 3초 남짓의 시작 화면.
+ * 부하 그래프가 차오르고, 로고가 헤더의 제자리로 날아가며 사라집니다.
+ * 아무 곳이나 누르거나 Esc 로 건너뛸 수 있고, 움직임 줄이기 설정이면 보이지 않습니다.
+ */
+export function IntroSplash() {
+  const [show, setShow] = useState(() => !introSeen() && !prefersReducedMotion())
+  const [leaving, setLeaving] = useState(false)
+  const [tps, setTps] = useState(0)
+  const root = useRef<HTMLDivElement>(null)
+  const mark = useRef<SVGSVGElement>(null)
+  const skipBtn = useRef<HTMLButtonElement>(null)
+  /** 자동 종료 타이머와 건너뛰기가 겹쳐도 한 번만 나가게 */
+  const leavingRef = useRef(false)
+
+  useEffect(
+    () =>
+      onIntroReplay(() => {
+        if (prefersReducedMotion()) return
+        setTps(0)
+        leavingRef.current = false
+        setLeaving(false)
+        setShow(true)
+      }),
+    [],
+  )
+
+  const finish = useCallback(() => {
+    markIntroSeen()
+    setShow(false)
+    setLeaving(false)
+  }, [])
+
+  const leave = useCallback(() => {
+    if (leavingRef.current) return
+    leavingRef.current = true
+    setLeaving(true)
+    markIntroSeen()
+    // 로고를 헤더의 로고 자리로 (FLIP)
+    const target = document.querySelector('.app-header__brand svg')
+    const from = mark.current
+    if (target && from && typeof from.animate === 'function') {
+      const a = from.getBoundingClientRect()
+      const b = target.getBoundingClientRect()
+      const dx = b.left + b.width / 2 - (a.left + a.width / 2)
+      const dy = b.top + b.height / 2 - (a.top + a.height / 2)
+      const s = b.width / a.width
+      from.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px) scale(${s})` }], {
+        duration: EXIT_MS,
+        easing: 'cubic-bezier(.6,0,.2,1)',
+        fill: 'forwards',
+      })
+    }
+    setTimeout(finish, EXIT_MS)
+  }, [finish])
+
+  // 숫자 카운트업 + 자동 종료
+  useEffect(() => {
+    if (!show) return
+    skipBtn.current?.focus({ preventScroll: true })
+    let raf = 0
+    const t0 = performance.now()
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / DRAW_MS)
+      setTps(Math.round(PEAK * easeOut(p)))
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    const done = setTimeout(leave, HOLD_MS)
+    return () => (cancelAnimationFrame(raf), clearTimeout(done))
+  }, [show, leave])
+
+  useEffect(() => {
+    if (!show) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        leave()
+      }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [show, leave])
+
+  if (!show) return null
+  return (
+    <div
+      ref={root}
+      className={`intro${leaving ? ' intro--leaving' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="sgrinder 시작 화면"
+      onClick={leave}
+    >
+      <div className="intro__stage">
+        <div className="intro__graph" aria-hidden>
+          <div className="intro__readout">
+            <span className="intro__readout-label">TPS</span>
+            <span className="intro__readout-value">{tps.toLocaleString('ko-KR')}</span>
+          </div>
+          <svg viewBox="0 0 480 160">
+            <defs>
+              <linearGradient id="intro-fill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stopColor="var(--accent)" stopOpacity="0.22" />
+                <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <g className="intro__grid">
+              <line x1="0" x2="480" y1="40" y2="40" />
+              <line x1="0" x2="480" y1="80" y2="80" />
+              <line x1="0" x2="480" y1="120" y2="120" />
+              <line x1="0" x2="480" y1="159.5" y2="159.5" />
+            </g>
+            <path className="intro__area" d={AREA} fill="url(#intro-fill)" />
+            <path className="intro__curve" d={CURVE} pathLength={1} />
+          </svg>
+          <div className="intro__vusers">
+            {Array.from({ length: 16 }, (_, i) => (
+              <i key={i} style={{ animationDelay: `${120 + i * 45}ms` }} />
+            ))}
+          </div>
+        </div>
+
+        <div className="intro__brand">
+          <svg ref={mark} className="intro__mark" width="40" height="40" viewBox="0 0 24 24" aria-hidden>
+            <path d="M3 17l5-6 4 4 8-10" pathLength={1} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="intro__fade">
+            <span className="intro__word">sgrinder</span>
+          </span>
+        </div>
+        <p className="intro__fade">
+          <span className="intro__tagline">에러 없이, 더 빠르게. 분산 부하 테스트</span>
+        </p>
+      </div>
+
+      <button
+        ref={skipBtn}
+        type="button"
+        className="intro__skip"
+        onClick={(e) => (e.stopPropagation(), leave())}
+      >
+        건너뛰기 <kbd>Esc</kbd>
+      </button>
+    </div>
+  )
+}

@@ -51,3 +51,4 @@
   .app-header__new-label, .app-header__new kbd { display: none; }
   .page { padding: 16px; }
 }
+button.help-menu__row { border: 0; background: none; font: inherit; font-size: 14px; cursor: pointer; }

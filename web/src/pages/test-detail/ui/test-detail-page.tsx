@@ -40,7 +40,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       <div className="page__head">
         <div style={{ minWidth: 0 }}>
           <div className="page__crumb">
-            <Link to="/">테스트</Link> / {test.id}
+            <Link to="/tests">테스트</Link> / {test.id}
           </div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             {test.name} <StatusBadge status={status} />
