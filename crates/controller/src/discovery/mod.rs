@@ -1,0 +1,701 @@
+//! Nearby-server discovery: an agent looks around its own private network for HTTP
+//! services and the controller suggests targets and starter scripts.
+//!
+//! Works the same on any cloud (AWS, GCP, NCP, on-premises) because it needs no cloud
+//! API: the agent reads its own interface addresses, then gently probes common web
+//! ports. Safety rails:
+//! - off until someone turns it on in the UI (the flag is kept in `<data>/discovery.json`);
+//! - only private IPv4 ranges no wider than /22, checked by the controller *and* the agent;
+//! - every scan is started by a person (UI form, or an AI tool call they approve);
+//! - an agent started with `--no-discovery` refuses scans;
+//! - an agent never scans while it runs a load test.
+
+pub mod net;
+pub mod recommend;
+pub mod scan;
+
+use crate::api::{Agent, AgentState};
+use crate::now_ms;
+use crate::protocol::ToAgent;
+use crate::server::App;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use net::{check_scan_range, NetInfo};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+// ── wire types (agent ⇄ controller) ────────────────────────────────────
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ScanRequest {
+    pub scan_id: String,
+    pub cidr: String,
+    pub ports: Vec<u16>,
+    /// TCP connection attempts per second.
+    pub rate: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentEvent {
+    /// Sent once after connecting.
+    Networks {
+        networks: Vec<NetInfo>,
+        allowed: bool,
+    },
+    Progress {
+        scan_id: String,
+        /// "connect" (port check) or "http" (reading what answers).
+        phase: String,
+        done: u64,
+        total: u64,
+        open: u64,
+    },
+    Found {
+        scan_id: String,
+        service: Box<Service>,
+    },
+    Done {
+        scan_id: String,
+        error: Option<String>,
+        cancelled: bool,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Service {
+    pub host: String,
+    pub port: u16,
+    /// "http" or "https"; empty when nothing HTTP answered.
+    pub scheme: String,
+    pub base_url: String,
+    /// Status of `GET /`.
+    pub status: Option<u16>,
+    pub server: Option<String>,
+    pub title: Option<String>,
+    pub content_type: Option<String>,
+    pub latency_ms: Option<f64>,
+    /// Health-check paths that answered 2xx.
+    pub health: Vec<PathProbe>,
+    pub openapi: Option<ApiDoc>,
+    pub error: Option<String>,
+    /// One of the scanning agent's own addresses.
+    pub is_self: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PathProbe {
+    pub path: String,
+    pub status: u16,
+    pub latency_ms: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ApiDoc {
+    /// Where the document was found, e.g. `/v3/api-docs`.
+    pub source: String,
+    /// "3.0.1", "2.0", ...
+    pub spec: String,
+    pub title: Option<String>,
+    pub version: Option<String>,
+    pub total_endpoints: usize,
+    pub endpoints: Vec<Endpoint>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Endpoint {
+    pub method: String,
+    pub path: String,
+    pub summary: Option<String>,
+    /// Needs a path parameter, a required query parameter or a body.
+    pub needs_input: bool,
+}
+
+// ── controller state ───────────────────────────────────────────────────
+
+/// A running scan that has said nothing for this long is given up.
+const SILENCE_LIMIT: Duration = Duration::from_secs(20);
+const KEEP_SCANS: usize = 10;
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanStatus {
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Scan {
+    pub id: String,
+    pub agent_id: String,
+    pub cidr: String,
+    pub ports: Vec<u16>,
+    pub rate: u32,
+    pub hosts: u64,
+    pub status: ScanStatus,
+    pub error: Option<String>,
+    pub started_at_unix_ms: u64,
+    pub finished_at_unix_ms: Option<u64>,
+    pub phase: String,
+    pub done: u64,
+    pub total: u64,
+    pub open: u64,
+    pub services: Vec<Service>,
+    #[serde(skip)]
+    last_event: Option<Instant>,
+}
+
+struct AgentNet {
+    networks: Vec<NetInfo>,
+    allowed: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    enabled: bool,
+}
+
+struct DState {
+    enabled: bool,
+    agents: HashMap<String, AgentNet>,
+    scans: Vec<Scan>,
+    seq: u64,
+}
+
+pub struct Discovery {
+    st: Mutex<DState>,
+    file: Option<PathBuf>,
+}
+
+impl Discovery {
+    pub fn open(data_dir: Option<&std::path::Path>) -> Self {
+        let file = data_dir.map(|d| d.join("discovery.json"));
+        let saved: Saved = file
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Self {
+            st: Mutex::new(DState {
+                enabled: saved.enabled,
+                agents: HashMap::new(),
+                scans: vec![],
+                seq: 0,
+            }),
+            file,
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, DState> {
+        let mut st = self.st.lock().unwrap_or_else(|p| p.into_inner());
+        // Give up on scans whose agent went quiet (disconnected, or too old to scan).
+        for s in st.scans.iter_mut() {
+            if s.status == ScanStatus::Running
+                && s.last_event.is_some_and(|t| t.elapsed() > SILENCE_LIMIT)
+            {
+                s.status = ScanStatus::Failed;
+                s.finished_at_unix_ms = Some(now_ms());
+                s.error = Some(
+                    "에이전트에서 응답이 없습니다. 연결이 끊겼거나, 탐색을 지원하지 않는 이전 버전일 수 있어요".into(),
+                );
+            }
+        }
+        st
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.lock().enabled
+    }
+
+    fn set_enabled(&self, on: bool) -> Result<(), String> {
+        self.lock().enabled = on;
+        if let Some(f) = &self.file {
+            std::fs::write(
+                f,
+                serde_json::to_vec(&Saved { enabled: on }).unwrap_or_default(),
+            )
+            .map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// An agent's message about discovery.
+    pub fn on_event(&self, agent_id: &str, ev: AgentEvent) {
+        let mut st = self.lock();
+        let scan = |st: &mut DState, id: &str| -> Option<usize> {
+            st.scans.iter().position(|s| {
+                s.id == id && s.agent_id == agent_id && s.status == ScanStatus::Running
+            })
+        };
+        match ev {
+            AgentEvent::Networks { networks, allowed } => {
+                st.agents
+                    .insert(agent_id.to_string(), AgentNet { networks, allowed });
+            }
+            AgentEvent::Progress {
+                scan_id,
+                phase,
+                done,
+                total,
+                open,
+            } => {
+                if let Some(i) = scan(&mut st, &scan_id) {
+                    let s = &mut st.scans[i];
+                    s.phase = phase;
+                    s.done = done;
+                    s.total = total;
+                    s.open = s.open.max(open);
+                    s.last_event = Some(Instant::now());
+                }
+            }
+            AgentEvent::Found { scan_id, service } => {
+                if let Some(i) = scan(&mut st, &scan_id) {
+                    let s = &mut st.scans[i];
+                    s.services.push(*service);
+                    s.services.sort_by(|a, b| {
+                        let ip = |x: &str| x.parse::<std::net::Ipv4Addr>().ok();
+                        (ip(&a.host), a.port).cmp(&(ip(&b.host), b.port))
+                    });
+                    s.last_event = Some(Instant::now());
+                }
+            }
+            AgentEvent::Done {
+                scan_id,
+                error,
+                cancelled,
+            } => {
+                if let Some(i) = scan(&mut st, &scan_id) {
+                    let s = &mut st.scans[i];
+                    s.status = if cancelled {
+                        ScanStatus::Cancelled
+                    } else if error.is_some() {
+                        ScanStatus::Failed
+                    } else {
+                        ScanStatus::Done
+                    };
+                    if s.status == ScanStatus::Done {
+                        s.phase = "http".into();
+                        s.done = s.total;
+                    }
+                    s.error = error;
+                    s.finished_at_unix_ms = Some(now_ms());
+                }
+            }
+        }
+    }
+
+    /// The agent's socket closed.
+    pub fn agent_gone(&self, agent_id: &str) {
+        let mut st = self.lock();
+        for s in st.scans.iter_mut() {
+            if s.agent_id == agent_id && s.status == ScanStatus::Running {
+                s.status = ScanStatus::Failed;
+                s.error = Some("에이전트 연결이 끊겼습니다".into());
+                s.finished_at_unix_ms = Some(now_ms());
+            }
+        }
+    }
+}
+
+// ── planning and starting a scan ───────────────────────────────────────
+
+#[derive(Deserialize, Default, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ScanInput {
+    pub agent_id: Option<String>,
+    pub cidr: Option<String>,
+    pub ports: Option<Vec<u16>>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Plan {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub cidr: String,
+    pub hosts: u64,
+    pub ports: Vec<u16>,
+    pub rate: u32,
+    /// Rough length of the port check in seconds.
+    pub estimated_secs: u64,
+    pub own_addrs: Vec<String>,
+}
+
+fn agent_view(a: &Agent, n: Option<&AgentNet>) -> Value {
+    json!({
+        "id": a.id, "name": a.name, "host": a.host, "region": a.region, "state": a.state,
+        "approved": a.approved,
+        "supported": n.is_some(),
+        "allowed": n.is_some_and(|n| n.allowed),
+        "networks": n.map(|n| n.networks.clone()).unwrap_or_default(),
+    })
+}
+
+/// Works out what a scan would do, or why it cannot run.
+pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
+    let d = &app.discovery;
+    if !d.enabled() {
+        return Err(
+            "주변 서버 탐색이 꺼져 있습니다. 에이전트 화면의 [주변 서버 찾기]에서 먼저 켜세요"
+                .into(),
+        );
+    }
+    let agents = crate::server::list_agents(State(app.clone())).await.0;
+    let st = d.lock();
+    let usable = |a: &&Agent| {
+        a.state == AgentState::Ready && st.agents.get(&a.id).is_some_and(|n| n.allowed)
+    };
+    let agent = match &i.agent_id {
+        Some(id) => agents
+            .iter()
+            .find(|a| &a.id == id)
+            .ok_or_else(|| format!("에이전트가 없습니다: {id}"))?,
+        None => agents
+            .iter()
+            .find(usable)
+            .ok_or("탐색할 수 있는 에이전트가 없습니다 (연결된 대기 중 에이전트가 필요해요)")?,
+    };
+    let net = st.agents.get(&agent.id).ok_or(
+        "이 에이전트는 주변 탐색을 지원하지 않는 이전 버전입니다. 에이전트를 업데이트하세요",
+    )?;
+    if !net.allowed {
+        return Err("이 에이전트는 --no-discovery 로 실행되어 탐색을 거절합니다".into());
+    }
+    match agent.state {
+        AgentState::Ready => {}
+        AgentState::Busy => {
+            return Err(
+                "에이전트가 부하 테스트 중입니다. 측정이 흐트러지지 않게 끝난 뒤에 탐색하세요"
+                    .into(),
+            )
+        }
+        _ => return Err("에이전트가 연결되어 있지 않습니다".into()),
+    }
+    if st
+        .scans
+        .iter()
+        .any(|s| s.agent_id == agent.id && s.status == ScanStatus::Running)
+    {
+        return Err("이 에이전트는 이미 탐색 중입니다".into());
+    }
+    let cidr = match &i.cidr {
+        Some(c) => c.clone(),
+        None => net
+            .networks
+            .iter()
+            .find(|n| n.private && !n.container)
+            .map(|n| n.suggested.clone())
+            .ok_or("에이전트가 컨테이너 안에서 돌고 있어 서버의 사설 대역을 알 수 없습니다. 대역을 직접 넣으세요 (예: 10.0.1.0/24)")?,
+    };
+    let c = check_scan_range(&cidr)?;
+    let ports = scan::check_ports(i.ports.as_deref().unwrap_or(&scan::DEFAULT_PORTS))?;
+    let rate = scan::DEFAULT_RATE;
+    let attempts = c.host_count() * ports.len() as u64;
+    Ok(Plan {
+        agent_id: agent.id.clone(),
+        agent_name: agent.name.clone(),
+        cidr: c.to_string(),
+        hosts: c.host_count(),
+        estimated_secs: attempts.div_ceil(rate as u64),
+        ports,
+        rate,
+        own_addrs: net.networks.iter().map(|n| n.addr.clone()).collect(),
+    })
+}
+
+pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
+    let p = plan(app, i).await?;
+    let scan = {
+        let mut st = app.discovery.lock();
+        st.seq += 1;
+        let scan = Scan {
+            id: format!("scan-{}-{}", now_ms(), st.seq),
+            agent_id: p.agent_id.clone(),
+            cidr: p.cidr.clone(),
+            ports: p.ports.clone(),
+            rate: p.rate,
+            hosts: p.hosts,
+            status: ScanStatus::Running,
+            error: None,
+            started_at_unix_ms: now_ms(),
+            finished_at_unix_ms: None,
+            phase: "connect".into(),
+            done: 0,
+            total: p.hosts * p.ports.len() as u64,
+            open: 0,
+            services: vec![],
+            last_event: Some(Instant::now()),
+        };
+        st.scans.insert(0, scan.clone());
+        st.scans.truncate(KEEP_SCANS);
+        scan
+    };
+    let sent = app.send_to_agent(
+        &p.agent_id,
+        ToAgent::Discover {
+            request: ScanRequest {
+                scan_id: scan.id.clone(),
+                cidr: p.cidr,
+                ports: p.ports,
+                rate: p.rate,
+            },
+        },
+    );
+    if !sent {
+        app.discovery.agent_gone(&p.agent_id);
+        return Err("에이전트에 탐색 요청을 보내지 못했습니다".into());
+    }
+    Ok(scan)
+}
+
+/// A scan with a suggestion for every service.
+pub fn scan_view(s: &Scan) -> Value {
+    let mut v = json!(s);
+    v["services"] = json!(s
+        .services
+        .iter()
+        .map(|svc| {
+            let mut x = json!(svc);
+            x["recommendation"] = json!(recommend::recommend(svc));
+            x
+        })
+        .collect::<Vec<_>>());
+    v
+}
+
+/// Compact result for the AI tools.
+pub fn latest_for_tool(app: &App) -> Value {
+    let st = app.discovery.lock();
+    let Some(s) = st.scans.first() else {
+        return json!({ "enabled": st.enabled, "scan": null, "note": "아직 탐색한 적이 없습니다" });
+    };
+    json!({
+        "enabled": st.enabled,
+        "scan": {
+            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "status": s.status, "error": s.error,
+            "progress": format!("{} {}/{}", s.phase, s.done, s.total),
+            "services": s.services.iter().map(|svc| {
+                let r = recommend::recommend(svc);
+                json!({
+                    "base_url": svc.base_url, "host": svc.host, "port": svc.port, "is_agent_itself": svc.is_self,
+                    "status_of_root": svc.status, "title": svc.title, "server": svc.server, "error": svc.error,
+                    "health": svc.health.iter().map(|h| &h.path).collect::<Vec<_>>(),
+                    "openapi": svc.openapi.as_ref().map(|d| json!({
+                        "source": d.source, "title": d.title, "total_endpoints": d.total_endpoints,
+                        "endpoints": d.endpoints.iter().take(30).map(|e| format!("{} {}{}", e.method, e.path, if e.needs_input { " (입력 필요)" } else { "" })).collect::<Vec<_>>(),
+                    })),
+                    "kind": r.kind, "reason": r.reason, "suggested_script_path": r.script_path, "suggested_script": r.script,
+                })
+            }).collect::<Vec<_>>(),
+        }
+    })
+}
+
+// ── HTTP API ───────────────────────────────────────────────────────────
+
+pub fn routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/discovery", get(overview))
+        .route("/api/discovery/settings", put(put_settings))
+        .route("/api/discovery/plan", post(post_plan))
+        .route("/api/discovery/scans", post(post_scan))
+        .route("/api/discovery/scans/{id}", get(get_scan))
+        .route("/api/discovery/scans/{id}/cancel", post(cancel_scan))
+}
+
+fn bad(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "error": msg.into() }))).into_response()
+}
+
+async fn overview(State(app): State<Arc<App>>) -> Json<Value> {
+    let agents = crate::server::list_agents(State(app.clone())).await.0;
+    let st = app.discovery.lock();
+    Json(json!({
+        "enabled": st.enabled,
+        "persisted": app.discovery.file.is_some(),
+        "default_ports": scan::DEFAULT_PORTS,
+        "rate": scan::DEFAULT_RATE,
+        "agents": agents.iter().filter(|a| a.state != AgentState::Offline).map(|a| agent_view(a, st.agents.get(&a.id))).collect::<Vec<_>>(),
+        "scans": st.scans.iter().map(|s| json!({
+            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "status": s.status,
+            "started_at_unix_ms": s.started_at_unix_ms, "finished_at_unix_ms": s.finished_at_unix_ms,
+            "services": s.services.len(),
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct SettingsBody {
+    enabled: bool,
+}
+
+async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) -> Response {
+    match app.discovery.set_enabled(b.enabled) {
+        Ok(()) => Json(json!({ "enabled": b.enabled })).into_response(),
+        Err(e) => bad(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+async fn post_plan(State(app): State<Arc<App>>, Json(i): Json<ScanInput>) -> Response {
+    match plan(&app, &i).await {
+        Ok(p) => Json(p).into_response(),
+        Err(e) => bad(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct StartBody {
+    #[serde(flatten)]
+    input: ScanInputLoose,
+    /// The person confirmed they may probe this range.
+    #[serde(default)]
+    authorized: bool,
+}
+
+#[derive(Deserialize)]
+struct ScanInputLoose {
+    agent_id: Option<String>,
+    cidr: Option<String>,
+    ports: Option<Vec<u16>>,
+}
+
+async fn post_scan(State(app): State<Arc<App>>, Json(b): Json<StartBody>) -> Response {
+    if !b.authorized {
+        return bad(
+            StatusCode::BAD_REQUEST,
+            "이 대역을 탐색해도 된다는 확인이 필요합니다",
+        );
+    }
+    let i = ScanInput {
+        agent_id: b.input.agent_id,
+        cidr: b.input.cidr,
+        ports: b.input.ports,
+    };
+    match start(&app, &i).await {
+        Ok(s) => Json(scan_view(&s)).into_response(),
+        Err(e) => bad(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn get_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let st = app.discovery.lock();
+    match st.scans.iter().find(|s| s.id == id) {
+        Some(s) => Json(scan_view(s)).into_response(),
+        None => bad(StatusCode::NOT_FOUND, "탐색 기록이 없습니다"),
+    }
+}
+
+async fn cancel_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let agent = {
+        let st = app.discovery.lock();
+        match st.scans.iter().find(|s| s.id == id) {
+            Some(s) if s.status == ScanStatus::Running => s.agent_id.clone(),
+            Some(_) => return Json(json!({ "ok": true })).into_response(),
+            None => return bad(StatusCode::NOT_FOUND, "탐색 기록이 없습니다"),
+        }
+    };
+    if !app.send_to_agent(
+        &agent,
+        ToAgent::CancelDiscover {
+            scan_id: id.clone(),
+        },
+    ) {
+        // The agent is gone; the scan is over anyway.
+        app.discovery.agent_gone(&agent);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::{build, ServeConfig};
+    use std::net::SocketAddr;
+
+    /// Controller + agent in one process; the agent scans a loopback API server
+    /// (loopback /32 is allowed only in unit tests).
+    #[tokio::test]
+    async fn agent_scans_and_controller_recommends() {
+        let api = axum::Router::new()
+            .route("/health", get(|| async { "ok" }))
+            .route(
+                "/openapi.json",
+                get(|| async {
+                    r#"{"openapi":"3.1.0","info":{"title":"Books"},"paths":{"/books":{"get":{}}}}"#
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api_port = l.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(l, api).await.unwrap() });
+
+        let (router, app) = build(&ServeConfig {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            web_dir: None,
+            data_dir: None,
+            require_approval: false,
+        })
+        .unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(
+                l,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await
+            .unwrap()
+        });
+        tokio::spawn(crate::agent::run_agent(crate::agent::AgentConfig {
+            controller: base,
+            name: "a1".into(),
+            region: "default".into(),
+            allow_discovery: true,
+        }));
+        for _ in 0..100 {
+            if app.discovery.lock().agents.contains_key("a1") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        let input = ScanInput {
+            agent_id: Some("a1".into()),
+            cidr: Some("127.0.0.1/32".into()),
+            ports: Some(vec![api_port]),
+        };
+        assert!(start(&app, &input).await.unwrap_err().contains("꺼져"));
+        app.discovery.set_enabled(true).unwrap();
+        let scan = start(&app, &input).await.unwrap();
+        let mut done = None;
+        for _ in 0..200 {
+            let s = app.discovery.lock().scans[0].clone();
+            if s.status != ScanStatus::Running {
+                done = Some(s);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let s = done.expect("scan finished");
+        assert_eq!(s.id, scan.id);
+        assert_eq!(s.status, ScanStatus::Done, "{:?}", s.error);
+        assert_eq!(s.services.len(), 1);
+        let v = scan_view(&s);
+        let rec = &v["services"][0]["recommendation"];
+        assert_eq!(rec["kind"], "API 서버 (OpenAPI)");
+        assert_eq!(rec["endpoints"], json!(["/books", "/health"]));
+        assert!(
+            latest_for_tool(&app)["scan"]["services"][0]["suggested_script"]
+                .as_str()
+                .unwrap()
+                .contains("/books")
+        );
+    }
+}

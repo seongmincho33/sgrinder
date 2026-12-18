@@ -80,6 +80,8 @@ pub enum ToController {
         hard_stopped: bool,
         error: Option<String>,
     },
+    /// Nearby-server discovery (networks after connecting, scan progress and results).
+    Discovery { event: crate::discovery::AgentEvent },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -111,6 +113,13 @@ pub enum ToAgent {
     },
     /// Ask the agent process to exit (a supervisor such as Docker restarts it).
     Shutdown,
+    /// Look for HTTP services on a private range near the agent.
+    Discover {
+        request: crate::discovery::ScanRequest,
+    },
+    CancelDiscover {
+        scan_id: String,
+    },
 }
 
 #[cfg(test)]

@@ -45,6 +45,8 @@ pub struct App {
     st: Mutex<St>,
     pub(crate) assistant: crate::assistant::Assistant,
     pub(crate) env: crate::envvars::EnvStore,
+    pub(crate) discovery: crate::discovery::Discovery,
+    pub(crate) mcp: crate::mcp::Mcp,
     data_dir: Option<PathBuf>,
     require_approval: bool,
 }
@@ -206,6 +208,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         }),
         assistant: crate::assistant::Assistant::open(cfg.data_dir.as_deref())?,
         env: crate::envvars::EnvStore::open(cfg.data_dir.as_deref())?,
+        discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
+        mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
     });
@@ -234,6 +238,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .route("/api/agents/{id}/approved", put(set_approved))
         .route("/api/agents/{id}/monitor", get(agent_monitor))
         .merge(crate::assistant::routes())
+        .merge(crate::discovery::routes())
+        .merge(crate::mcp::routes())
         .with_state(app.clone());
 
     let router = match &cfg.web_dir {
@@ -1747,6 +1753,7 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                     Some(Ok(_)) => continue,
                 };
                 match serde_json::from_str::<ToController>(&text) {
+                    Ok(ToController::Discovery { event }) => app.discovery.on_event(&id, event),
                     Ok(m) => on_agent_message(&app, &id, m),
                     Err(e) => eprintln!("bad message from agent {id}: {e}"),
                 }
@@ -1755,6 +1762,7 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
     }
 
     // Disconnected.
+    app.discovery.agent_gone(&id);
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     let Some(slot) = agents.get_mut(&id) else {
@@ -1785,7 +1793,7 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     match m {
-        ToController::Hello { .. } => {}
+        ToController::Hello { .. } | ToController::Discovery { .. } => {}
         ToController::Status {
             cpu_pct,
             mem_used_bytes,
@@ -1864,6 +1872,15 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
 // ── read access for the assistant ──────────────────────────────────────
 
 impl App {
+    /// Sends a message to a connected agent. False if it is not connected.
+    pub(crate) fn send_to_agent(&self, id: &str, m: ToAgent) -> bool {
+        let st = self.lock();
+        st.agents
+            .get(id)
+            .and_then(|a| a.tx.as_ref())
+            .is_some_and(|tx| tx.send(m).is_ok())
+    }
+
     /// The test and its most recent `last` timeline points.
     pub(crate) fn test_with_recent(&self, id: &str, last: usize) -> Option<(TestRun, Vec<Tick>)> {
         let st = self.lock();
