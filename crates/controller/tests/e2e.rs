@@ -220,6 +220,104 @@ async fn distributed_test_merges_agents_and_can_stop() {
     assert_eq!(t["report"]["end_reason"], "init_failed", "{t}");
     assert!(t["report"]["duration_secs"].as_f64().unwrap() < 15.0);
 
+    // ── env, secrets, data files, arrival rate, error samples, auto-stop ──
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/env"),
+        Some(
+            serde_json::json!([
+                {"name": "BASE", "secret": false, "value": target.url()},
+                {"name": "TOKEN", "secret": true, "value": "sekret-xyz"}
+            ])
+            .to_string(),
+        ),
+    )
+    .await;
+    let pubenv = json(&c, "GET", format!("{base}/api/env"), None).await;
+    assert!(!pubenv.to_string().contains("sekret-xyz"), "{pubenv}");
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(serde_json::json!({"path": "ci/users.csv", "content": "id\n1\n2\n3\n4\n5\n6\n", "message": "ci"}).to_string()),
+    )
+    .await;
+    let data_script = "local users = data.csv(\"users.csv\")\nfunction run(vu)\n  local u = users:for_vu(vu)\n  local r = http.get(env.BASE .. \"/?status=\" .. (u.id == \"6\" and 500 or 200) .. \"&t=\" .. env.TOKEN, { name = \"u\" })\nend\n";
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(
+            serde_json::json!({"path": "ci/data.lua", "content": data_script, "message": "ci"})
+                .to_string(),
+        ),
+    )
+    .await;
+    // Arrival rate 40/s split over 2 agents, 3 vusers each (ids 1..6 across agents).
+    let mut v: serde_json::Value = serde_json::from_str(&config(2, "2s")).unwrap();
+    v["config"]["script_path"] = serde_json::json!("ci/data.lua");
+    v["config"]["load_model"] = serde_json::json!("rate");
+    v["config"]["rate"] = serde_json::json!(40.0);
+    v["config"]["ignore_too_many_errors"] = serde_json::json!(true);
+    let t = json(&c, "POST", format!("{base}/api/tests"), Some(v.to_string())).await;
+    assert_eq!(t["data_files"][0]["path"], "ci/users.csv", "{t}");
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "finished", "{t}");
+    let r = &t["report"];
+    let count = r["total"]["count"].as_u64().unwrap();
+    assert!(
+        (60..=110).contains(&count),
+        "~80 requests at 40/s for 2s, got {count}"
+    );
+    // vuser 6 exists only on the second agent, so ids are global.
+    let errors = r["total"]["errors"].as_u64().unwrap();
+    assert!(errors > 0 && errors < count, "{errors}/{count}");
+    let samples = r["error_samples"].as_array().unwrap();
+    assert!(!samples.is_empty());
+    assert!(
+        !r.to_string().contains("sekret-xyz"),
+        "secret leaked into report"
+    );
+    let first_id = t["id"].as_str().unwrap().to_string();
+
+    // Auto-stop: every request fails, the error-rate target breaks, the test stops.
+    let mut v: serde_json::Value = serde_json::from_str(&config(2, "1m")).unwrap();
+    v["config"]["script_path"] = serde_json::json!("ci/data.lua");
+    v["config"]["ignore_too_many_errors"] = serde_json::json!(true);
+    v["config"]["slo"] = serde_json::json!({"max_error_rate_pct": 1.0, "max_p95_ms": null,
+        "min_tps": null, "abort_on_breach": true, "abort_window_secs": 3});
+    v["config"]["env"] =
+        serde_json::json!([{"name": "BASE", "value": format!("{}/x?status=500&", target.url())}]);
+    let t = json(&c, "POST", format!("{base}/api/tests"), Some(v.to_string())).await;
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "stopped", "{t}");
+    assert_eq!(t["report"]["end_reason"], "slo_breach", "{t}");
+    assert!(t["report"]["abort_reason"]
+        .as_str()
+        .unwrap()
+        .contains("에러율"));
+    assert!(t["report"]["duration_secs"].as_f64().unwrap() < 20.0);
+
+    // Baseline: one per script; list filtered by script.
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/tests/{first_id}/baseline"),
+        Some(serde_json::json!({"baseline": true}).to_string()),
+    )
+    .await;
+    let page = json(
+        &c,
+        "GET",
+        format!("{base}/api/tests?script=ci/data.lua&filter=done"),
+        None,
+    )
+    .await;
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{page}");
+    assert_eq!(items.iter().filter(|i| i["baseline"] == true).count(), 1);
+
     // Agents are free again.
     let agents = json(&c, "GET", format!("{base}/api/agents"), None).await;
     for a in agents.as_array().unwrap() {

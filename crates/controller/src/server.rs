@@ -15,7 +15,8 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use sgrinder_engine::runner::CancelToken;
-use sgrinder_engine::stats::{wire, Interval, Metric};
+use sgrinder_engine::script::{data_file_names, ScriptEnv};
+use sgrinder_engine::stats::{push_samples, wire, ErrorSample, Interval, Metric};
 use sgrinder_engine::{parse_duration, script::read_options, Options};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -43,6 +44,7 @@ const OFFLINE_TTL: Duration = Duration::from_secs(300);
 pub struct App {
     st: Mutex<St>,
     pub(crate) assistant: crate::assistant::Assistant,
+    pub(crate) env: crate::envvars::EnvStore,
     data_dir: Option<PathBuf>,
     require_approval: bool,
 }
@@ -90,6 +92,10 @@ struct Exec {
     active: HashMap<String, u64>,
     done: HashMap<String, AgentResult>,
     seen_errors: HashSet<String>,
+    error_samples: Vec<ErrorSample>,
+    /// Totals of the most recent samples, for the auto-stop check.
+    window: VecDeque<Metric>,
+    abort_reason: Option<String>,
 }
 
 impl App {
@@ -199,6 +205,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
             seq: 0,
         }),
         assistant: crate::assistant::Assistant::open(cfg.data_dir.as_deref())?,
+        env: crate::envvars::EnvStore::open(cfg.data_dir.as_deref())?,
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
     });
@@ -211,6 +218,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .route("/api/tests/{id}/start", post(start_test))
         .route("/api/tests/{id}/stop", post(stop_test))
         .route("/api/tests/{id}/comment", put(set_comment))
+        .route("/api/tests/{id}/baseline", put(set_baseline))
+        .route("/api/env", get(get_env).put(put_env))
         .route("/api/tests/{id}/live", get(live))
         .route("/api/scripts", get(list_scripts))
         .route("/api/scripts/file", get(get_script).put(save_script))
@@ -293,6 +302,9 @@ pub(crate) struct ListQuery {
     pub(crate) q: Option<String>,
     pub(crate) tag: Option<String>,
     pub(crate) filter: Option<String>,
+    /// Only tests of this script (for trends and comparison).
+    #[serde(default)]
+    pub(crate) script: Option<String>,
     pub(crate) page: Option<usize>,
     pub(crate) size: Option<usize>,
 }
@@ -326,7 +338,13 @@ pub(crate) async fn list_tests(
                 Some("running") if !r.status.is_active() => return false,
                 Some("scheduled") if r.status != TestStatus::Scheduled => return false,
                 Some("ready") if r.status != TestStatus::Ready => return false,
+                Some("done") if r.report.is_none() => return false,
                 _ => {}
+            }
+            if let Some(sp) = q.script.as_deref().filter(|s| !s.is_empty()) {
+                if r.config.script_path != sp {
+                    return false;
+                }
             }
             text.is_empty()
                 || format!("{} {} {}", r.name, r.description, r.config.script_path)
@@ -386,8 +404,58 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
     o.graceful_stop = parse_duration(&c.graceful_stop)?;
     o.timeout = parse_duration(&c.timeout)?;
     o.insecure = c.insecure;
+    o.rate = match c.load_model {
+        LoadModel::Vusers => None,
+        LoadModel::Rate => {
+            if c.threshold != Threshold::Duration {
+                bail!("초당 요청 수(도착률) 모델은 실행 시간으로만 끝낼 수 있습니다");
+            }
+            let r = c
+                .rate
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .context("초당 시작할 반복 수를 입력하세요")?;
+            // Each agent runs its share; the stepped ramp-up becomes a linear rate ramp.
+            Some(r / c.agents as f64)
+        }
+    };
+    for v in &c.env {
+        if !crate::envvars::valid_name(&v.name) {
+            bail!("환경 변수 이름이 올바르지 않습니다: {}", v.name);
+        }
+    }
     o.validate()?;
     Ok(o)
+}
+
+/// Data files a script reads (`data.csv("users.csv")`), looked up next to the script
+/// and pinned to their current revision.
+fn resolve_data_files(
+    scripts: &ScriptStore,
+    script_path: &str,
+    content: &str,
+) -> Result<Vec<DataFileRef>> {
+    let dir = script_path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let mut out = Vec::new();
+    for name in data_file_names(content) {
+        let path = if dir.is_empty() {
+            name.clone()
+        } else {
+            format!("{dir}/{name}")
+        };
+        let path = crate::scripts::clean_path(&path)?;
+        let f = scripts.get(&path, None).map_err(|_| {
+            anyhow::anyhow!(
+                "스크립트가 읽는 데이터 파일 `{name}` 이 없습니다. 스크립트 화면에서 {path} 로 올리세요"
+            )
+        })?;
+        out.push(DataFileRef {
+            name,
+            path,
+            revision: f.revision,
+            size: f.content.len() as u64,
+        });
+    }
+    Ok(out)
 }
 
 pub(crate) async fn create_test(
@@ -403,6 +471,8 @@ pub(crate) async fn create_test(
         .get(&req.config.script_path, req.config.script_revision)
         .map_err(bad)?;
     let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    let data_files = resolve_data_files(&st.scripts, &req.config.script_path, &file.content)
+        .map_err(|e| bad(format!("{e:#}")))?;
     st.seq += 1;
     let id = format!("{}-{}", now_ms(), st.seq);
     let scheduled = req.scheduled_at_unix_ms.filter(|t| *t > now_ms());
@@ -429,6 +499,8 @@ pub(crate) async fn create_test(
         error: None,
         comment: String::new(),
         logs: vec![],
+        baseline: false,
+        data_files,
     };
     let cancel = CancelToken::new();
     st.tests.insert(
@@ -474,6 +546,8 @@ pub(crate) async fn update_test(
         .get(&req.config.script_path, req.config.script_revision)
         .map_err(bad)?;
     let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    let data_files = resolve_data_files(&st.scripts, &req.config.script_path, &file.content)
+        .map_err(|e| bad(format!("{e:#}")))?;
     let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
     if e.run.status != TestStatus::Ready {
         return Err(ApiErr(
@@ -488,6 +562,7 @@ pub(crate) async fn update_test(
     e.run.script = file.content;
     e.run.script_revision = file.revision;
     e.run.options = TestOptions::from(&opts);
+    e.run.data_files = data_files;
     let run = e.run.clone();
     persist(&app, &run);
     Ok(Json(run))
@@ -591,6 +666,56 @@ async fn set_comment(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct BaselineBody {
+    baseline: bool,
+}
+
+/// Marks a finished test as the reference for its script. Only one per script.
+async fn set_baseline(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    Json(b): Json<BaselineBody>,
+) -> ApiResult<StatusCode> {
+    let mut st = app.lock();
+    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    if b.baseline && e.run.report.is_none() {
+        return Err(bad("끝난 테스트만 기준으로 정할 수 있습니다"));
+    }
+    let script = e.run.config.script_path.clone();
+    let mut changed = Vec::new();
+    for (tid, t) in st.tests.iter_mut() {
+        let next = if *tid == id {
+            b.baseline
+        } else if t.run.config.script_path == script && b.baseline {
+            false
+        } else {
+            t.run.baseline
+        };
+        if t.run.baseline != next {
+            t.run.baseline = next;
+            changed.push(t.run.clone());
+        }
+    }
+    drop(st);
+    for r in &changed {
+        persist(&app, r);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_env(State(app): State<Arc<App>>) -> Json<Vec<crate::envvars::PublicVar>> {
+    Json(app.env.public())
+}
+
+async fn put_env(
+    State(app): State<Arc<App>>,
+    Json(b): Json<Vec<crate::envvars::VarInput>>,
+) -> ApiResult<Json<Vec<crate::envvars::PublicVar>>> {
+    app.env.replace(b).map_err(|e| bad(format!("{e:#}")))?;
+    Ok(Json(app.env.public()))
+}
+
 async fn live(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
@@ -611,6 +736,12 @@ async fn live_socket(app: Arc<App>, id: String, mut socket: WebSocket) {
             test: Box::new(e.run.clone()),
             timeline: e.timeline.clone(),
             monitors: e.monitors.clone(),
+            error_samples: e
+                .exec
+                .as_ref()
+                .map(|x| x.error_samples.clone())
+                .or_else(|| e.run.report.as_ref().map(|r| r.error_samples.clone()))
+                .unwrap_or_default(),
         })];
         if let Some(r) = &e.run.report {
             first.push(serde_json::to_string(&LiveEvent::Report {
@@ -685,7 +816,7 @@ async fn drive(
     }
 
     // Pick agents.
-    let (agent_ids, sampling, ignore_too_many_errors) = {
+    let (agent_ids, sampling, ignore_too_many_errors, slo) = {
         let mut st = app.lock();
         let Some(e) = st.tests.get(&id) else { return };
         let cfg = e.run.config.clone();
@@ -731,6 +862,9 @@ async fn drive(
             active: HashMap::new(),
             done: HashMap::new(),
             seen_errors: HashSet::new(),
+            error_samples: Vec::new(),
+            window: VecDeque::new(),
+            abort_reason: None,
         });
         e.run.started_at_unix_ms = Some(now_ms());
         set_status(e, TestStatus::Running, None);
@@ -756,15 +890,32 @@ async fn drive(
             usable,
             Duration::from_secs(cfg.sampling_interval.clamp(1, 60)),
             cfg.ignore_too_many_errors,
+            cfg.slo.clone(),
         )
     };
 
     // Start agents (one second apart with safe distribution).
-    let (script, safe) = {
+    let (script, safe, test_env, data_files) = {
         let st = app.lock();
         let e = &st.tests[&id];
-        (e.run.script.clone(), e.run.config.safe_distribution)
+        let mut files = BTreeMap::new();
+        for f in &e.run.data_files {
+            match st.scripts.get(&f.path, Some(f.revision)) {
+                Ok(file) => {
+                    files.insert(f.name.clone(), file.content);
+                }
+                Err(err) => eprintln!("data file {} r{} missing: {err:#}", f.path, f.revision),
+            }
+        }
+        (
+            e.run.script.clone(),
+            e.run.config.safe_distribution,
+            e.run.config.env.clone(),
+            files,
+        )
     };
+    let (env, secrets) = app.env.resolve(&test_env);
+    let n_agents = agent_ids.len() as u64;
     for (i, a) in agent_ids.iter().enumerate() {
         if safe && i > 0 {
             tokio::select! {
@@ -778,6 +929,11 @@ async fn drive(
                 test_id: id.clone(),
                 script: script.clone(),
                 options: WireOptions::from(&opts),
+                env: env.clone(),
+                files: data_files.clone(),
+                secrets: secrets.clone(),
+                vu_id_offset: i as u64 * opts.vusers,
+                partition: (i as u64, n_agents),
             });
         }
     }
@@ -823,6 +979,9 @@ async fn drive(
             stop_reason = Some("vuser 시작(init)이 계속 실패해 테스트를 중지합니다".into());
         } else if expected_end.is_some_and(|d| started.elapsed() > d + grace) {
             stop_reason = Some("예정 시간이 지나도 끝나지 않아 중지합니다".into());
+        } else if let Some(why) = slo_breach(&slo, exec, e.run.config.ignore_samples) {
+            stop_reason = Some(format!("목표를 넘어 자동으로 중지합니다: {why}"));
+            e.exec.as_mut().expect("exec").abort_reason = Some(why);
         } else if !ignore_too_many_errors && exec.ticks >= 10 {
             let t = exec.total.total();
             if t.count >= 100 && t.errors * 2 > t.count {
@@ -893,6 +1052,15 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
         exec.total.merge(&iv);
     }
     let t = iv.total();
+    if exec.ticks > ignore {
+        exec.window.push_back(t.clone());
+        while exec.window.len() > 120 {
+            exec.window.pop_front();
+        }
+    }
+    let before = exec.error_samples.len();
+    push_samples(&mut exec.error_samples, &iv.error_samples);
+    let new_samples: Vec<ErrorSample> = exec.error_samples[before..].to_vec();
     let h = &t.hist;
     let ms = |q: f64| h.value_at_quantile(q) as f64 / 1000.0;
     let new_script_errors: Vec<String> = iv
@@ -913,6 +1081,7 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
         p99_ms: ms(0.99),
         failed_checks: iv.checks.values().map(|c| c.1).sum(),
         new_script_errors: new_script_errors.clone(),
+        dropped_iterations: iv.dropped_iterations,
         mean_ms: if h.is_empty() { 0.0 } else { h.mean() / 1000.0 },
         mttfb_ms: 0.0,
         bytes: t.bytes,
@@ -940,6 +1109,14 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
     let agent_names = exec.agents.clone();
     e.timeline.push(tick.clone());
     emit(e, &LiveEvent::Tick { tick });
+    if !new_samples.is_empty() {
+        emit(
+            e,
+            &LiveEvent::ErrorSamples {
+                samples: new_samples,
+            },
+        );
+    }
     for err in new_script_errors {
         log(e, LogLevel::Error, "script", err);
     }
@@ -976,6 +1153,39 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
             },
         );
     }
+}
+
+/// Whether the last `abort_window_secs` of samples break the error-rate or p95 target.
+/// Needs a full window and at least 20 requests in it, so a slow first request cannot
+/// stop a test.
+fn slo_breach(slo: &Slo, exec: &Exec, ignore: u64) -> Option<String> {
+    if !slo.abort_on_breach || exec.ticks <= ignore {
+        return None;
+    }
+    let n = slo.abort_window_secs.clamp(3, 120) as usize;
+    if exec.window.len() < n {
+        return None;
+    }
+    let mut w = Metric::default();
+    for m in exec.window.iter().rev().take(n) {
+        w.merge(m);
+    }
+    if w.count < 20 {
+        return None;
+    }
+    if let Some(max) = slo.max_error_rate_pct {
+        let rate = w.errors as f64 * 100.0 / w.count as f64;
+        if rate > max {
+            return Some(format!("최근 {n}초 에러율 {rate:.1}% > 목표 {max}% 이하"));
+        }
+    }
+    if let Some(max) = slo.max_p95_ms {
+        let p95 = w.hist.value_at_quantile(0.95) as f64 / 1000.0;
+        if p95 > max {
+            return Some(format!("최근 {n}초 p95 {p95:.0} ms > 목표 {max} ms 이하"));
+        }
+    }
+    None
 }
 
 fn summary(m: &Metric, peak_rps: f64) -> LatencySummary {
@@ -1050,6 +1260,8 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
     let init_failed = exec.done.values().any(|r| r.end_reason == "init_failed");
     let end_reason = if user_stopped {
         "interrupted".to_string()
+    } else if exec.abort_reason.is_some() {
+        "slo_breach".to_string()
     } else if init_failed {
         "init_failed".to_string()
     } else {
@@ -1096,6 +1308,9 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         script_errors: exec.total.script_errors.clone(),
         timeline: e.timeline.clone(),
         monitors: e.monitors.clone(),
+        dropped_iterations: exec.total.dropped_iterations,
+        error_samples: exec.error_samples.clone(),
+        abort_reason: exec.abort_reason.clone(),
     };
     for m in &errors {
         log(e, LogLevel::Error, "controller", m.clone());
@@ -1121,7 +1336,7 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
                     .into(),
             ),
         )
-    } else if end_reason == "interrupted" {
+    } else if end_reason == "interrupted" || end_reason == "slo_breach" {
         (TestStatus::Stopped, None)
     } else {
         (TestStatus::Finished, None)
@@ -1227,11 +1442,43 @@ pub(crate) struct ValidateBody {
     #[serde(default)]
     #[allow(dead_code)]
     pub(crate) target_hosts: Vec<TargetHost>,
+    /// Where the script is (or will be) saved; data files are looked up next to it.
+    #[serde(default)]
+    pub(crate) path: Option<String>,
+    /// Test-level variables on top of the global ones.
+    #[serde(default)]
+    pub(crate) env: Vec<EnvVar>,
 }
 
 /// Runs the script once with one vuser on the controller (like nGrinder's Validate).
-pub(crate) async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptValidation> {
+pub(crate) async fn validate_script(
+    State(app): State<Arc<App>>,
+    Json(b): Json<ValidateBody>,
+) -> Json<ScriptValidation> {
     let mut log = vec!["vuser 1명으로 init(), run() 을 한 번 실행합니다".to_string()];
+    let (env, secrets) = app.env.resolve(&b.env);
+    let mut files = BTreeMap::new();
+    {
+        let st = app.lock();
+        let path = b.path.clone().unwrap_or_default();
+        let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        for name in data_file_names(&b.content) {
+            let full = if dir.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir}/{name}")
+            };
+            match crate::scripts::clean_path(&full).and_then(|p| st.scripts.get(&p, None)) {
+                Ok(f) => {
+                    log.push(format!("데이터 파일 {name}: {} 바이트", f.content.len()));
+                    files.insert(name, f.content.into());
+                }
+                Err(_) => log.push(format!(
+                    "데이터 파일 {name} 을 찾지 못했습니다 ({full} 에 올리세요)"
+                )),
+            }
+        }
+    }
     let opts = match read_options(&b.content, "@script").and_then(|o| {
         o.validate()?;
         Ok(o)
@@ -1254,6 +1501,7 @@ pub(crate) async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptV
         graceful_stop: Duration::from_secs(10),
         timeout: opts.timeout.min(Duration::from_secs(10)),
         insecure: opts.insecure,
+        rate: None,
     };
     let res = tokio::time::timeout(
         Duration::from_secs(30),
@@ -1262,6 +1510,14 @@ pub(crate) async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptV
                 source: b.content,
                 chunk_name: "@script".into(),
                 options: run_opts,
+                script_env: ScriptEnv {
+                    env,
+                    files,
+                    base_dir: None,
+                    secrets,
+                    partition: (0, 1),
+                },
+                vu_id_offset: 0,
             },
             CancelToken::new(),
             |_| {},
@@ -1305,6 +1561,26 @@ pub(crate) async fn validate_script(Json(b): Json<ValidateBody>) -> Json<ScriptV
             }
             for (k, n) in &r.script_errors {
                 log.push(format!("스크립트 에러 ({n}회): {k}"));
+            }
+            for e in r.error_samples.iter().take(3) {
+                log.push(format!(
+                    "실패한 요청: {} {} -> {}{}",
+                    e.method,
+                    e.url,
+                    if e.status > 0 {
+                        e.status.to_string()
+                    } else {
+                        e.error.clone()
+                    },
+                    if e.response_body.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " 응답: {}",
+                            e.response_body.chars().take(200).collect::<String>()
+                        )
+                    }
+                ));
             }
             let ok = r.script_errors.is_empty() && r.total.errors == 0;
             log.push(if ok {

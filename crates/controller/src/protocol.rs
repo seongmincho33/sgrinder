@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use sgrinder_engine::stats::wire::WireInterval;
 use sgrinder_engine::Options;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -17,6 +18,8 @@ pub struct WireOptions {
     pub graceful_stop_secs: f64,
     pub timeout_secs: f64,
     pub insecure: bool,
+    #[serde(default)]
+    pub rate: Option<f64>,
 }
 
 impl From<&Options> for WireOptions {
@@ -29,6 +32,7 @@ impl From<&Options> for WireOptions {
             graceful_stop_secs: o.graceful_stop.as_secs_f64(),
             timeout_secs: o.timeout.as_secs_f64(),
             insecure: o.insecure,
+            rate: o.rate,
         }
     }
 }
@@ -44,6 +48,7 @@ impl From<&WireOptions> for Options {
             graceful_stop: d(o.graceful_stop_secs),
             timeout: d(o.timeout_secs),
             insecure: o.insecure,
+            rate: o.rate,
         }
     }
 }
@@ -87,6 +92,19 @@ pub enum ToAgent {
         test_id: String,
         script: String,
         options: WireOptions,
+        /// `env.NAME` values (secrets included) and data files by script name.
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+        #[serde(default)]
+        files: BTreeMap<String, String>,
+        /// Values to mask in samples and errors.
+        #[serde(default)]
+        secrets: Vec<String>,
+        #[serde(default)]
+        vu_id_offset: u64,
+        /// (this agent's index, agents in the test)
+        #[serde(default)]
+        partition: (u64, u64),
     },
     Stop {
         test_id: String,

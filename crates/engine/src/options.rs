@@ -25,6 +25,11 @@ pub struct Options {
     pub timeout: Duration,
     /// Skip TLS certificate verification (self-signed test servers).
     pub insecure: bool,
+    /// Arrival-rate model: start this many iterations per second, whatever the server's
+    /// speed. `vusers` is then the size of the vuser pool that runs them. During
+    /// `ramp_up` the rate grows linearly from zero. `None` = closed model (each vuser
+    /// loops as fast as the script lets it).
+    pub rate: Option<f64>,
 }
 
 impl Default for Options {
@@ -37,6 +42,7 @@ impl Default for Options {
             graceful_stop: Duration::from_secs(5),
             timeout: Duration::from_secs(30),
             insecure: false,
+            rate: None,
         }
     }
 }
@@ -55,6 +61,17 @@ impl Options {
                 humantime::format_duration(self.ramp_up),
                 humantime::format_duration(self.duration)
             );
+        }
+        if let Some(r) = self.rate {
+            if !(r.is_finite() && r > 0.0) {
+                bail!("rate must be a positive number of iterations per second");
+            }
+            if self.duration.is_zero() {
+                bail!("an arrival-rate test (rate) needs a duration");
+            }
+            if self.iterations.is_some() {
+                bail!("rate and iterations cannot be used together; use duration");
+            }
         }
         if self.timeout.is_zero() {
             bail!("timeout must be greater than zero");

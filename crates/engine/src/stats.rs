@@ -6,8 +6,9 @@
 //! totals stay exact no matter how many vusers or agents feed them.
 
 use hdrhistogram::Histogram;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// Highest latency we track, in microseconds (1 hour). Larger values are clamped.
@@ -15,6 +16,9 @@ const MAX_LATENCY_US: u64 = 3_600_000_000;
 /// Cap on distinct request names, so dynamic URLs cannot exhaust memory.
 pub const MAX_NAMES: usize = 500;
 pub const OTHER_NAME: &str = "(other)";
+/// Failed-request samples kept per (request name, error) pair, and in total per test.
+pub const SAMPLES_PER_KIND: usize = 5;
+pub const MAX_SAMPLES: usize = 200;
 
 fn new_hist() -> Histogram<u64> {
     Histogram::new_with_bounds(1, MAX_LATENCY_US, 3).expect("valid histogram bounds")
@@ -60,6 +64,55 @@ impl Metric {
     }
 }
 
+/// One failed request (or failed `check`) kept with its request and response, so a
+/// report can show *why* it failed instead of only how often. Sensitive headers and
+/// secret values are masked before the sample leaves the engine; bodies are truncated.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ErrorSample {
+    pub at_unix_ms: u64,
+    pub vu: u64,
+    pub name: String,
+    pub method: String,
+    pub url: String,
+    /// 0 when no response arrived.
+    pub status: u16,
+    /// Short category, the same key as in `error_kinds` ("HTTP 500", "timeout", "check: ...").
+    pub error: String,
+    /// Longer description for transport errors.
+    pub detail: String,
+    pub duration_ms: f64,
+    pub request_headers: Vec<(String, String)>,
+    /// First [`BODY_LIMIT`] bytes, lossily decoded as UTF-8.
+    pub request_body: String,
+    /// Full size, so the UI can say the body was cut.
+    pub request_bytes: u64,
+    pub response_headers: Vec<(String, String)>,
+    pub response_body: String,
+    pub response_bytes: u64,
+}
+
+/// Bytes of each body kept in an [`ErrorSample`].
+pub const BODY_LIMIT: usize = 4096;
+
+impl ErrorSample {
+    fn kind_key(&self) -> (&str, &str) {
+        (&self.name, &self.error)
+    }
+}
+
+/// Appends samples while respecting [`SAMPLES_PER_KIND`] and [`MAX_SAMPLES`].
+pub fn push_samples(into: &mut Vec<ErrorSample>, new: &[ErrorSample]) {
+    for s in new {
+        if into.len() >= MAX_SAMPLES {
+            return;
+        }
+        let same = into.iter().filter(|x| x.kind_key() == s.kind_key()).count();
+        if same < SAMPLES_PER_KIND {
+            into.push(s.clone());
+        }
+    }
+}
+
 /// Everything recorded during one interval (or the whole run).
 #[derive(Default, Clone)]
 pub struct Interval {
@@ -67,6 +120,10 @@ pub struct Interval {
     pub checks: BTreeMap<String, (u64, u64)>,
     pub iterations: u64,
     pub script_errors: BTreeMap<String, u64>,
+    /// Iterations an arrival-rate test should have started but could not, because every
+    /// vuser in the pool was busy. Not hidden by waiting: that would understate latency.
+    pub dropped_iterations: u64,
+    pub error_samples: Vec<ErrorSample>,
 }
 
 impl Interval {
@@ -88,6 +145,8 @@ impl Interval {
         for (k, v) in &o.script_errors {
             *self.script_errors.entry(k.clone()).or_default() += v;
         }
+        self.dropped_iterations += o.dropped_iterations;
+        push_samples(&mut self.error_samples, &o.error_samples);
     }
 
     pub fn total(&self) -> Metric {
@@ -112,6 +171,17 @@ pub struct Sample<'a> {
 /// Sharded recorder shared by all vusers in one process.
 pub struct Recorder {
     shards: Vec<Mutex<Interval>>,
+    dropped: AtomicU64,
+    /// Samples not yet drained, plus how many were ever taken per kind (so a test keeps
+    /// at most a few samples per error instead of the first 200 of one noisy error).
+    samples: Mutex<SampleBook>,
+}
+
+#[derive(Default)]
+struct SampleBook {
+    pending: Vec<ErrorSample>,
+    taken: HashMap<(String, String), usize>,
+    total: usize,
 }
 
 impl Recorder {
@@ -120,7 +190,30 @@ impl Recorder {
             shards: (0..shards.max(1))
                 .map(|_| Mutex::new(Interval::default()))
                 .collect(),
+            dropped: AtomicU64::new(0),
+            samples: Mutex::new(SampleBook::default()),
         }
+    }
+
+    pub fn dropped_iteration(&self) {
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Keeps a failed-request sample if there is room for its kind. `build` runs only
+    /// when the sample is kept, so the copying cost is paid a few times per error kind.
+    pub fn error_sample(&self, name: &str, error: &str, build: impl FnOnce() -> ErrorSample) {
+        let mut b = self.samples.lock().unwrap_or_else(|p| p.into_inner());
+        if b.total >= MAX_SAMPLES {
+            return;
+        }
+        let key = (name.to_string(), error.to_string());
+        let n = b.taken.entry(key).or_default();
+        if *n >= SAMPLES_PER_KIND {
+            return;
+        }
+        *n += 1;
+        b.total += 1;
+        b.pending.push(build());
     }
 
     fn shard(&self, vu: u64) -> std::sync::MutexGuard<'_, Interval> {
@@ -183,6 +276,14 @@ impl Recorder {
             let taken = std::mem::take(&mut *s.lock().unwrap_or_else(|p| p.into_inner()));
             out.merge(&taken);
         }
+        out.dropped_iterations = self.dropped.swap(0, Ordering::Relaxed);
+        out.error_samples = std::mem::take(
+            &mut self
+                .samples
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .pending,
+        );
         out
     }
 }
@@ -230,7 +331,7 @@ impl From<&Metric> for LatencySummary {
 /// in the compact HDR V2 + deflate encoding (base64), so the controller can merge them
 /// exactly instead of averaging percentiles.
 pub mod wire {
-    use super::{new_hist, Interval, Metric};
+    use super::{new_hist, ErrorSample, Interval, Metric};
     use anyhow::{Context, Result};
     use base64::Engine as _;
     use hdrhistogram::serialization::{Deserializer, Serializer, V2DeflateSerializer};
@@ -255,6 +356,10 @@ pub mod wire {
         pub checks: BTreeMap<String, (u64, u64)>,
         pub iterations: u64,
         pub script_errors: BTreeMap<String, u64>,
+        #[serde(default)]
+        pub dropped_iterations: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub error_samples: Vec<ErrorSample>,
     }
 
     pub fn encode(iv: &Interval) -> WireInterval {
@@ -284,6 +389,8 @@ pub mod wire {
             checks: iv.checks.clone(),
             iterations: iv.iterations,
             script_errors: iv.script_errors.clone(),
+            dropped_iterations: iv.dropped_iterations,
+            error_samples: iv.error_samples.clone(),
         }
     }
 
@@ -317,6 +424,8 @@ pub mod wire {
             checks: w.checks.clone(),
             iterations: w.iterations,
             script_errors: w.script_errors.clone(),
+            dropped_iterations: w.dropped_iterations,
+            error_samples: w.error_samples.clone(),
         })
     }
 

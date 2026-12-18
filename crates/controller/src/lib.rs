@@ -13,6 +13,7 @@
 pub mod agent;
 pub mod api;
 pub mod assistant;
+pub mod envvars;
 pub mod protocol;
 pub mod scripts;
 pub mod server;

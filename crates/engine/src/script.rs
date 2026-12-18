@@ -16,12 +16,70 @@
 //! ```
 
 use crate::options::{parse_duration, Options};
-use crate::stats::{Recorder, Sample};
+use crate::stats::{ErrorSample, Recorder, Sample, BODY_LIMIT};
 use anyhow::{anyhow, Context, Result};
+use bytes::Bytes;
 use mlua::{HookTriggers, Lua, LuaSerdeExt, MultiValue, Table, Value, VmState};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// What a script can read besides its own source: `env.NAME` values, data files for
+/// `data.csv` / `data.text` / `data.json`, and which values must never show up in
+/// samples or error messages.
+#[derive(Clone, Debug, Default)]
+pub struct ScriptEnv {
+    /// Exposed to the script as the read-only `env` table.
+    pub env: BTreeMap<String, String>,
+    /// Data files by the name the script uses (`data.csv("users.csv")`).
+    pub files: BTreeMap<String, Arc<str>>,
+    /// Fallback for names not in `files` (the CLI reads files next to the script).
+    pub base_dir: Option<PathBuf>,
+    /// Secret values; replaced with a mask in error samples and script errors.
+    pub secrets: Vec<String>,
+    /// This process's slot among the agents of one test: (index, count). Lets
+    /// `dataset:next()` hand out different rows on every agent.
+    pub partition: (u64, u64),
+}
+
+const MASK: &str = "••••";
+
+impl ScriptEnv {
+    /// Replaces every secret value (4+ characters) with a mask.
+    pub fn mask(&self, s: &str) -> String {
+        let mut out = s.to_string();
+        for v in &self.secrets {
+            if v.len() >= 4 && out.contains(v.as_str()) {
+                out = out.replace(v.as_str(), MASK);
+            }
+        }
+        out
+    }
+
+    fn file(&self, name: &str) -> Result<Arc<str>> {
+        if let Some(f) = self.files.get(name) {
+            return Ok(f.clone());
+        }
+        if let Some(dir) = &self.base_dir {
+            let p = dir.join(name);
+            let text = std::fs::read_to_string(&p)
+                .with_context(|| format!("cannot read data file {}", p.display()))?;
+            return Ok(text.into());
+        }
+        Err(anyhow!(
+            "data file `{name}` not found (upload it next to the script)"
+        ))
+    }
+}
+
+/// A parsed CSV file, shared by every vuser of the process.
+pub struct Dataset {
+    pub headers: Option<Vec<String>>,
+    pub rows: Vec<Vec<String>>,
+    cursor: AtomicU64,
+}
 
 /// State shared by every vuser in one process.
 pub struct Shared {
@@ -30,10 +88,16 @@ pub struct Shared {
     pub default_timeout: Duration,
     /// Set when the graceful-stop window is over; running Lua code is interrupted.
     pub hard_stop: AtomicBool,
+    pub senv: ScriptEnv,
+    datasets: Mutex<HashMap<(String, bool), Arc<Dataset>>>,
 }
 
 impl Shared {
     pub fn new(recorder: Arc<Recorder>, opts: &Options) -> Result<Self> {
+        Self::with_env(recorder, opts, ScriptEnv::default())
+    }
+
+    pub fn with_env(recorder: Arc<Recorder>, opts: &Options, senv: ScriptEnv) -> Result<Self> {
         let client = reqwest::Client::builder()
             .tcp_nodelay(true)
             .pool_max_idle_per_host(opts.vusers.min(100_000) as usize)
@@ -48,8 +112,151 @@ impl Shared {
             client,
             default_timeout: opts.timeout,
             hard_stop: AtomicBool::new(false),
+            senv,
+            datasets: Mutex::new(HashMap::new()),
         })
     }
+
+    /// Parses a CSV file once per process; later calls share the result.
+    fn dataset(&self, name: &str, header: bool) -> Result<Arc<Dataset>> {
+        let key = (name.to_string(), header);
+        if let Some(d) = self
+            .datasets
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+        {
+            return Ok(d.clone());
+        }
+        let text = self.senv.file(name)?;
+        let mut rows = parse_csv(&text);
+        let headers = if header && !rows.is_empty() {
+            Some(rows.remove(0))
+        } else {
+            None
+        };
+        let d = Arc::new(Dataset {
+            headers,
+            rows,
+            cursor: AtomicU64::new(0),
+        });
+        self.datasets
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, d.clone());
+        Ok(d)
+    }
+}
+
+/// RFC 4180 CSV: quoted fields, doubled quotes, CRLF or LF line ends, a BOM. Blank
+/// lines are skipped.
+pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut rows = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    let mut any = false;
+    while let Some(c) = chars.next() {
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    field.push('"');
+                }
+                '"' => quoted = false,
+                _ => field.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                quoted = true;
+                any = true;
+            }
+            ',' => {
+                row.push(std::mem::take(&mut field));
+                any = true;
+            }
+            '\r' => {}
+            '\n' => {
+                if any || !field.is_empty() {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                }
+                any = false;
+            }
+            _ => {
+                field.push(c);
+                any = true;
+            }
+        }
+    }
+    if any || !field.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Small per-thread xorshift; good enough to pick random rows.
+fn rand_u64() -> u64 {
+    use std::cell::Cell;
+    thread_local! {
+        static S: Cell<u64> = Cell::new(
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1
+        );
+    }
+    S.with(|s| {
+        let mut x = s.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        s.set(x);
+        x
+    })
+}
+
+fn is_sensitive_header(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "authorization",
+        "cookie",
+        "token",
+        "secret",
+        "password",
+        "api-key",
+        "apikey",
+        "session",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+}
+
+fn mask_headers(senv: &ScriptEnv, h: &[(String, String)]) -> Vec<(String, String)> {
+    h.iter()
+        .map(|(k, v)| {
+            let v = if is_sensitive_header(k) {
+                MASK.to_string()
+            } else {
+                senv.mask(v)
+            };
+            (k.clone(), v)
+        })
+        .collect()
+}
+
+fn clip_body(senv: &ScriptEnv, b: &[u8]) -> String {
+    let cut = &b[..b.len().min(BODY_LIMIT)];
+    senv.mask(&String::from_utf8_lossy(cut))
 }
 
 /// Reads the `options` table from a script without running any vuser code.
@@ -94,6 +301,17 @@ pub fn read_options(source: &str, chunk_name: &str) -> Result<Options> {
             "graceful_stop" => o.graceful_stop = as_dur(&v)?,
             "timeout" => o.timeout = as_dur(&v)?,
             "insecure" => o.insecure = matches!(v, Value::Boolean(true)),
+            "rate" => {
+                o.rate = Some(match v {
+                    Value::Integer(i) => i as f64,
+                    Value::Number(n) => n,
+                    _ => {
+                        return Err(anyhow!(
+                            "options.rate must be a number (iterations per second)"
+                        ))
+                    }
+                })
+            }
             other => return Err(anyhow!("unknown option `{other}` in options table")),
         }
     }
@@ -112,8 +330,56 @@ fn install_stub_api(lua: &Lua) -> mlua::Result<()> {
     g.set("http", http)?;
     g.set("check", noop.clone())?;
     g.set("sleep", noop)?;
+    // While only reading options, `env.X` is "" and data files are empty, so top-level
+    // code such as `local base = env.BASE_URL .. "/api"` loads without the real values.
+    let env = lua.create_table()?;
+    let mt = lua.create_table()?;
+    mt.set("__index", lua.create_function(|_, _: MultiValue| Ok(""))?)?;
+    env.set_metatable(Some(mt))?;
+    g.set("env", env)?;
+    let data = lua.create_table()?;
+    let empty_ds = lua.create_function(|lua, _: MultiValue| {
+        let t = lua.create_table()?;
+        let zero = lua.create_function(|_, _: MultiValue| Ok(0))?;
+        let nil = lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?;
+        t.set("len", zero)?;
+        for m in ["get", "next", "random", "for_vu"] {
+            t.set(m, nil.clone())?;
+        }
+        Ok(t)
+    })?;
+    data.set("csv", empty_ds)?;
+    data.set("text", lua.create_function(|_, _: MultiValue| Ok(""))?)?;
+    data.set(
+        "json",
+        lua.create_function(|_, _: MultiValue| Ok(Value::Nil))?,
+    )?;
+    g.set("data", data)?;
     install_json(lua)?;
     Ok(())
+}
+
+/// Names of the data files a script reads with literal names, e.g. `data.csv("users.csv")`.
+/// The controller uses this to send those files to agents with the script.
+pub fn data_file_names(source: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in ["data.csv(", "data.text(", "data.json("] {
+        let mut rest = source;
+        while let Some(i) = rest.find(f) {
+            rest = &rest[i + f.len()..];
+            let t = rest.trim_start();
+            let Some(q) = t.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+                continue;
+            };
+            if let Some(end) = t[1..].find(q) {
+                let name = &t[1..1 + end];
+                if !name.is_empty() && !out.iter().any(|n| n == name) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// `json` and `url` helpers, shared by the real API and the stub used to read options.
@@ -265,17 +531,85 @@ fn install_api(lua: &Lua, shared: Arc<Shared>, vu_id: u64) -> mlua::Result<()> {
     }
     g.set("http", http)?;
 
-    // check(condition, name) -> condition as boolean
+    // check(condition, name, res?) -> condition as boolean. When it fails and the
+    // response is given, the response is kept as an error sample.
     let sh = shared.clone();
     g.set(
         "check",
-        lua.create_function(move |_, (cond, name): (Value, Option<String>)| {
-            let pass = !matches!(cond, Value::Nil | Value::Boolean(false));
-            let name = name.unwrap_or_else(|| "check".into());
-            sh.recorder.check(vu_id, &name, pass);
-            Ok(pass)
+        lua.create_function(
+            move |_, (cond, name, res): (Value, Option<String>, Option<Table>)| {
+                let pass = !matches!(cond, Value::Nil | Value::Boolean(false));
+                let name = name.unwrap_or_else(|| "check".into());
+                sh.recorder.check(vu_id, &name, pass);
+                if !pass {
+                    if let Some(r) = res {
+                        let req_name: String = r.get::<Option<String>>("name")?.unwrap_or_default();
+                        let error = format!("check: {name}");
+                        sh.recorder.error_sample(&req_name, &error, || {
+                            let mut headers = Vec::new();
+                            if let Ok(Some(h)) = r.get::<Option<Table>>("headers") {
+                                for (k, v) in h.pairs::<String, String>().flatten() {
+                                    headers.push((k, v));
+                                }
+                            }
+                            let body: Option<mlua::LuaString> = r.get("body").ok().flatten();
+                            let body = body.map(|b| b.as_bytes().to_vec()).unwrap_or_default();
+                            ErrorSample {
+                                at_unix_ms: now_unix_ms(),
+                                vu: vu_id,
+                                name: req_name.clone(),
+                                method: r
+                                    .get::<Option<String>>("method")
+                                    .ok()
+                                    .flatten()
+                                    .unwrap_or_default(),
+                                url: sh.senv.mask(
+                                    &r.get::<Option<String>>("url")
+                                        .ok()
+                                        .flatten()
+                                        .unwrap_or_default(),
+                                ),
+                                status: r.get::<Option<u16>>("status").ok().flatten().unwrap_or(0),
+                                error: error.clone(),
+                                detail: String::new(),
+                                duration_ms: r
+                                    .get::<Option<f64>>("duration_ms")
+                                    .ok()
+                                    .flatten()
+                                    .unwrap_or(0.0),
+                                request_headers: vec![],
+                                request_body: String::new(),
+                                request_bytes: 0,
+                                response_headers: mask_headers(&sh.senv, &headers),
+                                response_body: clip_body(&sh.senv, &body),
+                                response_bytes: body.len() as u64,
+                            }
+                        });
+                    }
+                }
+                Ok(pass)
+            },
+        )?,
+    )?;
+
+    // env.NAME: values from the test settings (secrets included). Read-only.
+    let env = lua.create_table()?;
+    for (k, v) in &shared.senv.env {
+        env.set(k.as_str(), v.as_str())?;
+    }
+    let mt = lua.create_table()?;
+    mt.set(
+        "__newindex",
+        lua.create_function(|_, _: MultiValue| -> mlua::Result<()> {
+            Err(mlua::Error::runtime("env is read-only"))
         })?,
     )?;
+    let ro = lua.create_table()?;
+    mt.set("__index", env)?;
+    ro.set_metatable(Some(mt))?;
+    g.set("env", ro)?;
+
+    install_data(lua, shared.clone())?;
 
     // sleep(seconds)
     g.set(
@@ -359,11 +693,13 @@ async fn do_request(
     let method_parsed = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
         .map_err(|_| mlua::Error::runtime(format!("invalid HTTP method `{method}`")))?;
     let mut req = sh.client.request(method_parsed, url).timeout(timeout);
-    for (k, v) in headers {
-        req = req.header(k, v);
+    for (k, v) in &headers {
+        req = req.header(k.as_str(), v.as_str());
     }
-    if let Some(b) = body {
-        req = req.body(b.as_bytes().to_vec());
+    // `Bytes` lets an error sample keep the body without a second copy.
+    let body: Option<Bytes> = body.map(|b| Bytes::from(b.as_bytes().to_vec()));
+    if let Some(b) = &body {
+        req = req.body(b.clone());
     }
 
     let start = Instant::now();
@@ -388,10 +724,34 @@ async fn do_request(
     let latency_us = elapsed.as_micros() as u64;
     res.set("duration_ms", elapsed.as_secs_f64() * 1000.0)?;
     res.set("name", name.as_str())?;
+    res.set("method", method)?;
+    res.set("url", url)?;
 
     match outcome {
         Ok((status, hdrs, bytes)) => {
             let err_label = (status >= 400).then(|| format!("HTTP {status}"));
+            if let Some(err) = &err_label {
+                sh.recorder.error_sample(&name, err, || ErrorSample {
+                    at_unix_ms: now_unix_ms(),
+                    vu: vu_id,
+                    name: name.clone(),
+                    method: method.to_ascii_uppercase(),
+                    url: sh.senv.mask(url),
+                    status,
+                    error: err.clone(),
+                    detail: String::new(),
+                    duration_ms: elapsed.as_secs_f64() * 1000.0,
+                    request_headers: mask_headers(&sh.senv, &headers),
+                    request_body: body
+                        .as_deref()
+                        .map(|b| clip_body(&sh.senv, b))
+                        .unwrap_or_default(),
+                    request_bytes: body.as_ref().map_or(0, |b| b.len() as u64),
+                    response_headers: mask_headers(&sh.senv, &hdrs),
+                    response_body: clip_body(&sh.senv, &bytes),
+                    response_bytes: bytes.len() as u64,
+                });
+            }
             sh.recorder.request(
                 vu_id,
                 Sample {
@@ -416,6 +776,26 @@ async fn do_request(
         }
         Err(e) => {
             let kind = classify(&e);
+            sh.recorder.error_sample(&name, kind, || ErrorSample {
+                at_unix_ms: now_unix_ms(),
+                vu: vu_id,
+                name: name.clone(),
+                method: method.to_ascii_uppercase(),
+                url: sh.senv.mask(url),
+                status: 0,
+                error: kind.to_string(),
+                detail: sh.senv.mask(&describe(&e)),
+                duration_ms: elapsed.as_secs_f64() * 1000.0,
+                request_headers: mask_headers(&sh.senv, &headers),
+                request_body: body
+                    .as_deref()
+                    .map(|b| clip_body(&sh.senv, b))
+                    .unwrap_or_default(),
+                request_bytes: body.as_ref().map_or(0, |b| b.len() as u64),
+                response_headers: vec![],
+                response_body: String::new(),
+                response_bytes: 0,
+            });
             sh.recorder.request(
                 vu_id,
                 Sample {
@@ -435,6 +815,131 @@ async fn do_request(
         }
     }
     Ok(res)
+}
+
+/// `data.csv(name, {header = true})`, `data.text(name)`, `data.json(name)`.
+///
+/// A dataset object has `:len()`, `:get(i)` (1-based), `:next()` (rows in turn, shared by
+/// every vuser and split across agents so each row goes out once per round),
+/// `:random()` and `:for_vu(vu)` (a fixed row per vuser, unique while vusers <= rows).
+/// Rows are tables keyed by the header names, or arrays when `header = false`.
+fn install_data(lua: &Lua, shared: Arc<Shared>) -> mlua::Result<()> {
+    let data = lua.create_table()?;
+    let sh = shared.clone();
+    data.set(
+        "csv",
+        lua.create_function(move |lua, (name, o): (String, Option<Table>)| {
+            let header = match &o {
+                Some(t) => t.get::<Option<bool>>("header")?.unwrap_or(true),
+                None => true,
+            };
+            let ds = sh
+                .dataset(&name, header)
+                .map_err(|e| mlua::Error::runtime(format!("data.csv: {e:#}")))?;
+            dataset_object(lua, ds, sh.senv.partition)
+        })?,
+    )?;
+    let sh = shared.clone();
+    data.set(
+        "text",
+        lua.create_function(move |_, name: String| {
+            sh.senv
+                .file(&name)
+                .map(|t| t.to_string())
+                .map_err(|e| mlua::Error::runtime(format!("data.text: {e:#}")))
+        })?,
+    )?;
+    let sh = shared;
+    data.set(
+        "json",
+        lua.create_function(move |lua, name: String| {
+            let t = sh
+                .senv
+                .file(&name)
+                .map_err(|e| mlua::Error::runtime(format!("data.json: {e:#}")))?;
+            let decode: mlua::Function = lua.globals().get::<Table>("json")?.get("decode")?;
+            decode.call::<Value>(t.to_string())
+        })?,
+    )?;
+    lua.globals().set("data", data)
+}
+
+fn row_value(lua: &Lua, ds: &Dataset, i: usize) -> mlua::Result<Value> {
+    let Some(row) = ds.rows.get(i) else {
+        return Ok(Value::Nil);
+    };
+    let t = lua.create_table()?;
+    match &ds.headers {
+        Some(h) => {
+            for (k, v) in h.iter().zip(row.iter()) {
+                t.set(k.as_str(), v.as_str())?;
+            }
+        }
+        None => {
+            for (j, v) in row.iter().enumerate() {
+                t.set(j + 1, v.as_str())?;
+            }
+        }
+    }
+    Ok(Value::Table(t))
+}
+
+fn dataset_object(lua: &Lua, ds: Arc<Dataset>, (part, parts): (u64, u64)) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    let n = ds.rows.len();
+    t.set("len", lua.create_function(move |_, _: MultiValue| Ok(n))?)?;
+    let d = ds.clone();
+    t.set(
+        "get",
+        lua.create_function(move |lua, (_, i): (Value, i64)| {
+            if i < 1 {
+                return Ok(Value::Nil);
+            }
+            row_value(lua, &d, (i - 1) as usize)
+        })?,
+    )?;
+    let d = ds.clone();
+    let parts = parts.max(1);
+    t.set(
+        "next",
+        lua.create_function(move |lua, _: MultiValue| {
+            if d.rows.is_empty() {
+                return Ok(Value::Nil);
+            }
+            let c = d.cursor.fetch_add(1, Ordering::Relaxed);
+            let i = (c * parts + part) % d.rows.len() as u64;
+            row_value(lua, &d, i as usize)
+        })?,
+    )?;
+    let d = ds.clone();
+    t.set(
+        "random",
+        lua.create_function(move |lua, _: MultiValue| {
+            if d.rows.is_empty() {
+                return Ok(Value::Nil);
+            }
+            row_value(lua, &d, (rand_u64() % d.rows.len() as u64) as usize)
+        })?,
+    )?;
+    let d = ds;
+    t.set(
+        "for_vu",
+        lua.create_function(move |lua, (_, vu): (Value, Table)| {
+            if d.rows.is_empty() {
+                return Ok(Value::Nil);
+            }
+            let id: u64 = vu.get("id")?;
+            row_value(
+                lua,
+                &d,
+                (id.saturating_sub(1) % d.rows.len() as u64) as usize,
+            )
+        })?,
+    )?;
+    let mt = lua.create_table()?;
+    mt.set("__len", lua.create_function(move |_, _: MultiValue| Ok(n))?)?;
+    t.set_metatable(Some(mt))?;
+    Ok(t)
 }
 
 /// First line of a Lua error, used to group identical script errors in reports.

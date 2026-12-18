@@ -33,7 +33,7 @@ struct OnDisk {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-struct Sealed {
+pub(crate) struct Sealed {
     nonce: String,
     ciphertext: String,
 }
@@ -85,7 +85,7 @@ fn hint(key: &str) -> String {
     format!("…{tail}")
 }
 
-fn master_key(dir: Option<&Path>) -> Result<[u8; 32]> {
+pub(crate) fn master_key(dir: Option<&Path>) -> Result<[u8; 32]> {
     if let Some(v) = std::env::var("SGRINDER_SECRET_KEY")
         .ok()
         .filter(|v| !v.trim().is_empty())
@@ -121,7 +121,7 @@ fn master_key(dir: Option<&Path>) -> Result<[u8; 32]> {
 }
 
 /// Writes a file readable only by the owner (on Unix).
-fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     {
         use std::io::Write;
@@ -249,7 +249,7 @@ impl Store {
     }
 }
 
-fn seal(c: &ChaCha20Poly1305, plain: &str) -> Result<Sealed> {
+pub(crate) fn seal(c: &ChaCha20Poly1305, plain: &str) -> Result<Sealed> {
     let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
     let ct = c
         .encrypt(
@@ -266,7 +266,7 @@ fn seal(c: &ChaCha20Poly1305, plain: &str) -> Result<Sealed> {
     })
 }
 
-fn open_sealed(c: &ChaCha20Poly1305, s: &Sealed) -> Result<String> {
+pub(crate) fn open_sealed(c: &ChaCha20Poly1305, s: &Sealed) -> Result<String> {
     let nonce = B64.decode(&s.nonce)?;
     if nonce.len() != 12 {
         bail!("bad nonce");
