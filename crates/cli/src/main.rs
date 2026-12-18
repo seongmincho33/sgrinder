@@ -1,3 +1,8 @@
+// glibc malloc was ~13% of CPU per request and scales poorly with many threads;
+// mimalloc gave +15% throughput on one core and -33% CPU at 10k vusers.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use sgrinder_engine::runner::CancelToken as CancellationToken;

@@ -241,6 +241,18 @@ fn is_sensitive_header(name: &str) -> bool {
     .any(|k| n.contains(k))
 }
 
+/// Owned name/value pairs, only built for the rare error sample.
+fn header_pairs(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
+    h.iter()
+        .map(|(k, v)| {
+            (
+                k.as_str().to_string(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
+        .collect()
+}
+
 fn mask_headers(senv: &ScriptEnv, h: &[(String, String)]) -> Vec<(String, String)> {
     h.iter()
         .map(|(k, v)| {
@@ -472,6 +484,14 @@ pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -
         .set_name(chunk_name)
         .exec()
         .map_err(|e| anyhow!("script failed to load:\n{e}"))?;
+    // Every request leaves short-lived garbage (response table, body string). The default
+    // incremental GC lets each VM's heap grow to twice its live size before collecting,
+    // which at 10k vusers was ~800 MB of garbage; generational mode cut peak RSS by ~40%.
+    // Switched only after the script has loaded: set right after `Lua::new()` it had no
+    // measurable effect on peak RSS.
+    lua.gc_set_mode(mlua::prelude::LuaGcMode::Generational(
+        mlua::prelude::LuaGcGenParams::default(),
+    ));
     let g = lua.globals();
     let run: mlua::Function = g
         .get("run")
@@ -706,16 +726,8 @@ async fn do_request(
     let outcome = async {
         let resp = req.send().await?;
         let status = resp.status().as_u16();
-        let hdrs: Vec<(String, String)> = resp
-            .headers()
-            .iter()
-            .map(|(k, v)| {
-                (
-                    k.as_str().to_string(),
-                    String::from_utf8_lossy(v.as_bytes()).into_owned(),
-                )
-            })
-            .collect();
+        let mut resp = resp;
+        let hdrs = std::mem::take(resp.headers_mut());
         let bytes = resp.bytes().await?;
         Ok::<_, reqwest::Error>((status, hdrs, bytes))
     }
@@ -747,7 +759,7 @@ async fn do_request(
                         .map(|b| clip_body(&sh.senv, b))
                         .unwrap_or_default(),
                     request_bytes: body.as_ref().map_or(0, |b| b.len() as u64),
-                    response_headers: mask_headers(&sh.senv, &hdrs),
+                    response_headers: mask_headers(&sh.senv, &header_pairs(&hdrs)),
                     response_body: clip_body(&sh.senv, &bytes),
                     response_bytes: bytes.len() as u64,
                 });
@@ -765,8 +777,8 @@ async fn do_request(
             res.set("status", status)?;
             res.set("ok", status < 400)?;
             let ht = lua.create_table()?;
-            for (k, v) in hdrs {
-                ht.set(k, v)?;
+            for (k, v) in hdrs.iter() {
+                ht.set(k.as_str(), String::from_utf8_lossy(v.as_bytes()).as_ref())?;
             }
             res.set("headers", ht)?;
             if !discard_body {
