@@ -326,11 +326,6 @@ fn describe(e: &reqwest::Error) -> String {
     s
 }
 
-thread_local! { static URL_CACHE: std::cell::RefCell<std::collections::HashMap<String, reqwest::Url>> = Default::default(); }
-static EXP_URL_CACHE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SG_URL_CACHE").is_ok());
-static EXP_NO_HDRS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SG_NO_HDRS").is_ok());
-static EXP_NO_TIMEOUT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("SG_NO_TIMEOUT").is_ok());
-
 async fn do_request(
     lua: &Lua,
     sh: &Shared,
@@ -363,17 +358,7 @@ async fn do_request(
     let res = lua.create_table()?;
     let method_parsed = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
         .map_err(|_| mlua::Error::runtime(format!("invalid HTTP method `{method}`")))?;
-    let mut req = if *EXP_URL_CACHE {
-        let u = URL_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if let Some(u) = c.get(url) { return Ok(u.clone()); }
-            let u = reqwest::Url::parse(url).map_err(|e| mlua::Error::runtime(format!("invalid url: {e}")))?;
-            if c.len() < 1000 { c.insert(url.to_string(), u.clone()); }
-            Ok::<_, mlua::Error>(u)
-        })?;
-        sh.client.request(method_parsed, u)
-    } else { sh.client.request(method_parsed, url) };
-    if !*EXP_NO_TIMEOUT { req = req.timeout(timeout); }
+    let mut req = sh.client.request(method_parsed, url).timeout(timeout);
     for (k, v) in headers {
         req = req.header(k, v);
     }
@@ -420,9 +405,9 @@ async fn do_request(
             res.set("status", status)?;
             res.set("ok", status < 400)?;
             let ht = lua.create_table()?;
-            if !*EXP_NO_HDRS { for (k, v) in hdrs {
+            for (k, v) in hdrs {
                 ht.set(k, v)?;
-            } }
+            }
             res.set("headers", ht)?;
             if !discard_body {
                 res.set("body", lua.create_string(&bytes)?)?;
