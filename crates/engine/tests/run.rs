@@ -382,3 +382,30 @@ async fn missing_data_file_is_a_clear_error() {
     let e = format!("{:#}", res.expect_err("should fail"));
     assert!(e.contains("nope.csv"), "{e}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn response_headers_table() {
+    let srv = target::start("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let src = format!(
+        r#"function run(vu)
+             local r = http.get("{u}/", {{ name = "h" }})
+             local h = r.headers
+             check(type(h) == "table", "is table")
+             check(rawequal(h, r.headers), "same table on second access")
+             check(h["content-type"] ~= nil, "content-type present")
+             local n = 0
+             for k, v in pairs(h) do n = n + 1 end
+             check(n > 0, "iterable")
+             r.headers = {{ x = "1" }}
+             check(r.headers.x == "1", "assignable")
+             local untouched = http.get("{u}/", {{ name = "h" }})
+             check(untouched.status == 200 and untouched.body ~= nil, "fields without headers")
+           end"#,
+        u = srv.url()
+    );
+    let r = go(src, opts(2, 0.5)).await;
+    assert!(r.script_errors.is_empty(), "{:?}", r.script_errors);
+    for (name, c) in &r.checks {
+        assert!(c.passes > 0 && c.fails == 0, "check {name}: {c:?}");
+    }
+}
