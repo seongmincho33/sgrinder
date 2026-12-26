@@ -169,6 +169,7 @@ export const server: ServerMessages = {
   "the agent's computer": 'der Computer des Agenten',
   "the agent's computer + {range}": 'der Computer des Agenten + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': 'Höchstens 17 kleine GET-Anfragen pro offenem Web-Port und höchstens 10 pro Sekunde an einen Computer. Bei Datenbank-Ports wird nur geprüft, ob sie offen sind',
+  "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": 'Wenn das Netzwerk nicht dir gehört, werden auch Geräte anderer Leute angesehen. Erlaube es nur für ein Netzwerk, das du verwaltest oder prüfen darfst, nie in einem öffentlichen WLAN wie in Bibliothek, Café oder Schule',
   "The script may take its address from an environment variable (os.getenv). Depending on the agent's environment, requests may go to servers not listed above": 'Das Skript bezieht seine Adresse womöglich aus einer Umgebungsvariable (os.getenv). Je nach Umgebung des Agenten können Anfragen an oben nicht aufgeführte Server gehen',
   "Couldn't load the script: {error}": 'Das Skript konnte nicht geladen werden: {error}',
   'No target URL was found in the script': 'Im Skript wurde keine Ziel-URL gefunden',

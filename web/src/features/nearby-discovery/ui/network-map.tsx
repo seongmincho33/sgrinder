@@ -1,14 +1,18 @@
 import type { DiscoveredService, Scan } from '@/shared/api'
 import { tr, tx } from '@/shared/i18n'
 import { Term } from '@/shared/ui'
-import { doorKey, doorKind, serviceName, zones, type HostNode } from '../model/map'
+import { DOOR_STATES, STATE_TEXT, doorAnswers, doorKey, doorKind, looksIsolated, serviceName, verdict, zones, type HostNode } from '../model/map'
+import { DoorGlyph, DoorStrip } from './door-strip'
 import { MapIcon } from './map-icon'
 
-const ROLE = { this: 'nearbyMap.thisComputer', router: 'nearbyMap.maybeRouter', container: 'nearbyMap.container', other: 'nearbyMap.otherComputer' } as const
+const ROLE = { this: 'nearbyMap.thisComputer', router: 'nearbyMap.maybeRouter', gateway: 'nearbyMap.dockerGateway', quiet: 'nearbyMap.quietDevice', container: 'nearbyMap.container', other: 'nearbyMap.otherComputer' } as const
+const VERDICT = { closed: 'nearbyMap.verdictClosed', partly: 'nearbyMap.verdictPartly', silent: 'nearbyMap.verdictSilent', rejected: 'nearbyMap.verdictRejected' } as const
 const KIND = { web: 'nearbyMap.doorWeb', database: 'nearbyMap.doorDatabase', other: 'nearbyMap.doorOther' } as const
 
 interface Props {
   scan: Scan
+  /** The computer the map is seen from */
+  agentName: string
   /** The scanned range is Docker's inner network */
   containerRange: boolean
   selected: string | null
@@ -16,17 +20,24 @@ interface Props {
 }
 
 /** Where the servers are: internet → router → network → computer → port */
-export function NetworkMap({ scan, containerRange, selected, onSelect }: Props) {
+export function NetworkMap({ scan, agentName, containerRange, selected, onSelect }: Props) {
   const z = zones(scan)
   const running = scan.status === 'running'
-  const host = (h: HostNode) => <Host key={h.ip || 'self'} host={h} running={running} selected={selected} onSelect={onSelect} />
+  const host = (h: HostNode) => <Host key={h.ip || 'self'} host={h} ports={scan.ports} selected={selected} onSelect={onSelect} />
   const routers = z.network.filter((h) => h.role === 'router')
   // One likely router: show it at the gate itself instead of a second time inside
   const gate = routers.length === 1 ? routers[0] : null
   const others = z.network.filter((h) => h !== gate)
   const lan = scan.cidr && !containerRange ? scan.cidr : ''
+  const behindWall = (h: HostNode) => ['silent', 'rejected'].includes(verdict(doorAnswers(h, scan.ports)) ?? '')
+  const blocked = others.filter(behindWall)
+  const seen = others.filter((h) => !behindWall(h))
   return (
     <div className="netmap" data-ui="nearby-map">
+      <div className="netmap__view">
+        <h3>{tx('nearbyMap.viewTitle', { name: agentName })}</h3>
+        <p>{tx('nearbyMap.viewNote')}</p>
+      </div>
       <div className="netmap__edge">
         <MapIcon kind="internet" />
         <div>
@@ -49,19 +60,26 @@ export function NetworkMap({ scan, containerRange, selected, onSelect }: Props) 
       <div className="netmap__wire" aria-hidden />
       <section className="netmap__zone">
         <h3>{tx('nearbyMap.yourNetwork')} {lan && <Term id="cidr">{lan}</Term>}</h3>
-        <div className="netmap__hosts">
-          {z.self && host(z.self)}
-          {others.map(host)}
+        {z.self && <div className="netmap__me">{host(z.self)}</div>}
+        {seen.length > 0 && (
+          <Band icon="eye" title={tx('nearbyMap.bandSeen')}>{seen.map(host)}</Band>
+        )}
+        {blocked.length > 0 && (
+          <Band icon="wall" title={tx('nearbyMap.bandBlocked')}>{blocked.map(host)}</Band>
+        )}
+        <div className="netmap__notes">
           {!lan && <p className="netmap__empty">{tx('nearbyMap.othersNotLooked')}</p>}
-          {lan && !others.length && !running && <p className="netmap__empty">{tx('nearbyMap.noOthers')}</p>}
+          {lan && !scan.presence && !others.length && !running && <p className="netmap__empty">{tx('nearbyMap.noOthers')}</p>}
         </div>
+        {lan && <CantTell scan={scan} />}
         {(containerRange || z.docker.length > 0) && (
           <section className="netmap__zone netmap__zone--inner">
             <h3>{tx('nearbyMap.dockerNetwork')} {containerRange && <Term id="cidr">{scan.cidr}</Term>}</h3>
             <div className="netmap__hosts">
               {z.docker.map(host)}
-              {!z.docker.length && !running && <p className="netmap__empty">{tx('nearbyMap.noOthers')}</p>}
+              {!scan.presence && !z.docker.length && !running && <p className="netmap__empty">{tx('nearbyMap.noOthers')}</p>}
             </div>
+            {containerRange && <CantTell scan={scan} />}
           </section>
         )}
       </section>
@@ -72,23 +90,67 @@ export function NetworkMap({ scan, containerRange, selected, onSelect }: Props) 
         ))}
         <span className="netmap__key"><Warn />{tx('nearbyMap.worthChecking')}</span>
       </div>
+      {scan.presence && (
+        <div className="netmap__legend">
+          <span>{tx('nearbyMap.howToRead')}</span>
+          {DOOR_STATES.map((s) => <span key={s} className="netmap__key"><DoorGlyph state={s} />{tx(STATE_TEXT[s])}</span>)}
+        </div>
+      )}
     </div>
   )
 }
 
 const Warn = () => <span className="netmap__warn" aria-hidden>!</span>
 
-function Host({ host, running, selected, onSelect }: { host: HostNode; running: boolean; selected: string | null; onSelect(key: string): void }) {
+/** One kind of view from this computer, joined to it by a line of sight that ends at a wall or not */
+function Band({ icon, title, children }: { icon: 'eye' | 'wall'; title: string; children: React.ReactNode }) {
   return (
-    <article className={`netmap__host${host.role === 'this' ? ' netmap__host--this' : ''}`}>
+    <section className={`netmap__band netmap__band--${icon}`}>
+      <h4>{icon === 'eye' ? <EyeIcon /> : <DoorGlyph state="silent" />}{title}</h4>
+      <div className="netmap__hosts">{children}</div>
+    </section>
+  )
+}
+
+const EyeIcon = ({ closed }: { closed?: boolean }) => (
+  <svg className="netmap__eye" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {closed ? <path d="M1.5 6.5c3.5 4.5 9.5 4.5 13 0M3.5 9.5L2.3 11M8 10.2V12M12.5 9.5l1.2 1.5" /> : <><path d="M1.5 8c3.5-5 9.5-5 13 0-3.5 5-9.5 5-13 0z" /><circle cx="8" cy="8" r="1.8" /></>}
+  </svg>
+)
+
+/** The part of the network that stays in the fog: "can't tell" is not "nothing there" */
+function CantTell({ scan }: { scan: Scan }) {
+  const p = scan.presence
+  if (!p || (!p.unknown && !p.unreliable)) return null
+  return (
+    <div className="netmap__fog" data-ui="nearby-unknown">
+      {p.unknown > 0 && (
+        <>
+          <strong><EyeIcon closed /> {tx('nearbyMap.cantTell', { n: p.unknown })}</strong>
+          <p>{tx('nearbyMap.cantTellWhy')}</p>
+          {p.unreachable > 0 && <p><DoorGlyph state="rejected" /> {tx('nearbyMap.cantTellRouter', { n: p.unreachable })}</p>}
+          {!p.on_link && <p><DoorGlyph state="silent" /> {tx('nearbyMap.cantTellFar')}</p>}
+          {looksIsolated(scan) && <p><DoorGlyph state="silent" /> {tx('nearbyMap.cantTellIsolated')}</p>}
+        </>
+      )}
+      {p.unreliable && <p><DoorGlyph state="rejected" /> {tx('nearbyMap.refusalsIgnored')}</p>}
+    </div>
+  )
+}
+
+function Host({ host, ports, selected, onSelect }: { host: HostNode; ports: number[]; selected: string | null; onSelect(key: string): void }) {
+  const answers = doorAnswers(host, ports)
+  const looks = verdict(answers)
+  return (
+    <article className={`netmap__host${host.role === 'this' ? ' netmap__host--this' : host.doors.length ? '' : ' netmap__host--quiet'}`}>
       <header>
-        <MapIcon kind={host.role} />
+        <MapIcon kind={host.role === 'quiet' ? 'other' : host.role === 'gateway' ? 'router' : host.role} />
         <div>
           <strong>{tx(ROLE[host.role])}</strong>
-          <span>{host.role === 'this' ? tx('nearbyMap.scanStartsHere') : <code>{host.ip}</code>}</span>
+          <span>{host.role === 'this' ? <><EyeIcon /> {tx('nearbyMap.scanStartsHere')}</> : <code>{host.ip}</code>}</span>
         </div>
       </header>
-      {host.doors.length ? (
+      {host.doors.length > 0 && (
         <ul>
           {host.doors.map((d) => (
             <li key={doorKey(d)}>
@@ -96,8 +158,13 @@ function Host({ host, running, selected, onSelect }: { host: HostNode; running: 
             </li>
           ))}
         </ul>
-      ) : (
-        !running && <p>{tx('nearbyMap.nothingOpen')}</p>
+      )}
+      {looks && <p>{tx(VERDICT[looks])}</p>}
+      {answers.length > 0 && (
+        <button type="button" className="netmap__answers" data-ui={`nearby-${host.ip}`} data-ui-press aria-pressed={selected === host.ip} onClick={() => onSelect(host.ip)}>
+          <DoorStrip answers={answers} />
+          <span className="netmap__more">{tx('nearbyMap.seeDoors')}</span>
+        </button>
       )}
     </article>
   )

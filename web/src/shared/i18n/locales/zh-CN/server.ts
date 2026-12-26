@@ -169,6 +169,7 @@ export const server: ServerMessages = {
   "the agent's computer": '代理所在的电脑',
   "the agent's computer + {range}": '代理所在的电脑 + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': '每个开放的 Web 端口最多发送 17 个小的 GET 请求，对同一台电脑每秒最多 10 个。数据库端口只检查是否开放',
+  "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": '如果不是你的网络，这也会查看别人的设备。仅在你管理或已获准检查的网络上批准，切勿在图书馆、咖啡馆或学校等公共 Wi-Fi 上批准',
   "The script may take its address from an environment variable (os.getenv). Depending on the agent's environment, requests may go to servers not listed above": '脚本可能从环境变量 (os.getenv) 获取地址。根据代理的环境，请求可能会发往上面未列出的服务器',
   "Couldn't load the script: {error}": '无法加载脚本：{error}',
   'No target URL was found in the script': '脚本中没有找到目标 URL',

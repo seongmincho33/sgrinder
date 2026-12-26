@@ -6,12 +6,14 @@
 //! pause in between, and one computer is never read by two workers at once. Ports of
 //! databases and the like are only checked for being open: nothing is sent to them.
 //! Nothing but GET is ever sent, and only to private addresses (the range is checked
-//! again here, whatever the controller asked for) or to the agent's own computer.
+//! again here, whatever the controller asked for) or to the agent's own computer. Which
+//! devices exist and what looks blocked is read from the same attempts ([`presence`]).
 
 use super::net::{check_scan_range, Vantage};
+use super::presence::{self, Answer, Answers};
 use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, Reach, ScanRequest, Service};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -41,8 +43,9 @@ const GET_PAUSE: Duration = Duration::from_millis(100);
 pub const DEFAULT_RATE: u32 = 50;
 pub const MAX_RATE: u32 = 200;
 pub const MAX_PORTS: usize = 16;
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(800);
-const CONNECT_PARALLEL: usize = 64;
+/// Windows asks a port that refused two more times and only says so after about 2 s.
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 2500 } else { 800 });
+const CONNECT_PARALLEL: usize = if cfg!(windows) { 160 } else { 64 };
 const HTTP_WORKERS: usize = 4;
 const BODY_LIMIT: usize = 256 << 10;
 const DOC_LIMIT: usize = 8 << 20;
@@ -172,7 +175,11 @@ async fn scan(
     };
 
     // 1. Paced TCP connects.
-    let mut open: Vec<(Ipv4Addr, u16)> = vec![];
+    let started = Instant::now();
+    let mut answers = Answers::new();
+    let mut note = |(ip, port, answer): (Ipv4Addr, u16, Answer)| {
+        answers.entry(ip).or_default().insert(port, answer);
+    };
     let mut tick = tokio::time::interval(Duration::from_secs_f64(1.0 / rate as f64));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let sem = Arc::new(Semaphore::new(CONNECT_PARALLEL));
@@ -187,30 +194,52 @@ async fn scan(
         };
         let c = c.clone();
         set.spawn(async move {
-            let ok = matches!(
-                tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((ip, port))).await,
-                Ok(Ok(_))
-            );
+            let r = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((ip, port))).await;
+            let answer = Answer::of(&r);
             c.done.fetch_add(1, Ordering::Relaxed);
-            if ok {
+            if answer == Answer::Open {
                 c.open.fetch_add(1, Ordering::Relaxed);
             }
             drop(permit);
-            ok.then_some((ip, port))
+            (ip, port, answer)
         });
         while let Some(r) = set.try_join_next() {
-            open.extend(r.ok().flatten());
+            r.into_iter().for_each(&mut note);
         }
     }
     while let Some(r) = set.join_next().await {
-        open.extend(r.ok().flatten());
+        r.into_iter().for_each(&mut note);
+    }
+    // Devices that are there although no door was open. Nothing more is sent for this.
+    let on_link = presence::on_link(&hosts, &from);
+    let mut neighbors = BTreeSet::new();
+    if !on_link.is_empty() {
+        tokio::select! {
+            _ = cancel.cancelled() => {}
+            _ = tokio::time::sleep(presence::SETTLE.saturating_sub(started.elapsed())) => {
+                neighbors = presence::neighbors(&on_link).await;
+            }
+        }
     }
     if cancel.is_cancelled() {
         reporter.abort();
         return Ok(());
     }
 
+    if !req.cidr.is_empty() {
+        send(AgentEvent::Presence {
+            scan_id: req.scan_id.clone(),
+            presence: presence::look(&hosts, &answers, &neighbors, &from),
+        });
+    }
+
     // 2. A few GETs per open port, computer by computer.
+    let mut open: Vec<(Ipv4Addr, u16)> = answers
+        .iter()
+        .flat_map(|(ip, ports)| ports.iter().map(move |(p, a)| (*ip, *p, *a)))
+        .filter(|(_, _, a)| *a == Answer::Open)
+        .map(|(ip, port, _)| (ip, port))
+        .collect();
     open.sort();
     // A server listening on all addresses answers on 127.0.0.1 too: read it once, under
     // the address others can use.
@@ -246,15 +275,7 @@ async fn scan(
         );
         let this_computer = from.computer.contains(&ip);
         let is_self = ip.is_loopback() || from.own.contains(&ip);
-        let reach = if ip.is_loopback() {
-            Reach::LocalOnly
-        } else if this_computer && from.docker_host {
-            Reach::DockerHost
-        } else if from.is_container_net(ip) {
-            Reach::Docker
-        } else {
-            Reach::Network
-        };
+        let reach = from.reach(ip);
         set.spawn(async move {
             let _permit = permit;
             for port in ports {

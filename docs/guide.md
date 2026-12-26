@@ -213,7 +213,10 @@ From the Agents screen, an agent can look for servers on the computer it runs on
 
 - It never puts load on a server: at most 17 small requests per open web port, at most 10 per second to one computer, and nothing at all to database ports. You choose which server to test.
 - Security hints point out what was visible anyway, such as a database reachable over the network or an open file list, and how to close it. It tries no passwords and no attacks, and it is not a security audit.
-- It is off by default. Once on, it still shows the range, ports and speed and asks you before every scan.
+- The map shows a network as the agent's computer sees it: devices in sight, devices behind a wall, and addresses it can't tell anything about. Another computer on the same network may see something else.
+- Devices without an open port are shown too, so that forgotten machines turn up. The scan sends nothing extra for this. It notices devices that refuse a connection, and devices the computer itself knows on its own network (its ARP table; hardware addresses are not sent to the controller).
+- Each checked port is shown as open, closed (nothing listens), turned away (a firewall says no) or without an answer (most often a firewall that drops requests, but it can also be a sleeping device). sgrinder only shows a block and never tries to get past it. "Can't tell" does not mean that nothing is there.
+- It is off by default. Once on, it still shows the range, ports and speed before every scan. For a network it also asks whether you manage it or were allowed to check it. Don't scan public Wi-Fi such as a library, café or school.
 - Only private IPv4 ranges (10/8, 172.16/12, 192.168/16) are allowed, up to a /22 at a time. The default is the agent's own /24. The controller and the agent both check this. Only GET requests are sent.
 - An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
 - An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (set in the compose files), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.

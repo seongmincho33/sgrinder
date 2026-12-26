@@ -169,6 +169,7 @@ export const server: ServerMessages = {
   "the agent's computer": 'エージェントのコンピューター',
   "the agent's computer + {range}": 'エージェントのコンピューター + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': '開いているWebポートごとに小さなGETリクエストを最大17回、1台あたり毎秒最大10回。データベースのポートは開いているかどうかだけを確認します',
+  "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": '自分のネットワークでない場合、ほかの人の機器まで調べることになります。自分が管理しているか許可を得たネットワークのときだけ承認し、図書館、カフェ、学校などの公共Wi-Fiでは承認しないでください',
   "The script may take its address from an environment variable (os.getenv). Depending on the agent's environment, requests may go to servers not listed above": 'スクリプトが環境変数（os.getenv）からアドレスを決める可能性があります。エージェントの環境によっては、上の一覧にないサーバーへ送ることがあります',
   "Couldn't load the script: {error}": 'スクリプトを読み込めませんでした: {error}',
   'No target URL was found in the script': 'スクリプトから対象のURLが見つかりませんでした',

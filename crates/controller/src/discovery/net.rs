@@ -1,6 +1,7 @@
 //! Address helpers for nearby-server discovery: the agent's own networks, and the
 //! limits every scan range must meet (private IPv4 only, at most 1024 addresses).
 
+use super::Reach;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -208,6 +209,19 @@ impl Vantage {
             .filter(|n| n.container)
             .filter_map(|n| Cidr::parse(&n.cidr).ok())
             .any(|c| c.contains(ip))
+    }
+
+    /// Who can reach a service at this address.
+    pub fn reach(&self, ip: Ipv4Addr) -> Reach {
+        if ip.is_loopback() {
+            Reach::LocalOnly
+        } else if self.docker_host && self.computer.contains(&ip) {
+            Reach::DockerHost
+        } else if self.is_container_net(ip) {
+            Reach::Docker
+        } else {
+            Reach::Network
+        }
     }
 }
 
