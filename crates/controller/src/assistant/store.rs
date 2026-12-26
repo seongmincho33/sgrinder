@@ -18,10 +18,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
-/// Models offered in the settings page, default first.
+/// Models offered in the settings page. Any other Claude model ID can be typed in.
 pub const MODELS: &[(&str, &str)] = &[
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (기본, 빠르고 저렴)"),
-    ("claude-opus-5-5", "Claude Opus 5.5 (더 깊은 분석)"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6 (최신, 빠르고 저렴)"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (기본)"),
+    ("claude-opus-5-6", "Claude Opus 5.6 (최신, 더 깊은 분석)"),
+    ("claude-opus-5-5", "Claude Opus 5.5"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5 (가장 빠르고 저렴)"),
+    (
+        "claude-fable-5-2",
+        "Claude Fable 5.2 (가장 어려운 분석, 가장 비쌈)",
+    ),
 ];
 const AAD: &[u8] = b"sgrinder-assistant-api-key-v1";
 
@@ -71,6 +78,18 @@ pub struct ModelChoice {
 
 pub fn is_known_model(m: &str) -> bool {
     MODELS.iter().any(|(id, _)| *id == m)
+}
+
+/// Whether `m` looks like a Claude model ID. It ends up in a URL path, so only plain
+/// ID characters are allowed; whether the model exists is for the API to say.
+pub fn is_valid_model_id(m: &str) -> bool {
+    m.len() <= 100
+        && m.strip_prefix("claude-").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
+        })
 }
 
 fn hint(key: &str) -> String {
@@ -151,7 +170,7 @@ impl Store {
             if let Ok(bytes) = std::fs::read(f) {
                 let d: OnDisk = serde_json::from_slice(&bytes)
                     .with_context(|| format!("cannot read {}", f.display()))?;
-                state.model = d.model.filter(|m| is_known_model(m));
+                state.model = d.model.filter(|m| is_valid_model_id(m));
                 if let Some(s) = d.api_key {
                     match open_sealed(&cipher, &s) {
                         Ok(k) => {
@@ -214,8 +233,8 @@ impl Store {
         let mut st = self.lock();
         let mut next = st.clone();
         if let Some(m) = model {
-            if !is_known_model(m) {
-                bail!("지원하지 않는 모델입니다: {m}");
+            if !is_valid_model_id(m) {
+                bail!("올바른 Claude 모델 ID 가 아닙니다: {m}");
             }
             next.model = Some(m.to_string());
         }
@@ -305,9 +324,30 @@ mod tests {
             s2.credentials().unwrap(),
             ("sk-ant-test-SECRET-1234".into(), "claude-opus-5-5".into())
         );
+        // A model that is not in the list survives a restart too.
+        s2.update(None, Some("claude-opus-9")).unwrap();
+        assert_eq!(Store::open(Some(&dir)).unwrap().model(), "claude-opus-9");
         s2.update(Some(""), None).unwrap();
         assert!(!Store::open(Some(&dir)).unwrap().public().configured);
         assert!(s2.update(None, Some("gpt-4")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn model_ids_are_plain() {
+        assert!(MODELS.iter().all(|(id, _)| is_valid_model_id(id)));
+        assert!(is_known_model(DEFAULT_MODEL));
+        assert!(is_valid_model_id("claude-haiku-4-5-20251001"));
+        for bad in [
+            "",
+            "claude-",
+            "gpt-4",
+            "claude-x/../y",
+            "claude-x?a=1",
+            "claude-모델",
+            "claude-a b",
+        ] {
+            assert!(!is_valid_model_id(bad), "{bad}");
+        }
     }
 }

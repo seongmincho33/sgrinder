@@ -71,11 +71,16 @@ async fn fake_messages(
     ([("content-type", "text/event-stream")], sse(&reply))
 }
 
-async fn fake_model(headers: HeaderMap, Path(_m): Path<String>) -> StatusCode {
-    if headers["x-api-key"] == KEY {
-        StatusCode::OK
+async fn fake_model(headers: HeaderMap, Path(m): Path<String>) -> (StatusCode, Json<Value>) {
+    if headers["x-api-key"] != KEY {
+        (StatusCode::UNAUTHORIZED, Json(json!({})))
+    } else if m == "claude-typo-1" {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"type":"error","error":{"type":"not_found_error","message":"model"}})),
+        )
     } else {
-        StatusCode::UNAUTHORIZED
+        (StatusCode::OK, Json(json!({ "id": m })))
     }
 }
 
@@ -175,6 +180,31 @@ async fn assistant_chat_with_tools_and_confirmation() {
     assert_eq!(v["key_hint"], "…9876");
     assert_eq!(v["model"], "claude-sonnet-5-5");
     assert!(!body.contains("SECRETVALUE"));
+
+    // Any Claude model ID can be typed in; ones the API does not know are refused.
+    let put_model = |m: &'static str| {
+        call(
+            &c,
+            "PUT",
+            format!("{base}/api/assistant/settings"),
+            json!({ "model": m }),
+        )
+    };
+    for (model, status) in [
+        ("claude-typo-1", 400),
+        ("gpt-4", 400),
+        ("claude-x/../y", 400),
+        (" claude-opus-9 ", 200),
+        ("claude-sonnet-5-5", 200),
+    ] {
+        let (s, body) = put_model(model).await;
+        assert_eq!(s, status, "{model}: {body}");
+        if s == 200 {
+            let v: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(v["settings"]["model"], model.trim());
+            assert_eq!(v["warning"], Value::Null);
+        }
+    }
 
     // A read-only tool runs on its own.
     fake.replies.lock().unwrap().extend([

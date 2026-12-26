@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { API_MODE } from '@/shared/config'
+import type { AssistantSettings } from '@/shared/api'
 import { Alert, Button, Card, Field, Labeled } from '@/shared/ui'
 import { useAssistantSettings, useDeleteAssistantKey, useSaveAssistantSettings } from '../model/queries'
 
@@ -103,24 +104,81 @@ export function AssistantSettingsForm() {
         )}
       </Card>
 
-      <Card title="모델" sub="대화마다 이 모델을 씁니다">
-        <Labeled label="Claude 모델">
-          <select
-            className="input"
-            value={s.model}
-            disabled={save.isPending}
-            onChange={(e) =>
-              save.mutate({ model: e.target.value }, { onError: (err) => setNotice({ tone: 'critical', text: err.message }) })
-            }
-          >
-            {s.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-      </Card>
+      <ModelCard settings={s} />
     </>
+  )
+}
+
+const CUSTOM = '__custom__'
+
+/** 목록에서 고르거나 모델 ID 를 직접 입력. 목록에 없는 ID 는 컨트롤러가 Claude API 에 있는지 확인합니다. */
+function ModelCard({ settings: s }: { settings: AssistantSettings }) {
+  const save = useSaveAssistantSettings()
+  const listed = s.models.some((m) => m.id === s.model)
+  const [custom, setCustom] = useState(!listed)
+  const [id, setId] = useState(listed ? '' : s.model)
+  const typed = id.trim()
+
+  return (
+    <Card title="모델" sub={<>지금 쓰는 모델 <code>{s.model}</code></>}>
+      <Labeled label="Claude 모델">
+        <select
+          className="input"
+          value={custom ? CUSTOM : s.model}
+          disabled={save.isPending}
+          onChange={(e) => {
+            save.reset()
+            if (e.target.value === CUSTOM) {
+              setCustom(true)
+              return
+            }
+            setCustom(false)
+            save.mutate({ model: e.target.value })
+          }}
+        >
+          {!listed && !custom && <option value={s.model}>{s.model}</option>}
+          {s.models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+          <option value={CUSTOM}>직접 입력…</option>
+        </select>
+      </Labeled>
+      {custom && (
+        <form
+          className="assistant-settings__model"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (typed && typed !== s.model) save.mutate({ model: typed })
+          }}
+        >
+          <Field
+            label="모델 ID"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder="claude-opus-5-6"
+            value={id}
+            onChange={(e) => {
+              save.reset()
+              setId(e.target.value)
+            }}
+            hint="Claude API 의 모델 ID 를 그대로 넣으세요. API 키가 있으면 쓸 수 있는 모델인지 확인한 뒤 저장합니다."
+            suffix={
+              <Button variant="primary" type="submit" disabled={!typed || typed === s.model || save.isPending}>
+                {save.isPending ? '확인 중…' : '저장'}
+              </Button>
+            }
+          />
+        </form>
+      )}
+      {save.isError && <Alert tone="critical">{save.error.message}</Alert>}
+      {save.isSuccess && (
+        <Alert tone={save.data.warning ? 'warning' : 'good'}>
+          {save.data.warning ?? `다음 메시지부터 ${save.data.settings.model} 모델을 씁니다.`}
+        </Alert>
+      )}
+    </Card>
   )
 }

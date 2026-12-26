@@ -55,16 +55,23 @@ pub fn describe_error(status: u16, body: &str) -> String {
     }
 }
 
+async fn model_info(
+    http: &reqwest::Client,
+    key: &str,
+    model: &str,
+) -> reqwest::Result<reqwest::Response> {
+    http.get(format!("{}/v1/models/{model}", base_url()))
+        .header("x-api-key", key)
+        .header("anthropic-version", API_VERSION)
+        .timeout(std::time::Duration::from_secs(20))
+        .send()
+        .await
+}
+
 /// Checks a key by reading the model's metadata. Ok(None) when it works,
 /// Ok(Some(warning)) when the key is valid but something else is off.
 pub async fn check_key(http: &reqwest::Client, key: &str, model: &str) -> Result<Option<String>> {
-    let res = http
-        .get(format!("{}/v1/models/{model}", base_url()))
-        .header("x-api-key", key)
-        .header("anthropic-version", API_VERSION)
-        .send()
-        .await;
-    let res = match res {
+    let res = match model_info(http, key, model).await {
         Ok(r) => r,
         Err(e) => {
             return Ok(Some(format!(
@@ -82,6 +89,65 @@ pub async fn check_key(http: &reqwest::Client, key: &str, model: &str) -> Result
         ))),
         _ => Ok(Some(describe_error(status, &body))),
     }
+}
+
+/// Checks a typed-in model ID with the stored key. Err only when the API says the
+/// model does not exist; Ok(Some(warning)) when that could not be found out.
+pub async fn check_model(http: &reqwest::Client, key: &str, model: &str) -> Result<Option<String>> {
+    let unsure = |why: String| {
+        Ok(Some(format!(
+            "모델은 저장했지만 쓸 수 있는지 확인하지 못했습니다: {why}"
+        )))
+    };
+    let res = match model_info(http, key, model).await {
+        Ok(r) => r,
+        Err(e) => return unsure(format!("Claude API 에 연결하지 못했습니다 ({e})")),
+    };
+    let status = res.status().as_u16();
+    if status == 200 {
+        return Ok(None);
+    }
+    let body = res.text().await.unwrap_or_default();
+    // A gateway without the Models API also answers 404, but not with this error type.
+    let kind = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|v| v["error"]["type"].as_str().map(str::to_string));
+    if status == 404 && kind.as_deref() == Some("not_found_error") {
+        bail!("{model} 모델을 찾을 수 없습니다. 모델 ID 를 확인하세요 (이 API 키로 쓸 수 없는 모델일 수도 있습니다)");
+    }
+    unsure(describe_error(status, &body))
+}
+
+/// Request fields that not every model accepts. Unlisted models are treated like the
+/// current generation, except that `fallbacks` is only sent where it is known to work.
+pub fn model_options(model: &str) -> Value {
+    let is = |ids: &[&str]| ids.iter().any(|id| model == *id || is_dated(id, model));
+    let mut o = json!({});
+    // Models before 4.6 have no adaptive thinking (and mostly no effort).
+    if !is(&["claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-5"]) {
+        o["thinking"] = json!({ "type": "adaptive", "display": "summarized" });
+        o["output_config"] = json!({ "effort": "medium" });
+    }
+    if is(&[
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+    ]) {
+        o["fallbacks"] = json!("default");
+    }
+    o
+}
+
+/// Whether `full` is `alias` plus a snapshot date, e.g. claude-haiku-4-5-20251001.
+pub fn is_dated(alias: &str, full: &str) -> bool {
+    full.strip_prefix(alias)
+        .and_then(|r| r.strip_prefix('-'))
+        .is_some_and(|d| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Sends one streamed Messages request and collects the assistant turn.
@@ -313,6 +379,23 @@ mod tests {
         assert_eq!(t.stop_reason, "tool_use");
         assert_eq!(t.content[0]["signature"], "sig");
         assert_eq!(t.content[2]["input"], json!({"a":1}));
+    }
+
+    #[test]
+    fn options_follow_the_model() {
+        let o = model_options("claude-opus-5-6");
+        assert_eq!(o["fallbacks"], "default");
+        assert_eq!(o["thinking"]["type"], "adaptive");
+        // No server-side fallback for Haiku 5.5 or for models we do not know.
+        for m in ["claude-haiku-5-5", "claude-opus-9"] {
+            let o = model_options(m);
+            assert!(o.get("fallbacks").is_none(), "{m}");
+            assert_eq!(o["output_config"]["effort"], "medium", "{m}");
+        }
+        for m in ["claude-haiku-4-5", "claude-haiku-4-5-20251001"] {
+            assert_eq!(model_options(m), json!({}), "{m}");
+        }
+        assert!(!is_dated("claude-opus-5", "claude-opus-5-5"));
     }
 
     #[test]
