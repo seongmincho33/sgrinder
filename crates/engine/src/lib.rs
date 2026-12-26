@@ -1,5 +1,6 @@
 //! sgrinder load-generation engine.
 
+pub mod http;
 pub mod options;
 pub mod runner;
 pub mod script;

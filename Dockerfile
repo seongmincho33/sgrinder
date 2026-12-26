@@ -21,10 +21,14 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY examples ./examples
+COPY scripts ./scripts
+# Profile-guided optimization: about 10% more load per core, but the Rust code is compiled
+# twice. `--build-arg PGO=0` skips it.
+ARG PGO=1
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p sgrinder \
- && cp target/release/sgrinder /sgrinder \
+    if [ "$PGO" = 1 ]; then scripts/build-pgo.sh /sgrinder; \
+    else cargo build --release --locked -p sgrinder && cp target/release/sgrinder /sgrinder; fi \
  && strip /sgrinder \
  && mkdir -p /data
 
