@@ -15,7 +15,9 @@ import type {
 } from '../types'
 import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
 import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
+import { isActive } from '../types'
 import { Simulator } from './simulator'
+import { securityDelete, securityGet, securityList, securityOptions, securityStart } from './security'
 
 interface Entry {
   run: TestRun
@@ -491,6 +493,25 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         if (x.run.id === id) x.run.baseline = baseline
         else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
       }
+    },
+    async listSecurity() {
+      await delay()
+      return securityList()
+    },
+    async getSecurity(id) {
+      await delay()
+      return securityGet(id)
+    },
+    async securityOptions(test) {
+      const runs = [...tests.values()].map((e) => e.run).filter((r) => r.report && (!test || r.id === test))
+      return securityOptions(runs, [...tests.values()].some((e) => isActive(e.run.status)))
+    },
+    async startSecurity(r) {
+      await delay()
+      return securityStart(r)
+    },
+    async deleteSecurity(id) {
+      securityDelete(id)
     },
     subscribe(id, h) {
       let closed = false

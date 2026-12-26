@@ -21,6 +21,7 @@ pub mod mcp;
 pub mod practice;
 pub mod protocol;
 pub mod scripts;
+pub mod security;
 pub mod server;
 mod sysmon;
 

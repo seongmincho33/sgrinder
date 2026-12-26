@@ -12,7 +12,7 @@
 use super::flaws::{self, Software};
 use super::net::{check_scan_range, Vantage};
 use super::presence::{self, Answer, Answers};
-use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, Reach, ScanRequest, Service};
+use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, ScanRequest, Service};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -48,7 +48,7 @@ pub const MAX_PORTS: usize = 16;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 2500 } else { 800 });
 const CONNECT_PARALLEL: usize = if cfg!(windows) { 160 } else { 64 };
 const HTTP_WORKERS: usize = 4;
-const BODY_LIMIT: usize = 256 << 10;
+pub(crate) const BODY_LIMIT: usize = 256 << 10;
 const DOC_LIMIT: usize = 8 << 20;
 const MAX_ENDPOINTS: usize = 300;
 
@@ -313,16 +313,17 @@ fn client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
-struct Resp {
-    status: u16,
-    server: Option<String>,
-    content_type: Option<String>,
-    software: Vec<Software>,
-    body: Vec<u8>,
-    latency_ms: f64,
+pub(crate) struct Resp {
+    pub status: u16,
+    pub server: Option<String>,
+    pub content_type: Option<String>,
+    pub software: Vec<Software>,
+    pub headers: reqwest::header::HeaderMap,
+    pub body: Vec<u8>,
+    pub latency_ms: f64,
 }
 
-async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, String> {
+pub(crate) async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, String> {
     tokio::time::sleep(GET_PAUSE).await;
     let t = Instant::now();
     let mut r = client.get(url).send().await.map_err(|e| short_err(&e))?;
@@ -339,6 +340,7 @@ async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, 
         flaws::merge(&mut software, flaws::from_header(text));
     }
     let status = r.status().as_u16();
+    let headers = r.headers().clone();
     let mut body = vec![];
     while let Ok(Some(chunk)) = r.chunk().await {
         body.extend_from_slice(&chunk);
@@ -353,6 +355,7 @@ async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, 
         server,
         content_type,
         software,
+        headers,
         body,
         latency_ms,
     })
@@ -368,7 +371,7 @@ fn short_err(e: &reqwest::Error) -> String {
     }
 }
 
-fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
@@ -378,25 +381,7 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
     } else {
         ["http", "https"]
     };
-    let mut svc = Service {
-        host: IpAddr::V4(ip).to_string(),
-        port,
-        scheme: String::new(),
-        base_url: String::new(),
-        status: None,
-        server: None,
-        title: None,
-        content_type: None,
-        latency_ms: None,
-        health: vec![],
-        openapi: None,
-        error: None,
-        is_self: false,
-        this_computer: false,
-        reach: Reach::Network,
-        actuator: vec![],
-        software: vec![],
-    };
+    let mut svc = Service::new(IpAddr::V4(ip).to_string(), port);
     if connect_only(port).is_some() {
         return svc;
     }
@@ -424,6 +409,13 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
         ));
         return svc;
     }
+    look_inside(client, &mut svc).await;
+    svc
+}
+
+/// Reads the health check, management list and API document of a server whose home page
+/// answered: at most 15 small GETs, one after another.
+pub(crate) async fn look_inside(client: &reqwest::Client, svc: &mut Service) {
     for path in HEALTH_PATHS {
         if let Ok(r) = get(client, &format!("{}{path}", svc.base_url), 4096).await {
             // An error page often names the program behind a proxy.
@@ -455,7 +447,6 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
             }
         }
     }
-    svc
 }
 
 /// Names in Spring Boot's `/actuator` index, such as `env` or `heapdump`.
@@ -566,6 +557,7 @@ pub fn parse_openapi(body: &[u8], source: &str) -> Option<ApiDoc> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Reach;
     use super::*;
 
     #[test]

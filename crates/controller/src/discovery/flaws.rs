@@ -86,7 +86,7 @@ pub struct FlawList {
 }
 
 /// One known flaw that this version may have.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Flaw {
     pub id: String,
     pub severity: Severity,
@@ -96,7 +96,7 @@ pub struct Flaw {
 }
 
 /// What the list says about one program.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Report {
     pub name: String,
     pub version: String,

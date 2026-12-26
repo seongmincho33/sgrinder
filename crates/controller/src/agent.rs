@@ -116,6 +116,7 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
             networks: vantage.networks.clone(),
             allowed: cfg.allow_discovery,
             computer: Some(vantage.computer.iter().map(|a| a.to_string()).collect()),
+            can_check: cfg.allow_discovery,
         },
     })?;
 
@@ -156,6 +157,7 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
 
     let mut running: Option<Running> = None;
     let mut scanning: Option<(String, CancelToken)> = None;
+    let mut checking: Option<(String, CancelToken)> = None;
     let mut shutdown = false;
     let mut pinged = false;
     loop {
@@ -219,6 +221,10 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                         });
                         continue;
                     }
+                }
+                // A check would add its own requests to the measurement.
+                if let Some((_, c)) = checking.take() {
+                    c.cancel();
                 }
                 let cancel = CancelToken::new();
                 running = Some(Running {
@@ -355,6 +361,45 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                     }
                 }
             }
+            ToAgent::CheckSecurity { request } => {
+                let check_id = request.check_id.clone();
+                let refuse = if !cfg.allow_discovery {
+                    Some("This agent was started with --no-discovery and refuses scans")
+                } else if running.as_ref().is_some_and(|r| !r.cancel.is_cancelled()) {
+                    Some("A security check doesn't run during a load test")
+                } else {
+                    None
+                };
+                if let Some(why) = refuse {
+                    let _ = out_tx.send(ToController::Security {
+                        check_id,
+                        result: Err(why.into()),
+                    });
+                    continue;
+                }
+                let cancel = CancelToken::new();
+                if let Some((_, old)) = checking.replace((check_id.clone(), cancel.clone())) {
+                    old.cancel();
+                }
+                let (tx, from) = (out_tx.clone(), vantage.clone());
+                tokio::spawn(async move {
+                    tokio::select! {
+                        // Dropping the check ends its connections at once.
+                        _ = cancel.cancelled() => {}
+                        result = crate::security::look::run(request, from) => {
+                            let result = result.map(Box::new);
+                            let _ = tx.send(ToController::Security { check_id, result });
+                        }
+                    }
+                });
+            }
+            ToAgent::CancelSecurity { check_id } => {
+                if let Some((id, c)) = &checking {
+                    if *id == check_id {
+                        c.cancel();
+                    }
+                }
+            }
             ToAgent::Shutdown => {
                 shutdown = true;
                 break;
@@ -365,7 +410,7 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
     if let Some(r) = running {
         r.cancel.cancel();
     }
-    if let Some((_, c)) = scanning {
+    for (_, c) in scanning.into_iter().chain(checking) {
         c.cancel();
     }
     reporter.abort();

@@ -87,6 +87,12 @@ export const httpApi: SgrinderApi = {
   setBaseline: (id, baseline) => request('PUT', `/api/tests/${enc(id)}/baseline`, { baseline }),
   subscribe,
 
+  listSecurity: () => request('GET', '/api/security'),
+  getSecurity: (id) => request('GET', `/api/security/${enc(id)}`),
+  securityOptions: (test) => request('GET', `/api/security/options${test ? `?test=${enc(test)}` : ''}`),
+  startSecurity: (r) => request('POST', '/api/security', { ...r, confirmed: true }),
+  deleteSecurity: (id) => request('DELETE', `/api/security/${enc(id)}`),
+
   listScripts: () => request('GET', '/api/scripts'),
   getScript: (path, revision) => request('GET', `/api/scripts/file${qs({ path, revision })}`),
   saveScript: (path, content, message) =>

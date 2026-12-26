@@ -99,6 +99,11 @@ pub enum ToController {
     },
     /// Nearby-server discovery (networks after connecting, scan progress and results).
     Discovery { event: crate::discovery::AgentEvent },
+    /// Answers `ToAgent::CheckSecurity`: what was seen, or why nothing was looked at.
+    Security {
+        check_id: String,
+        result: Result<Box<crate::security::SiteFacts>, String>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -145,6 +150,13 @@ pub enum ToAgent {
     },
     CancelDiscover {
         scan_id: String,
+    },
+    /// Look at the security settings of a server. Never during a load test.
+    CheckSecurity {
+        request: crate::security::CheckRequest,
+    },
+    CancelSecurity {
+        check_id: String,
     },
     /// Count the devices this computer already knows. Nothing is sent to the network.
     CountNeighbors {

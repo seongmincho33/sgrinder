@@ -420,3 +420,150 @@ async fn practice_server_works_from_an_agent() {
     assert_eq!(r["total"]["errors"].as_u64().unwrap(), 0, "{r}");
     assert!(r["total"]["mean_ms"].as_f64().unwrap() >= 20.0, "{r}");
 }
+
+async fn call(
+    c: &reqwest::Client,
+    method: &str,
+    url: String,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    let r = c
+        .request(method.parse().unwrap(), url)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let status = r.status().as_u16();
+    let text = r.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or_default())
+}
+
+async fn wait_check(c: &reqwest::Client, base: &str, id: &str) -> serde_json::Value {
+    for _ in 0..200 {
+        let v = json(c, "GET", format!("{base}/api/security/{id}"), None).await;
+        if v["status"] != "running" {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("security check did not finish");
+}
+
+/// A check stands on its own: it needs no load test, never runs beside one, and gives way
+/// to one that starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn security_check_stands_alone_and_gives_way() {
+    let target = sgrinder_engine::target::start("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let base = start_controller().await;
+    let c = reqwest::Client::new();
+    let security = format!("{base}/api/security");
+    let ask = serde_json::json!({ "address": target.url(), "confirmed": true });
+    // No agent yet: said at once, and nothing lands in the history.
+    let (status, v) = call(&c, "POST", security.clone(), ask.clone()).await;
+    assert_eq!(status, 409, "{v}");
+
+    tokio::spawn(run_agent(AgentConfig {
+        controller: base.clone(),
+        name: "a1".into(),
+        region: "default".into(),
+        allow_discovery: true,
+        key: Some("test-key".into()),
+        key_file: None,
+    }));
+    let options = format!("{security}/options");
+    for _ in 0..100 {
+        let o = json(&c, "GET", options.clone(), None).await;
+        if o["agents"].as_array().unwrap().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // Without any load test. Only with the confirmation, and only a web address.
+    let mut no = ask.clone();
+    no["confirmed"] = false.into();
+    assert_eq!(call(&c, "POST", security.clone(), no).await.0, 400);
+    let ftp = serde_json::json!({ "address": "ftp://a.test", "confirmed": true });
+    assert_eq!(call(&c, "POST", security.clone(), ftp).await.0, 400);
+    let (status, v) = call(&c, "POST", security.clone(), ask.clone()).await;
+    assert_eq!((status, &v["status"]), (200, &"running".into()));
+    assert_eq!(
+        call(&c, "POST", security.clone(), ask.clone()).await.0,
+        409,
+        "one at a time"
+    );
+    let first = v["id"].as_str().unwrap().to_string();
+    let v = wait_check(&c, &base, &first).await;
+    assert_eq!(v["status"], "done", "{v}");
+    assert_eq!(v["site"]["origin"], target.url());
+    assert_eq!(v["agent"], "a1");
+    let r = &v["result"];
+    assert_eq!(r["place"], "same_computer");
+    assert_eq!(r["checked"]["doors"], false);
+    let ids: Vec<&str> = r["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["plain_http", "missing_headers"]);
+
+    // A check that runs when a load test starts ends, and none starts during the test.
+    let script = format!(
+        "function run(vu)\n  http.get(\"{}/?delay_ms=20\")\nend\n",
+        target.url()
+    );
+    let body = serde_json::json!({"path": "ci/test.lua", "content": script, "message": "ci"});
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(body.to_string()),
+    )
+    .await;
+    // A name that takes a moment: nothing answers on this pinned address.
+    let slow = serde_json::json!({ "address": "http://slow.test:81", "ip": "10.255.255.1", "confirmed": true });
+    let (_, v) = call(&c, "POST", security.clone(), slow).await;
+    let second = v["id"].as_str().unwrap().to_string();
+    let plain: serde_json::Value = serde_json::from_str(&config(1, "1s")).unwrap();
+    let (_, t) = call(&c, "POST", format!("{base}/api/tests"), plain).await;
+    let id = t["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&c, "POST", security.clone(), ask.clone()).await.0,
+        409,
+        "not during a load test"
+    );
+    let v = wait_check(&c, &base, &second).await;
+    assert_eq!(v["status"], "failed");
+    assert!(
+        v["error"].as_str().unwrap().starts_with("Stopped so that"),
+        "{v}"
+    );
+    let t = wait_done(&c, &base, &id).await;
+    assert_eq!(t["status"], "finished", "{t}");
+
+    // The tested server is offered for a check, which nobody started.
+    let o = json(&c, "GET", format!("{options}?test={id}"), None).await;
+    assert_eq!(o["servers"][0]["address"], target.url(), "{o}");
+    let list = json(&c, "GET", security.clone(), None).await;
+    let ids: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [second.as_str(), first.as_str()]);
+    assert_eq!(list[1]["found"], 2);
+
+    let gone = format!("{security}/{first}");
+    assert_eq!(
+        call(&c, "DELETE", gone.clone(), serde_json::Value::Null)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(call(&c, "GET", gone, serde_json::Value::Null).await.0, 404);
+}

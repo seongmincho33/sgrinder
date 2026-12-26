@@ -80,8 +80,19 @@ export type HintId =
   | 'api_docs_visible'
   | 'version_visible'
   | 'old_version'
+  // Only from the security check of a tested server
+  | 'remote_open'
+  | 'admin_open'
+  | 'plain_http'
+  | 'cert_expired'
+  | 'cert_expiring'
+  | 'cert_name'
+  | 'cert_untrusted'
+  | 'old_tls'
+  | 'missing_headers'
+  | 'cookie_flags'
 
-/** Something worth checking that the scan saw anyway. Never proof of a hole. */
+/** Something worth checking that a scan or a security check saw. Never proof of a hole. */
 export interface SecurityHint {
   id: HintId
   level: 'check' | 'note'
