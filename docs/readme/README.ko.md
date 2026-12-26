@@ -1,0 +1,116 @@
+# sgrinder
+
+[English](../../README.md) | **한국어** | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+[![CI](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml/badge.svg)](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml)
+
+**이미 가진 장비로, 믿을 수 있는 숫자를 얻는 분산 HTTP 부하 테스트 도구입니다.**
+
+sgrinder는 Rust로 만든 부하 테스트 도구입니다. 테스트를 Lua로 작성해 바이너리 하나로 실행하거나, 웹 화면에서 여러 에이전트로 실행하고 결과를 실시간으로 볼 수 있습니다. [nGrinder](https://github.com/naver/ngrinder)에서 영감을 받았습니다.
+
+## 왜 sgrinder인가
+
+- **정확합니다.** 자체 테스트에서 sgrinder가 보고한 요청 수와 에러 수는 대상 서버가 직접 센 값과 모두 일치했습니다. 가상 사용자 400명이 쉬지 않고 요청할 때도 지연시간은 서버가 잰 값과 약 0.3ms 차이였습니다.
+- **가볍습니다.** 코어 하나로 가상 사용자 100명을 최대 속도로 돌릴 때 메모리를 26MB 썼습니다. 설치하거나 튜닝할 JVM이 없습니다.
+- **테스트가 반드시 끝납니다.** 응답 없는 서버나 무한 루프에 빠진 스크립트도 테스트를 붙잡지 못합니다. 컨트롤러와 연결이 끊긴 에이전트는 부하를 멈춥니다.
+- **잘못된 테스트는 빨리, 분명하게 실패합니다.** 준비 단계가 계속 실패하면 바로 멈춥니다. 연결 에러, 타임아웃, HTTP 에러, 스크립트 에러를 따로 집계합니다.
+- **백분위가 진짜입니다.** 에이전트가 히스토그램 전체를 보내고 컨트롤러가 합칩니다. p95와 p99는 평균의 평균이 아닙니다.
+
+## 다른 도구와 비교
+
+2026-12-18에 4코어 머신 한 대에서 다섯 도구로 같은 시나리오를 실행했습니다. 초당 요청 수는 높을수록, p99는 참값에 가까울수록, 나머지는 낮을수록 좋습니다.
+
+| | sgrinder | Gatling | k6 | JMeter | Locust |
+|---|---|---|---|---|---|
+| 사용자 400명일 때 p99 지연시간 (참값 100ms) | **100.35 ms** | 103 ms | 115.16 ms | 104 ms | **100 ms** |
+| CPU 시간, 사용자 2,000명 60초 | **13.3 s** | 18.7 s | 19.9 s | 28.5 s | 19.4 s |
+| 메모리, 사용자 100명 최대 속도 | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
+| 코어 하나의 초당 요청 수 | 24,345 | **60,819** | 12,627 | 12,636 | 8,920 |
+| 메모리, 사용자 10,000명 | 1,609 MB | **429 MB** | 2,586 MB | 2,196 MB | 445 MB |
+
+코어당 처리량과 사용자 10,000명일 때의 메모리는 Gatling이 앞섭니다. 이 수치는 sgrinder 커밋 `f27a022` 기준입니다. 그 뒤 사용자 10,000명일 때의 메모리는 절반쯤으로 줄었고, 엔진 개선도 계속하고 있습니다. [벤치마크 상세와 한계 (영어)](../benchmarks.md)
+
+## 빠른 시작
+
+### Docker로 웹 화면 띄우기
+
+Docker와 Compose가 필요합니다.
+
+```bash
+git clone https://github.com/seongmincho33/sgrinder.git
+cd sgrinder
+docker compose --profile demo up -d --build --scale agent=3
+```
+
+<http://localhost:7777>을 열고 `examples/basic.lua` 스크립트로 테스트를 만들어 시작하세요. demo 프로필에 연습용 서버가 들어 있어서 실제 시스템을 건드리지 않고 모든 기능을 써 볼 수 있습니다.
+
+컨트롤러에는 아직 로그인이 없습니다. 7777 포트는 믿을 수 있는 네트워크에서만 여세요.
+
+### 명령줄
+
+[Rust 툴체인](https://rustup.rs)과 C 컴파일러가 필요합니다. 아래 예는 터미널 하나에서 연습용 서버를 띄우고, 다른 터미널에서 가상 사용자 200명으로 1분 동안 테스트합니다.
+
+```bash
+cargo build --release
+
+# Terminal 1: a practice server
+./target/release/sgrinder target
+
+# Terminal 2: 200 virtual users for one minute
+./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+```
+
+## 테스트 작성
+
+`init`은 가상 사용자마다 한 번, `run`은 테스트가 끝날 때까지 반복 실행됩니다. `check`에 응답을 넘기면 실패한 응답이 샘플로 남습니다.
+
+```lua
+options = { vusers = 50, duration = "30s", ramp_up = "5s" }
+
+local users = data.csv("users.csv")          -- columns: id,password
+
+function init(vu)                            -- once per virtual user
+  vu.user = users:for_vu(vu)
+end
+
+function run(vu)                             -- repeated until the test ends
+  local res = http.post(env.BASE_URL .. "/login", json.encode(vu.user), {
+    name = "login",
+    headers = { ["content-type"] = "application/json" },
+  })
+  check(res.status == 200, "login ok", res)  -- failed responses are kept as samples
+  sleep(1)
+end
+```
+
+```bash
+./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+```
+
+`--rate 500`을 붙이면 서버가 아무리 느려져도 초당 500번씩 반복을 시작합니다. 자세한 내용은 [스크립트 문서](../guide.ko.md#스크립트-lua-54)에 있습니다.
+
+## 주요 기능
+
+- **웹 화면:** 리비전이 남는 스크립트 편집기, 실시간 차트, 리포트, 예약 실행, 실행 결과 나란히 비교.
+- **합격 기준:** 에러율과 p95 목표를 정하고, 넘으면 테스트를 자동으로 멈춥니다.
+- **스크립트 가져오기:** URL, `curl` 명령, HAR 파일로 시작할 수 있습니다.
+- **간단한 에이전트:** 에이전트가 컨트롤러로 나가는 연결만 쓰므로, 포트를 열지 않아도 NAT와 방화벽 뒤에서 동작합니다.
+- **원하면 AI도:** 내 Claude API 키로 쓰는 AI 도우미와, Claude Code나 Cursor 같은 도구를 위한 MCP 서버가 있습니다. 트래픽을 보내는 작업은 사람이 승인해야 실행됩니다.
+
+## 현재 상태
+
+sgrinder는 아직 초기 버전(0.1.0)이니 스테이징 시스템에서 먼저 써 보세요. 아직 없는 기능은 다음과 같습니다.
+
+- HTTP/1.1 이외의 프로토콜 (HTTP/2, gRPC, WebSocket 등)
+- 사용자 계정과 권한
+- 대상 서버 모니터링
+- Prometheus 내보내기
+
+## 더 알아보기
+
+- [가이드](../guide.ko.md): 배포, 설정, 스크립트 문서, AI와 MCP
+- [벤치마크 (영어)](../benchmarks.md): 측정 방법, 전체 결과, 다른 도구가 앞선 항목
+
+버그, 틀린 수치, 어색한 번역을 발견하면 어떤 언어로든 [이슈](https://github.com/seongmincho33/sgrinder/issues)를 남겨 주세요.
+
+직접 소유하거나 테스트 허가를 받은 시스템에만 사용하세요.
