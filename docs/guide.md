@@ -1,0 +1,181 @@
+# sgrinder guide
+
+**English** | [한국어](guide.ko.md)
+
+This guide covers deployment, scripts and AI connections in more detail than the [README](../README.md). For accuracy and speed measurements, see [benchmarks.md](benchmarks.md).
+
+## Design principles
+
+- **A test always ends.** When time is up, no new iterations start. Requests in flight get `graceful_stop` to finish, then they are cut off. An unresponsive server or an endless loop in a script cannot hold a test open.
+- **A broken test ends early.** If `init` fails for the first 5 virtual users with no success, or for all of them, the test ends as `init_failed` with exit code 1. A wrong login password does not cost you minutes of an empty test.
+- **Errors are sorted, not hidden.** Connection failures, timeouts, HTTP 4xx/5xx and script errors are counted separately. New script errors are shown while the test runs. No error kills the process.
+- **Statistics stay correct.** Percentiles come from merged HDR histograms, never from averaging percentiles.
+- **Setup is simple.** One binary, no configuration file.
+
+## Docker Compose
+
+There is one **controller** (web UI, script storage, results) and any number of **agents** that generate load.
+
+```bash
+docker compose up -d --build --scale agent=3          # http://localhost:7777
+docker compose --profile demo up -d --scale agent=3   # also starts a practice server (target:8080)
+docker compose logs -f controller
+docker compose down                                   # data stays in the sgrinder-data volume
+```
+
+- One image (`sgrinder:local`, about 50 MB) serves every role: `serve`, `agent`, `target` and `run`.
+- An agent opens a single outgoing WebSocket to the controller's port 7777. Nothing has to be open on the agent's side, so it can sit behind a firewall or NAT.
+- Agents send a histogram for every second and the controller merges them, so p95 and p99 stay correct with any number of agents.
+- An agent that loses its controller stops its test at once. Load never continues unattended.
+
+### Agents on other servers
+
+On a machine close to the system under test:
+
+```bash
+# Copy the image over (run this where the controller is)
+docker save sgrinder:local | ssh load-01 docker load
+# Or check out the repository on that machine and build with --build
+SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
+  docker compose -f compose.agent.yml up -d --scale agent=4
+```
+
+An agent's region lets you pick agents by location when you create a test. To name an agent, start it with `--name` or `SGRINDER_AGENT_NAME` (default: the host name). With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, a new agent gets no work until you approve it on the Agents screen.
+
+### Without Docker
+
+Build the web UI once with `cd web && npm ci && VITE_API=http npm run build`, then:
+
+```bash
+sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
+sgrinder agent --controller http://127.0.0.1:7777 --region seoul
+```
+
+| Environment variable | Command | Meaning |
+|---|---|---|
+| `SGRINDER_LISTEN` | serve | Address to listen on (default `127.0.0.1:7777`; the image uses `0.0.0.0:7777`) |
+| `SGRINDER_WEB_DIR` | serve | Folder with the built web UI. Without it, only the API is served |
+| `SGRINDER_DATA_DIR` | serve | Where scripts and finished tests are stored. Without it, they are kept in memory only |
+| `SGRINDER_REQUIRE_APPROVAL` | serve | New agents need approval |
+| `SGRINDER_SECRET_KEY` | serve | Key that encrypts the stored Claude API key. Without it, `data/secret.key` is generated |
+| `SGRINDER_CONTROLLER` | agent | Controller address |
+| `SGRINDER_REGION`, `SGRINDER_AGENT_NAME` | agent | Region and name |
+| `SGRINDER_NO_DISCOVERY` | agent | Refuse nearby-server discovery |
+
+### What the controller does not do yet
+
+The web UI accepts these settings, but they have no effect yet: pinning a target host to an IP address, `param`, mean time to first byte (shown as 0), target server monitoring, and agent auto-update. The engine only supports a linear ramp-up, so a stepped ramp-up is converted to the total time it takes to start every virtual user.
+
+Results are saved to `data/tests/*.json` when a test ends. If the controller restarts during a test, that test is recorded as failed.
+
+## Scripts (Lua 5.4)
+
+```lua
+options = {
+  vusers = 50,          -- number of virtual users
+  duration = "30s",     -- length of the test
+  ramp_up = "5s",       -- start virtual users evenly over this time
+  -- iterations = 100,  -- iterations per virtual user (optional)
+  -- rate = 500,        -- start run() 500 times per second (vusers = maximum workers)
+  -- graceful_stop = "5s", timeout = "30s", insecure = false
+}
+
+function init(vu)       -- optional: once per virtual user (log in, for example)
+end
+
+function run(vu)        -- required: repeated until the test ends
+  local res = http.get("http://127.0.0.1:8080/", { name = "home" })
+  check(res.status == 200, "home returns 200")
+
+  local r2 = http.post("http://127.0.0.1:8080/orders", json.encode({ id = vu.id }), {
+    name = "create order",
+    headers = { ["content-type"] = "application/json" },
+  })
+  local data = json.decode(r2.body)
+  sleep(0.1)
+end
+```
+
+| API | Description |
+|---|---|
+| `http.get/head/delete(url, opts)` | `opts`: `name`, `headers`, `timeout` (seconds), `discard_body` |
+| `http.post/put/patch(url, body, opts)` | Same options |
+| `http.request{method=, url=, body=, ...}` | Any method |
+| Response | `status` (0 on failure), `ok`, `body`, `headers`, `size`, `duration_ms`, `error` |
+| `check(condition, name, res)` | Counts the pass rate and returns the condition as a boolean. If you pass `res`, a failed check keeps that request and response as a sample |
+| `sleep(seconds)` | Waits without blocking a thread |
+| `json.encode / json.decode` | JSON conversion. JSON `null` becomes `nil` |
+| `json.null` | Sends an explicit `null` |
+| `json.array(t)` | Sends an empty table as `[]` instead of `{}` (`json.array()` is an empty array) |
+| `url.encode(s)` | Percent-encodes a query value |
+| `vu.id`, `vu.iteration` | Virtual user number and current iteration number |
+| `env.NAME` | Read-only variable, set with `-e NAME=value` on the command line, or in the web UI as a global variable, a secret, or an override for one test. `nil` if missing |
+| `data.csv(path)`, `data.text`, `data.json` | Reads a file next to the script once and shares it with all virtual users. A CSV row is a table keyed by the header line |
+
+For a data set `d`: `#d` is its size, `d:get(i)` returns one row, `d:random()` a random row, and `d:for_vu(vu)` a fixed row for each virtual user. `d:next()` returns rows in order and splits them between agents so they do not overlap.
+
+```lua
+local users = data.csv("resources/users.csv")   -- id,password
+function init(vu) vu.user = users:for_vu(vu) end
+function run(vu)
+  local r = http.post(env.BASE_URL .. "/login", json.encode(vu.user),
+    { headers = { authorization = "Bearer " .. env.API_TOKEN } })
+  check(r.status == 200, "login ok", r)
+end
+```
+
+- **Arrival rate** (`rate`, or `--rate 500`): starts N iterations per second even when the server slows down. If every virtual user is busy, the iteration is counted as "could not start" instead of waiting. This avoids coordinated omission.
+- **Failure samples:** failed requests keep their request and response headers and the first 4 KB of the body, up to 5 for each request name and error and 200 in total. Secrets and headers such as `authorization` and `cookie` are masked with `••••`.
+- **Automatic stop** (web UI): stops the test when it breaks its goal for error rate or p95 over the last N seconds (default 10, from 3 to 120), and records the reason in the report.
+
+A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
+
+## AI assistant (Claude)
+
+The assistant at the bottom right of the web UI uses the Claude API. Add your Claude API key in [Settings](http://localhost:7777/settings) to turn it on.
+
+- It can look up tests, agents and scripts, explain live statistics and reports, write and validate scripts, and start and stop tests.
+- It receives the screen and test you are looking at, so you can simply ask "What does this result mean?"
+- You choose the Claude model in Settings.
+- **It cannot send real traffic on its own.** Saving a script (which registers a target), validating a script and starting a test all need your approval. The approval card shows the target server and load size that the controller read from the script itself, and you must confirm that you are allowed to test that server.
+- Your API key stays on the controller, encrypted with ChaCha20-Poly1305 in `data/assistant.json`. The browser only ever receives its last 4 characters.
+- The controller has no login yet. Anyone who can open the web UI can use the assistant with your key, so only expose it on a network you trust.
+
+## Connect other AI tools (MCP)
+
+Tools such as Claude Code, Claude Desktop and Cursor can use sgrinder through `POST /mcp` (Streamable HTTP). Issue an API token in the MCP section of Settings to turn it on. You can copy the configuration for each client there.
+
+```bash
+claude mcp add --transport http sgrinder http://localhost:7777/mcp --header "Authorization: Bearer sgr_..."
+```
+
+- It offers the same tools as the assistant: lookups, saving and validating scripts, starting and stopping tests, and nearby-server discovery.
+- Actions that send load show an approval card in the web UI and run only after a person approves. If nobody approves within 45 seconds, the client gets an `approval_id` and can ask for the result with `check_approval`. The request is cancelled after 15 minutes.
+- Clients using MCP 2026-07-28 (stateless, `server/discover`) and 2025-03-26 to 2025-11-25 (`initialize`) are supported. Tokens are stored only as SHA-256 hashes in `data/mcp.json`.
+
+## Find nearby servers
+
+From the Agents screen, an agent can look for web servers on its own private network and suggest test targets with a starter script. It checks common web ports (80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000) at 50 checks per second, then reads the home page, health check and OpenAPI document of servers that answer. It uses no cloud API, so it works the same on any provider.
+
+- It is off by default. Once on, it still shows the range, ports and speed and asks you before every scan.
+- Only private IPv4 ranges (10/8, 172.16/12, 192.168/16) are allowed, up to a /22 at a time. The default is the agent's own /24. The controller and the agent both check this. Only GET requests are sent.
+- An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
+- An agent inside a Docker bridge network cannot see the server's real range. Enter the private range yourself, for example `10.0.1.0/24`.
+
+## Code layout
+
+```
+crates/engine      load generation engine (library)
+  options.rs       test options and validation
+  script.rs        a Lua VM per virtual user; http, check, sleep and json APIs
+  runner.rs        ramp-up, per-second statistics, two-step stop (graceful, then hard)
+  stats.rs         sharded HDR histogram recorder
+  target.rs        practice HTTP server
+crates/controller  controller (`serve`: web UI and API) and agent (`agent`)
+  server.rs        API, work distribution, histogram merging
+  agent.rs         connects to the controller and runs the engine
+  protocol.rs      messages between agents and the controller
+  scripts.rs       script storage with revisions
+crates/cli         the `sgrinder` command
+web                web UI (React, TypeScript)
+```

@@ -1,0 +1,122 @@
+# sgrinder
+
+[English](../../README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | **简体中文** | [Español](README.es.md) | [Português](README.pt-BR.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+[![CI](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml/badge.svg)](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml)
+
+**分布式 HTTP 负载测试工具：用您现有的硬件，得到可以信赖的数据。**
+
+sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写测试，通过单个可执行文件运行，也可以在 Web 界面中调度多个代理运行，并实时查看结果。它的灵感来自 [nGrinder](https://github.com/naver/ngrinder)。
+
+![Web 界面中的测试报告：全部目标达成，平均每秒 2,595 个请求，p95 为 74.2 ms](../images/report.png)
+
+## 为什么选择 sgrinder
+
+- **准确。** 在我们的测试中，sgrinder 报告的请求数和错误数与目标服务器自己的计数完全一致。即使 400 个虚拟用户不间断地发送请求，延迟与服务器自身计时的差距也只有约 0.3 ms。
+- **轻量。** 在单个核心上全速运行 100 个虚拟用户，只占用 26 MB 内存。无需安装或调优 JVM。
+- **测试一定会结束。** 无响应的服务器或陷入死循环的脚本都不会让测试一直挂着。代理与控制器断开连接后，会停止发送负载。
+- **尽早失败，原因清楚。** 如果准备步骤一直失败，测试会立即停止。连接错误、超时、HTTP 错误和脚本错误分别统计。
+- **百分位数真实可靠。** 代理发送完整的直方图，由控制器合并，因此 p95 和 p99 绝不是“平均值的平均值”。
+
+## 与其他工具的比较
+
+2026-12-18，我们在同一台 4 核机器上用五款工具运行了相同的场景。每秒请求数越高越好，p99 越接近真实值越好，其余各项越低越好。
+
+| | sgrinder | Gatling | k6 | JMeter | Locust |
+|---|---|---|---|---|---|
+| 400 个用户时的 p99 延迟（真实值：100 ms） | **100.35 ms** | 103 ms | 115.16 ms | 104 ms | **100 ms** |
+| CPU 时间，2,000 个用户运行 60 秒 | **13.3 s** | 18.7 s | 19.9 s | 28.5 s | 19.4 s |
+| 内存，100 个用户全速运行 | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
+| 单核每秒请求数 | 24,345 | **60,819** | 12,627 | 12,636 | 8,920 |
+| 内存，10,000 个用户 | 1,609 MB | **429 MB** | 2,586 MB | 2,196 MB | 445 MB |
+
+在单核吞吐量和 10,000 个用户时的内存占用上，Gatling 更胜一筹。以上数据对应 sgrinder 提交 `f27a022`。此后，10,000 个用户时的内存占用已降低约一半，引擎的改进也仍在进行。[基准测试详情与局限（英文）](../benchmarks.md)
+
+## 快速开始
+
+### 使用 Docker 运行 Web 界面
+
+需要 Docker 和 Compose。
+
+```bash
+git clone https://github.com/seongmincho33/sgrinder.git
+cd sgrinder
+docker compose --profile demo up -d --build --scale agent=3
+```
+
+打开 <http://localhost:7777>，用脚本 `examples/basic.lua` 创建测试并启动。demo 配置自带一个练习服务器，因此您无需接触真实系统就能试用全部功能。
+
+控制器目前还没有登录功能。请只在可信的网络中开放 7777 端口。
+
+### 命令行
+
+需要 [Rust 工具链](https://rustup.rs)和 C 编译器。下面的例子在第一个终端启动练习服务器，在第二个终端用 200 个虚拟用户测试一分钟。
+
+```bash
+cargo build --release
+
+# Terminal 1: a practice server
+./target/release/sgrinder target
+
+# Terminal 2: 200 virtual users for one minute
+./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+```
+
+## 编写测试
+
+`init` 对每个虚拟用户执行一次，`run` 会重复执行，直到测试结束。把响应传给 `check` 后，失败的响应会作为样本保留下来。
+
+```lua
+options = { vusers = 50, duration = "30s", ramp_up = "5s" }
+
+local users = data.csv("users.csv")          -- columns: id,password
+
+function init(vu)                            -- once per virtual user
+  vu.user = users:for_vu(vu)
+end
+
+function run(vu)                             -- repeated until the test ends
+  local res = http.post(env.BASE_URL .. "/login", json.encode(vu.user), {
+    name = "login",
+    headers = { ["content-type"] = "application/json" },
+  })
+  check(res.status == 200, "login ok", res)  -- failed responses are kept as samples
+  sleep(1)
+end
+```
+
+```bash
+./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+```
+
+加上 `--rate 500` 后，无论服务器变得多慢，每秒都会启动 500 次迭代。详见[脚本参考（英文）](../guide.md#scripts-lua-54)。
+
+## 主要功能
+
+- **Web 界面：** 带版本记录的脚本编辑器、实时图表、报告、定时运行，以及多次运行结果的并排比较。
+- **通过或失败：** 为错误率和 p95 设定目标，超出目标时自动停止测试。
+- **导入脚本：** 可以从 URL、`curl` 命令或 HAR 文件开始。
+- **代理部署简单：** 代理只需主动连接控制器，因此无需开放端口，在 NAT 和防火墙后也能工作。
+- **可选的 AI 功能：** 提供使用您自己的 Claude API 密钥的助手，以及面向 Claude Code、Cursor 等工具的 MCP 服务器。任何会发送流量的操作都必须经人工批准。
+
+## 当前状态
+
+sgrinder 还很年轻（版本 0.1.0），请先在预发布环境中试用。以下功能尚未提供：
+
+- HTTP/1.1 以外的协议（如 HTTP/2、gRPC 和 WebSocket）
+- 用户账号和权限
+- 目标服务器监控
+- 导出到 Prometheus
+
+## 了解更多
+
+- [指南（英文）](../guide.md)：部署、设置、脚本参考、AI 与 MCP
+- [基准测试（英文）](../benchmarks.md)：测试方法、完整结果，以及其他工具领先的项目
+
+发现了错误、不准确的数据或不通顺的翻译？欢迎用任何语言[提交 issue](https://github.com/seongmincho33/sgrinder/issues)。
+
+请只测试您自己拥有或已获得测试许可的系统。
+
+## 许可证
+
+[Apache License 2.0](../../LICENSE)
