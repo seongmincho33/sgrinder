@@ -132,6 +132,24 @@ end
 
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
 
+## Use it in CI
+
+`sgrinder run` ends with an exit code, so a pipeline can stop on a bad result.
+
+```bash
+sgrinder run login.lua -q --max-error-rate 0.5 --max-p95 300ms --min-rps 200 --out report.json
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every goal was met |
+| 99 | A goal was missed, or the test sent no request |
+| 1 | The test could not run (a script error, or `init` kept failing) |
+
+- The goals are `--max-error-rate` (percent), `--max-p95`, `--max-p99` and `--min-rps`. The error rate is always checked and its default limit is 1%. Turn it off with `--max-error-rate 100`.
+- `report.json` holds `passed` and the result of each goal.
+- A failed `check` is shown in the report but does not change the exit code.
+
 ## AI assistant (Claude)
 
 The assistant at the bottom right of the web UI uses the Claude API. Add your Claude API key in [Settings](http://localhost:7777/settings) to turn it on.

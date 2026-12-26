@@ -130,6 +130,24 @@ end
 
 요청 이름을 주지 않으면 `메서드 + 쿼리 뺀 URL`을 씁니다. 이름은 최대 500개까지 따로 집계하고 넘치면 `(other)`로 묶어서, 동적 URL 때문에 메모리가 늘지 않습니다.
 
+## CI에서 쓰기
+
+`sgrinder run`은 결과를 종료 코드로 알려 주므로, 결과가 나쁘면 파이프라인을 멈출 수 있습니다.
+
+```bash
+sgrinder run login.lua -q --max-error-rate 0.5 --max-p95 300ms --min-rps 200 --out report.json
+```
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 목표를 모두 지킴 |
+| 99 | 목표를 못 지켰거나, 요청을 한 건도 보내지 않음 |
+| 1 | 테스트를 실행하지 못함 (스크립트 오류, `init` 연속 실패) |
+
+- 목표는 `--max-error-rate`(%), `--max-p95`, `--max-p99`, `--min-rps`입니다. 에러율은 항상 확인하고 기본 한도는 1%입니다. 끄려면 `--max-error-rate 100`을 씁니다.
+- `report.json`에 `passed`와 목표별 결과가 들어갑니다.
+- 실패한 `check`는 리포트에 나오지만 종료 코드는 바꾸지 않습니다.
+
 ## AI 도우미 (Claude)
 
 웹 화면 오른쪽 아래의 **AI 도우미**는 Claude API 로 동작합니다. [설정](http://localhost:7777/settings)에서 Claude API 키를 넣으면 어느 화면에서나 쓸 수 있습니다.
