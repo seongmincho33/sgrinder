@@ -8,6 +8,8 @@
 
 sgrinder is an open source load testing tool written in Rust. You write tests in Lua, run them from one binary or from a web UI with many agents, and read the results live. It is inspired by [nGrinder](https://github.com/naver/ngrinder).
 
+![Report of a finished test in the web UI: all goals met, 2,595 requests per second on average, p95 of 74.2 ms](docs/images/report.png)
+
 ## Why sgrinder
 
 - **Accurate.** In our tests, every request and error sgrinder reported matched the target server's own count. Latency stayed within about 0.3 ms of the server's own timing, even with 400 busy virtual users.

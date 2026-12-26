@@ -8,6 +8,8 @@
 
 sgrinder ist ein in Rust geschriebenes Werkzeug für Lasttests. Sie schreiben Tests in Lua, starten sie mit einer einzigen Programmdatei oder über eine Weboberfläche mit mehreren Agenten und verfolgen die Ergebnisse live. Vorbild ist [nGrinder](https://github.com/naver/ngrinder).
 
+![Bericht eines abgeschlossenen Tests in der Weboberfläche: alle Ziele erreicht, im Schnitt 2.595 Anfragen pro Sekunde, p95 von 74,2 ms](../images/report.png)
+
 ## Warum sgrinder
 
 - **Genau.** In unseren Tests stimmten alle von sgrinder gemeldeten Anfragen und Fehler mit der Zählung des Zielservers überein. Die Latenz lag nur etwa 0,3 ms über der eigenen Messung des Servers, selbst bei 400 virtuellen Nutzern ohne Pause.

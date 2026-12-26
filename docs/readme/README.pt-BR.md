@@ -8,6 +8,8 @@
 
 O sgrinder é uma ferramenta de testes de carga escrita em Rust. Você escreve os testes em Lua, executa com um único binário ou por uma interface web com vários agentes, e acompanha os resultados ao vivo. Ele é inspirado no [nGrinder](https://github.com/naver/ngrinder).
 
+![Relatório de um teste concluído na interface web: todas as metas cumpridas, média de 2.595 requisições por segundo, p95 de 74,2 ms](../images/report.png)
+
 ## Por que usar o sgrinder
 
 - **Preciso.** Em nossos testes, todas as requisições e todos os erros informados pelo sgrinder bateram com a contagem do próprio servidor. A latência ficou a cerca de 0,3 ms da medida pelo servidor, mesmo com 400 usuários virtuais enviando sem pausa.
