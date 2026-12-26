@@ -9,6 +9,7 @@
 //! again here, whatever the controller asked for) or to the agent's own computer. Which
 //! devices exist and what looks blocked is read from the same attempts ([`presence`]).
 
+use super::flaws::{self, Software};
 use super::net::{check_scan_range, Vantage};
 use super::presence::{self, Answer, Answers};
 use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, Reach, ScanRequest, Service};
@@ -316,6 +317,7 @@ struct Resp {
     status: u16,
     server: Option<String>,
     content_type: Option<String>,
+    software: Vec<Software>,
     body: Vec<u8>,
     latency_ms: f64,
 }
@@ -332,6 +334,10 @@ async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, 
             .map(|s| s.chars().take(120).collect::<String>())
     };
     let (server, content_type) = (h("server"), h("content-type"));
+    let mut software = vec![];
+    for text in [&server, &h("x-powered-by")].into_iter().flatten() {
+        flaws::merge(&mut software, flaws::from_header(text));
+    }
     let status = r.status().as_u16();
     let mut body = vec![];
     while let Ok(Some(chunk)) = r.chunk().await {
@@ -341,10 +347,12 @@ async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, 
             break;
         }
     }
+    flaws::merge(&mut software, flaws::from_page(&body));
     Ok(Resp {
         status,
         server,
         content_type,
+        software,
         body,
         latency_ms,
     })
@@ -387,6 +395,7 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
         this_computer: false,
         reach: Reach::Network,
         actuator: vec![],
+        software: vec![],
     };
     if connect_only(port).is_some() {
         return svc;
@@ -401,6 +410,7 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
                 svc.status = Some(r.status);
                 svc.title = html_title(&r.body);
                 svc.server = r.server;
+                svc.software = r.software;
                 svc.content_type = r.content_type;
                 svc.latency_ms = Some(round1(r.latency_ms));
                 break;
@@ -416,6 +426,8 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
     }
     for path in HEALTH_PATHS {
         if let Ok(r) = get(client, &format!("{}{path}", svc.base_url), 4096).await {
+            // An error page often names the program behind a proxy.
+            flaws::merge(&mut svc.software, r.software);
             if (200..300).contains(&r.status) {
                 svc.health.push(PathProbe {
                     path: path.to_string(),

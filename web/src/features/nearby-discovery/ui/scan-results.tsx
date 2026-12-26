@@ -44,7 +44,7 @@ function CheckSummary({ scan, onSelect }: { scan: Scan; onSelect(key: string): v
   )
 }
 
-export function ScanResults({ id, agents, onAsk }: { id: string; agents: DiscoveryOverview['agents']; onAsk(text: string): void }) {
+export function ScanResults({ id, agents, flawsDate, onAsk }: { id: string; agents: DiscoveryOverview['agents']; flawsDate: string; onAsk(text: string): void }) {
   const scan = useScan(id)
   const [selected, setSelected] = useState<string | null>(null)
   const detail = useRef<HTMLDivElement>(null)
@@ -83,7 +83,7 @@ export function ScanResults({ id, agents, onAsk }: { id: string; agents: Discove
         </div>
       </Card>
       <div ref={detail} className="discovery__chosen">
-        {svc && <ServerDetail key={doorKey(svc)} svc={svc} onAsk={onAsk} />}
+        {svc && <ServerDetail key={doorKey(svc)} svc={svc} flawsDate={flawsDate} onAsk={onAsk} />}
         {quiet && <DeviceDetail key={quiet.ip} host={quiet} ports={s.ports} />}
       </div>
     </>

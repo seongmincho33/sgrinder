@@ -10,7 +10,7 @@
 //! Hardware addresses stay on the agent: they identify a person's device.
 
 use super::net::{Cidr, Vantage};
-use super::{Device, Evidence, Presence};
+use super::{Device, Evidence, Known, Presence};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::net::Ipv4Addr;
@@ -135,9 +135,43 @@ pub fn on_link(hosts: &[Ipv4Addr], from: &Vantage) -> HashSet<Ipv4Addr> {
         .collect()
 }
 
-/// Reads the ARP table of the agent's computer. Empty when it can't be read.
+/// Which of these addresses the agent's computer knows. Empty when it can't be read.
 pub async fn neighbors(wanted: &HashSet<Ipv4Addr>) -> BTreeSet<Ipv4Addr> {
-    let text = if cfg!(target_os = "linux") {
+    let text = arp_table().await.unwrap_or_default();
+    parse_arp(&text, |ip| wanted.contains(&ip))
+}
+
+/// Counts the devices the agent's computer already knows on its networks, without sending
+/// anything. Only the number leaves the agent, no address and no name.
+pub async fn count_known(from: &Vantage) -> Known {
+    let nets: Vec<Cidr> = from
+        .networks
+        .iter()
+        .filter(|n| !n.container)
+        .filter_map(|n| Cidr::parse(&n.cidr).ok())
+        .collect();
+    if from.docker_host || (nets.is_empty() && !from.networks.is_empty()) {
+        return Known::Container;
+    }
+    if nets.is_empty() {
+        return Known::NoNetwork;
+    }
+    let Some(text) = arp_table().await else {
+        return Known::Unreadable;
+    };
+    let found = parse_arp(&text, |ip| {
+        !from.own.contains(&ip) && nets.iter().any(|n| n.contains(ip) && !n.is_edge(ip))
+    });
+    let routers = found.iter().filter(|ip| ip.octets()[3] == 1).count();
+    Known::Counted {
+        devices: (found.len() - routers) as u64,
+        router: routers > 0,
+    }
+}
+
+/// The ARP table of the agent's computer as text. `None` when it can't be read.
+async fn arp_table() -> Option<String> {
+    if cfg!(target_os = "linux") {
         tokio::fs::read_to_string("/proc/net/arp").await.ok()
     } else {
         // macOS and Windows only offer it through their own tool.
@@ -148,15 +182,16 @@ pub async fn neighbors(wanted: &HashSet<Ipv4Addr>) -> BTreeSet<Ipv4Addr> {
             .kill_on_drop(true)
             .output();
         match tokio::time::timeout(Duration::from_secs(5), run).await {
-            Ok(Ok(o)) => Some(String::from_utf8_lossy(&o.stdout).into_owned()),
+            Ok(Ok(o)) if o.status.success() => {
+                Some(String::from_utf8_lossy(&o.stdout).into_owned())
+            }
             _ => None,
         }
-    };
-    parse_arp(&text.unwrap_or_default(), wanted)
+    }
 }
 
 /// Understands `/proc/net/arp`, `arp -an` (macOS) and `arp -a` (Windows).
-fn parse_arp(text: &str, wanted: &HashSet<Ipv4Addr>) -> BTreeSet<Ipv4Addr> {
+fn parse_arp(text: &str, wanted: impl Fn(Ipv4Addr) -> bool) -> BTreeSet<Ipv4Addr> {
     let mut by_mac: HashMap<[u8; 6], BTreeSet<Ipv4Addr>> = HashMap::new();
     for line in text.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -179,7 +214,7 @@ fn parse_arp(text: &str, wanted: &HashSet<Ipv4Addr>) -> BTreeSet<Ipv4Addr> {
         .into_values()
         .filter(|ips| ips.len() < SHARED_MAC)
         .flatten()
-        .filter(|ip| wanted.contains(ip))
+        .filter(|ip| wanted(*ip))
         .collect()
 }
 
@@ -288,32 +323,40 @@ mod tests {
 
     #[test]
     fn reads_the_arp_table_of_each_system() {
-        let want: HashSet<_> = (1..=254).map(ip).collect();
+        let want = |i: Ipv4Addr| i.octets()[..3] == [192, 168, 0];
         let linux = "IP address       HW type     Flags       HW address            Mask     Device
 192.168.0.1      0x1         0x2         aa:00:00:00:00:01     *        eth0
 192.168.0.7      0x1         0x0         00:00:00:00:00:00     *        eth0
 192.168.0.8      0x1         0x0         aa:00:00:00:00:08     *        eth0
 10.0.0.1         0x1         0x2         aa:00:00:00:00:02     *        eth1
 ";
-        assert_eq!(parse_arp(linux, &want), BTreeSet::from([ip(1)]));
+        assert_eq!(parse_arp(linux, want), BTreeSet::from([ip(1)]));
         let mac = "? (192.168.0.1) at 0:1c:42:0:0:18 on en0 ifscope [ethernet]
 ? (192.168.0.9) at (incomplete) on en0 ifscope [ethernet]
 ? (192.168.0.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]
 ";
-        assert_eq!(parse_arp(mac, &want), BTreeSet::from([ip(1)]));
+        assert_eq!(parse_arp(mac, want), BTreeSet::from([ip(1)]));
         let windows = "Interface: 192.168.0.5 --- 0x4
   Internet Address      Physical Address      Type
   192.168.0.1           00-1c-42-00-00-18     dynamic
   192.168.0.255         ff-ff-ff-ff-ff-ff     static
 ";
-        assert_eq!(parse_arp(windows, &want), BTreeSet::from([ip(1)]));
+        assert_eq!(parse_arp(windows, want), BTreeSet::from([ip(1)]));
+    }
+
+    #[tokio::test]
+    async fn a_container_says_that_it_cannot_count() {
+        let inside = describe("eth0", Ipv4Addr::new(172, 18, 0, 3), 16, true);
+        let from = Vantage::new(vec![inside], Some(None));
+        assert_eq!(count_known(&from).await, Known::Container);
+        assert_eq!(count_known(&Vantage::default()).await, Known::NoNetwork);
     }
 
     #[test]
     fn ignores_a_router_that_answers_for_others() {
-        let want: HashSet<_> = (1..=254).map(ip).collect();
+        let want = |_| true;
         let line = |n: u8, m: u8| format!("192.168.0.{n} 0x1 0x2 aa:00:00:00:00:{m:02x} * eth0\n");
         let text: String = [line(1, 1), line(2, 1), line(3, 1), line(4, 4)].concat();
-        assert_eq!(parse_arp(&text, &want), BTreeSet::from([ip(4)]));
+        assert_eq!(parse_arp(&text, want), BTreeSet::from([ip(4)]));
     }
 }

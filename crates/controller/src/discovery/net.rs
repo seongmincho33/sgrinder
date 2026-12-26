@@ -69,6 +69,12 @@ impl Cidr {
         u32::from(ip) & mask(self.prefix) == u32::from(self.net)
     }
 
+    /// The network or broadcast address, which no device has.
+    pub fn is_edge(&self, ip: Ipv4Addr) -> bool {
+        let offset = (u32::from(ip) & !mask(self.prefix)) as u64;
+        self.prefix <= 30 && (offset == 0 || offset == self.size() - 1)
+    }
+
     /// Addresses a scan probes: without the network and broadcast address when the
     /// range is large enough to have them.
     pub fn hosts(&self) -> impl Iterator<Item = Ipv4Addr> {

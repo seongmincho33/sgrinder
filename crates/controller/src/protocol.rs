@@ -146,6 +146,10 @@ pub enum ToAgent {
     CancelDiscover {
         scan_id: String,
     },
+    /// Count the devices this computer already knows. Nothing is sent to the network.
+    CountNeighbors {
+        request_id: String,
+    },
 }
 
 fn yes() -> bool {

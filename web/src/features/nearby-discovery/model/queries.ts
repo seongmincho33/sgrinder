@@ -26,6 +26,15 @@ export function useScan(id: string | null) {
   })
 }
 
+/** Fetches a newer list of known flaws and compares again */
+export function useUpdateFlaws() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: discoveryApi.updateFlaws,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['discovery'] }),
+  })
+}
+
 export function useStartScan() {
   const qc = useQueryClient()
   return useMutation({

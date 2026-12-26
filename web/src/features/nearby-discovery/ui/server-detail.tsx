@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router'
 import { api, type DiscoveredService } from '@/shared/api'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { Alert, Button, Card, Term } from '@/shared/ui'
+import { FlawList } from './flaw-list'
 import { HintList } from './hint-list'
 import { LayerStack } from './layer-stack'
 
 /** What is behind one open port, and the way from there to a test. The person decides whether to take it. */
-export function ServerDetail({ svc, onAsk }: { svc: DiscoveredService; onAsk(text: string): void }) {
+export function ServerDetail({ svc, flawsDate, onAsk }: { svc: DiscoveredService; flawsDate: string; onAsk(text: string): void }) {
   const nav = useNavigate()
   const r = svc.recommendation
   const make = useMutation({
@@ -53,6 +54,7 @@ export function ServerDetail({ svc, onAsk }: { svc: DiscoveredService; onAsk(tex
               </>
             )}
           </div>
+          {svc.base_url && <FlawList svc={svc} date={flawsDate} />}
           <HintList svc={svc} onAsk={onAsk} />
         </div>
       </div>

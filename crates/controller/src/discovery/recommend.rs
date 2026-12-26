@@ -209,6 +209,7 @@ mod tests {
             this_computer: false,
             reach: Default::default(),
             actuator: vec![],
+            software: vec![],
         }
     }
 
