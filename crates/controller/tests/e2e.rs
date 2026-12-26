@@ -372,3 +372,48 @@ async fn distributed_test_merges_agents_and_can_stop() {
         assert_eq!(a["state"], "ready");
     }
 }
+
+/// What the guided tutorial does: a small test against the controller's practice API,
+/// with an agent that only knows the controller address.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn practice_server_works_from_an_agent() {
+    let base = start_controller().await;
+    tokio::spawn(run_agent(AgentConfig {
+        controller: base.clone(),
+        name: "a1".into(),
+        region: "default".into(),
+        allow_discovery: false,
+    }));
+    let c = reqwest::Client::new();
+    for _ in 0..100 {
+        let a = json(&c, "GET", format!("{base}/api/agents"), None).await;
+        if a.as_array().unwrap().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let script = "function run(vu)\n  local r = http.get(env.SGRINDER_PRACTICE_URL .. \"/products\", { name = \"products\" })\n  check(r.status == 200, \"ok\")\n  sleep(0.1)\nend\n";
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(
+            serde_json::json!({"path": "ci/test.lua", "content": script, "message": "ci"})
+                .to_string(),
+        ),
+    )
+    .await;
+    let t = json(
+        &c,
+        "POST",
+        format!("{base}/api/tests"),
+        Some(config(1, "1s")),
+    )
+    .await;
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "finished", "{t}");
+    let r = &t["report"];
+    assert!(r["total"]["count"].as_u64().unwrap() > 5, "{r}");
+    assert_eq!(r["total"]["errors"].as_u64().unwrap(), 0, "{r}");
+    assert!(r["total"]["mean_ms"].as_f64().unwrap() >= 20.0, "{r}");
+}

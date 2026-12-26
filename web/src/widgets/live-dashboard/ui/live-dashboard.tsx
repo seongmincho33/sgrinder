@@ -70,7 +70,7 @@ export function LiveDashboard({
         <Alert>{tr('liveDashboard.noNewIterationsAreStarting', { term: <Term id="graceful-stop">graceful stop</Term>, time: c?.graceful_stop })}</Alert>
       )}
 
-      <div className="run-bar" role="region" aria-label={tx('liveDashboard.runStatus')}>
+      <div className="run-bar" data-ui="run-status" role="region" aria-label={tx('liveDashboard.runStatus')}>
         <div className="run-bar__progress">
           <div className="run-bar__clock">
             <strong>{fmtClock(elapsed)}</strong>

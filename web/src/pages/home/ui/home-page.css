@@ -29,6 +29,8 @@
 .home-shortcuts kbd { grid-row: 1 / span 2; grid-column: 2; }
 
 .home-start { display: grid; gap: 14px; }
+.home-start__tutorial { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: var(--text-2); }
+.home-start__tutorial .btn { text-decoration: none; }
 .home-start ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: step; }
 .home-start li { counter-increment: step; display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); }
 .home-start li::before { content: counter(step); display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-2); font-size: 12px; font-weight: 650; color: var(--accent); }

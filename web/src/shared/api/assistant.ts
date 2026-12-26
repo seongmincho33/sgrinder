@@ -49,6 +49,8 @@ export interface PageContext {
   test_id?: string
   script_path?: string
   agent_id?: string
+  /** 튜토리얼 중이면 단계 ("5/8 start") */
+  tutorial?: string
 }
 
 export type ChatEvent =

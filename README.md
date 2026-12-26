@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 Open <http://localhost:7777>, create a test with the script `examples/basic.lua`, and start it. The demo profile includes a practice server, so you can try everything without touching a real system.
 
+New to load testing? Click **Start the tutorial** on the home page. It walks you through a first test in about 5 minutes and needs no API key.
+
 The controller has no login yet. Keep port 7777 on a network you trust.
 
 ### Command line

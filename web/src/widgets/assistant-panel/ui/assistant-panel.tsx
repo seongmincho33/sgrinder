@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ChatItems, ConfirmCard, toChatItems, useAssistantChat } from '@/features/assistant-chat'
 import { useAssistantSettings } from '@/features/assistant-settings'
+import { TutorialCard, useTutorial, type Tutorial } from '@/features/tutorial'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Button } from '@/shared/ui'
@@ -14,6 +15,9 @@ const DOCK_MIN = 1600
 /** 모든 화면 오른쪽 아래에 붙는 AI 도우미. 지금 보고 있는 화면과 테스트를 함께 알려 줍니다. */
 export function AssistantPanel() {
   const loc = useLocation()
+  const tutorial = useTutorial()
+  const settings = useAssistantSettings()
+  const canChat = API_MODE === 'http' && settings.data?.configured === true
   // 연 화면의 경로. 겹쳐 띄운(좁은 화면) 상태에서 다른 화면으로 가면 닫힌 것으로 봐서 새 화면을 가리지 않음
   const [openedAt, setOpenedAt] = useState<string | null>(null)
   const open = openedAt !== null && (openedAt === loc.pathname || innerWidth >= DOCK_MIN)
@@ -33,18 +37,19 @@ export function AssistantPanel() {
 
   return (
     <>
-      {!open && (
+      {!open && tutorial.active && <TutorialCard tutorial={tutorial} onAsk={canChat ? () => setOpen(true) : undefined} />}
+      {!open && !tutorial.active && (
         <button type="button" className="assistant-fab" onClick={() => setOpen(true)} aria-label={tx('assistantPanel.openAiAssistant')}>
           <Sparkle />
           <span className="assistant-fab__label">{tx('common.aiAssistant')}</span>
         </button>
       )}
-      {open && <Panel onClose={() => setOpen(false)} />}
+      {open && <Panel tutorial={tutorial} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function Panel({ onClose }: { onClose(): void }) {
+function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
   const loc = useLocation()
   const info = useMemo(() => pageInfo(loc.pathname, loc.search), [loc.pathname, loc.search])
   const settings = useAssistantSettings()
@@ -74,7 +79,7 @@ function Panel({ onClose }: { onClose(): void }) {
     const t = text.trim()
     if (!t || chat.busy || !ready) return
     setInput('')
-    void chat.send(t, info.context)
+    void chat.send(t, tutorial.active ? { ...info.context, tutorial: `${tutorial.index + 1}/${tutorial.total} ${tutorial.step}` } : info.context)
   }
 
   const model = settings.data?.models.find((m) => m.id === settings.data?.model)
@@ -92,6 +97,8 @@ function Panel({ onClose }: { onClose(): void }) {
           ✕
         </Button>
       </header>
+
+      <TutorialBar tutorial={tutorial} onOpen={onClose} prominent={!ready || items.length === 0} />
 
       <div className="assistant-panel__body" ref={scroller}>
         {API_MODE === 'mock' ? (
@@ -169,6 +176,22 @@ function Panel({ onClose }: { onClose(): void }) {
         </footer>
       )}
     </aside>
+  )
+}
+
+/** 튜토리얼 시작·이어 하기. 대화를 시작한 뒤에는 하던 튜토리얼이 있을 때만 보임 */
+function TutorialBar({ tutorial: t, onOpen, prominent }: { tutorial: Tutorial; onOpen(): void; prominent: boolean }) {
+  const going = t.active || t.paused
+  if (!going && !prominent) return null
+  const open = (f: () => void) => () => (onOpen(), f())
+  return (
+    <div className="assistant-panel__tutorial">
+      <span>{going ? tx('tutorial.inProgress', { n: t.index + 1, total: t.total }) : tx('tutorial.startHint')}</span>
+      {t.paused && <Button size="sm" variant="ghost" onClick={open(t.restart)}>{tx('tutorial.restart')}</Button>}
+      <Button size="sm" variant="primary" onClick={t.active ? onOpen : open(t.paused ? t.resume : t.restart)}>
+        {going ? tx('tutorial.resume') : tx('tutorial.start')}
+      </Button>
+    </div>
   )
 }
 

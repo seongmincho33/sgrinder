@@ -164,6 +164,8 @@ struct PageContext {
     test_id: Option<String>,
     script_path: Option<String>,
     agent_id: Option<String>,
+    /// Step of the guided tutorial the user is on, e.g. `5/8 start`.
+    tutorial: Option<String>,
 }
 
 impl PageContext {
@@ -184,6 +186,9 @@ impl PageContext {
         }
         if let Some(a) = &self.agent_id {
             s += &format!("\nAgent ID on screen: {a}");
+        }
+        if let Some(t) = &self.tutorial {
+            s += &format!("\nTutorial step: {t}");
         }
         s + "\n</page_context>"
     }
