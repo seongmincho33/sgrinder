@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router'
-import { ChatItems, ConfirmCard, isAssistantRunning, toChatItems, useAssistantChat } from '@/features/assistant-chat'
+import { Link, matchPath, useLocation } from 'react-router'
+import { ChatItems, ConfirmCard, isAssistantRunning, takeAsk, toChatItems, useAssistantChat, usePendingAsk } from '@/features/assistant-chat'
 import { useAssistantSettings } from '@/features/assistant-settings'
+import { InsightWatcher } from '@/features/run-insights'
 import { TutorialCard, useTutorial, type Tutorial } from '@/features/tutorial'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { usePointers } from '@/shared/screen'
 import { Alert, Button } from '@/shared/ui'
 import { pageInfo } from '../model/page-context'
+import { NoticeStack } from './notice-stack'
 import './assistant-panel.css'
 
 /** 본문을 옆으로 밀어도 본문이 1100px 이상 남는 너비. 이보다 좁으면 본문 위에 겹쳐 띄움 */
@@ -23,6 +25,10 @@ export function AssistantPanel() {
   const [openedAt, setOpenedAt] = useState<string | null>(null)
   // AI 가 답하는 중에 화면을 옮기면 따라감. 닫히면 대화가 끊김
   if (openedAt !== null && openedAt !== loc.pathname && isAssistantRunning()) setOpenedAt(loc.pathname)
+  // 다른 곳의 "AI에게 묻기" 버튼. 그 테스트 화면으로 옮긴 뒤에 엶
+  const viewing = matchPath('/tests/:id', loc.pathname)?.params.id
+  const ask = usePendingAsk()
+  if (ask && ask.testId === viewing && openedAt !== loc.pathname) setOpenedAt(loc.pathname)
   const open = openedAt !== null && (openedAt === loc.pathname || innerWidth >= DOCK_MIN)
   const setOpen = (v: boolean) => setOpenedAt(v ? loc.pathname : null)
   useEffect(() => {
@@ -40,6 +46,9 @@ export function AssistantPanel() {
 
   return (
     <>
+      <InsightWatcher viewing={viewing} />
+      {/* 튜토리얼 카드와 같은 자리라, 안내 중에는 카드만 */}
+      {!open && !tutorial.active && <NoticeStack viewing={viewing} />}
       {!open && tutorial.active && <TutorialCard tutorial={tutorial} onAsk={canChat ? () => setOpen(true) : undefined} />}
       {!open && !tutorial.active && (
         <button type="button" className="assistant-fab" onClick={() => setOpen(true)} aria-label={tx('assistantPanel.openAiAssistant')}>
@@ -47,12 +56,12 @@ export function AssistantPanel() {
           <span className="assistant-fab__label">{tx('common.aiAssistant')}</span>
         </button>
       )}
-      {open && <Panel tutorial={tutorial} onClose={() => setOpen(false)} />}
+      {open && <Panel viewing={viewing} tutorial={tutorial} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
+function Panel({ viewing, tutorial, onClose }: { viewing?: string; tutorial: Tutorial; onClose(): void }) {
   const loc = useLocation()
   const info = useMemo(() => pageInfo(loc.pathname, loc.search), [loc.pathname, loc.search])
   const settings = useAssistantSettings()
@@ -94,6 +103,17 @@ function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
     void chat.send(t, tutorial.active ? { ...info.context, tutorial: `${tutorial.index + 1}/${tutorial.total} ${tutorial.step}` } : info.context)
   }
 
+  // 버튼으로 넘어온 질문: 보낼 수 있으면 바로 보내고, 아니면 입력칸에 적어 둠
+  const ask = usePendingAsk()
+  const settled = API_MODE === 'mock' || !settings.isPending
+  useEffect(() => {
+    if (!ask || ask.testId !== viewing || !settled || !takeAsk()) return
+    if (ready && !chat.busy && !chat.confirm.length) void chat.send(ask.text, info.context)
+    // 버튼에서 넘어온 질문은 한 번만 옮겨 적음
+    // oxlint-disable-next-line react/set-state-in-effect
+    else setInput(ask.text)
+  }, [ask, viewing, settled, ready, chat, info])
+
   const model = settings.data?.models.find((m) => m.id === settings.data?.model)
 
   return (
@@ -113,6 +133,7 @@ function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
         </Button>
       </header>
 
+      <NoticeStack viewing={viewing} />
       <TutorialBar tutorial={tutorial} onOpen={onClose} prominent={!ready || items.length === 0} />
 
       <div className="assistant-panel__body" ref={scroller}>

@@ -4,7 +4,7 @@ import { defaultTestConfig, type TestConfig, type TestRun } from '@/shared/api'
 import { useAgents } from '@/entities/agent'
 import { useScriptFile, useScripts } from '@/entities/script'
 import { capacityWarnings, RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
-import { useScriptRuns, useTest } from '@/entities/test-run'
+import { applyPatch, loadShape, useScriptRuns, useTest, type TestPatch } from '@/entities/test-run'
 import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
 import { tr, tx } from '@/shared/i18n'
@@ -47,9 +47,9 @@ export interface TestPreset {
 /**
  * 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 저장합니다. 요약과 버튼은 스크롤해도 보입니다.
  * 기본 동작은 "저장"(준비됨) → 테스트 화면에서 실행/예약. 익숙한 사람은 "저장하고 바로 실행".
- * edit 를 주면 저장만 해 둔 테스트를 고칩니다.
+ * edit 를 주면 저장만 해 둔 테스트를 고칩니다. patch 는 리포트가 제안한 다음 테스트에서 바꿀 값입니다.
  */
-export function TestComposer({ from, edit, script, preset }: { from?: TestRun; edit?: TestRun; script?: string; preset?: TestPreset }) {
+export function TestComposer({ from, edit, script, patch, preset }: { from?: TestRun; edit?: TestRun; script?: string; patch?: TestPatch; preset?: TestPreset }) {
   const base = edit ?? from
   const nav = useNavigate()
   const scripts = useScripts()
@@ -58,7 +58,7 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
   const [tags, setTags] = useState(base?.tags.join(', ') ?? '')
   const [description, setDescription] = useState(base?.description ?? '')
   const [draft, setDraft] = useState<TestConfig>(() => {
-    if (base) return base.config
+    if (base) return applyPatch(base.config, patch ?? {})
     const d = defaultTestConfig(script ?? '')
     return {
       ...d,
@@ -152,6 +152,9 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
   return (
     <div className="composer" data-ui-form>
       <div className="composer__main" ref={form}>
+        {from && patch && Object.keys(patch).length > 0 && (
+          <Alert tone="info">{tx('insight.filledIn', { before: loadShape(from.config), after: loadShape(applyPatch(from.config, patch)) })}</Alert>
+        )}
         <Card>
           <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
             <Field data-ui="test-name" label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />

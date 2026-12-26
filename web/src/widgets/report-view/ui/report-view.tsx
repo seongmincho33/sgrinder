@@ -6,10 +6,14 @@ import {
   compareKpis,
   CompareTable,
   ErrorSampleList,
+  findInsights,
   kpisFromReport,
   kpisFromSummary,
   TrendCharts,
+  slowedRequest,
+  suggestNext,
   useScriptRuns,
+  useTest,
   type RunKpis,
   computeVerdict,
   RequestCharts,
@@ -20,6 +24,8 @@ import {
 } from '@/entities/test-run'
 import { MonitorCharts } from '@/entities/monitor'
 import { CommentEditor } from '@/features/test-comment'
+import { askAssistant } from '@/features/assistant-chat'
+import { askText, FindingList, NextTestCard } from '@/features/run-insights'
 import { BaselineToggle } from '@/features/set-baseline'
 import type { LatencySummary, Report, TestRun } from '@/shared/api'
 import { serverText, tr, tx } from '@/shared/i18n'
@@ -84,6 +90,23 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
     : null
   const trendRuns = [...others.filter((o) => o.shape === current.shape), current]
   const trendHidden = others.length + 1 - trendRuns.length
+  const findings = useMemo(
+    () =>
+      findInsights({
+        ticks: r.timeline,
+        config: test.config,
+        monitors: r.monitors,
+        errorSamples: r.error_samples,
+        startedAt: r.started_at_unix_ms,
+        interrupted: r.end_reason !== 'duration' && r.end_reason !== 'iterations',
+      }),
+    [r, test.config],
+  )
+  // 부하가 같은 실행보다 나빠졌을 때만, 어느 요청 때문인지 지난 리포트에서 찾음
+  const worse = !!ref && sameShape && headline?.tone === 'critical'
+  const refRun = useTest(worse ? ref.id : null)
+  const slowed = worse && refRun.data?.report ? slowedRequest(refRun.data.report, r) : null
+  const next = runs.isPending ? null : suggestNext({ config: c, report: r, findings, goalsMet: verdict.level !== 'fail', worse })
   const sections: [Section, string, number?][] = [
     ['summary', tx('common.summary')],
     ['history', tx('reportView.comparisonAndTrend'), others.length],
@@ -123,9 +146,21 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       {headline && ref && (
         <div className={`report__compare-line${headline.tone ? ` is-${headline.tone}` : ''}`}>
           <span>{tr('reportView.comparedWithThe', { baseline: ref.baseline ? tx('reportView.baselineRun') : tx('reportView.previousRun'), name: ref.name, strong: <strong>{headline.text}</strong> })}</span>
+          {slowed && <span>{tx('insight.slowedRequest', { name: slowed.name, base: fmtMs(slowed.base), cur: fmtMs(slowed.cur) })}</span>}
           <button type="button" className="link-btn" onClick={() => setSection('history')}>{tx('common.details')}</button>
         </div>
       )}
+
+      <Card data-ui="findings" title={tx('insight.reportTitle')}>
+        <div style={{ display: 'grid', gap: 14 }}>
+          {findings.length ? (
+            <FindingList testId={test.id} findings={findings} onAsk={(f) => askAssistant({ testId: test.id, text: askText(f) })} />
+          ) : (
+            <p className="card__sub" style={{ margin: 0 }}>{tx('insight.none')}</p>
+          )}
+          {next && <NextTestCard testId={test.id} config={c} next={next} />}
+        </div>
+      </Card>
 
       <div data-ui="report-kpis">
       <KpiStrip

@@ -77,6 +77,8 @@ const initial = (): LiveState => ({
  */
 export class LiveTestStore {
   readonly series: TickSeries = createTickSeries()
+  /** 받은 구간 값 그대로 (이상 찾기에 씀) */
+  readonly ticks: Tick[] = []
   readonly perRequest = new Map<string, RequestSeries>()
   private state: LiveState = initial()
   private readonly listeners = new Set<() => void>()
@@ -125,6 +127,7 @@ export class LiveTestStore {
     const prev = this.series.length ? this.series.x[this.series.length - 1] : 0
     const dt = Math.max(1, t.elapsed_secs - prev)
     pushTick(this.series, t)
+    this.ticks.push(t)
     pushRequestTicks(this.perRequest, t, dt)
     // 요청 이름별 누적은 객체를 바꿔 끼워서 React 가 변화를 알게 함
     const acc = { ...d.accum }
@@ -154,6 +157,7 @@ export class LiveTestStore {
         switch (e.type) {
           case 'snapshot': {
             this.series.reset()
+            this.ticks.length = 0
             this.perRequest.clear()
             Object.assign(d, {
               ...initial(),
@@ -214,5 +218,5 @@ export function useLiveTest(id: string) {
     return () => store.stop()
   }, [store])
   const state = useSyncExternalStore(store.subscribe, store.getState)
-  return { ...state, series: store.series, perRequest: store.perRequest }
+  return { ...state, series: store.series, perRequest: store.perRequest, ticks: store.ticks }
 }

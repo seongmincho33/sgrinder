@@ -1,5 +1,5 @@
 import { Link, useParams, useSearchParams } from 'react-router'
-import { useTest } from '@/entities/test-run'
+import { patchFromParams, useTest, type TestPatch } from '@/entities/test-run'
 import { TestComposer, type TestPreset } from '@/widgets/test-composer'
 import { tr, tx } from '@/shared/i18n'
 import { Alert, Empty } from '@/shared/ui'
@@ -23,16 +23,16 @@ export function NewTestPage() {
       <div className="page__head">
         <h1>{from ? tx('newTest.cloneTest') : tx('common.newTest')}</h1>
       </div>
-      {from ? <FromExisting id={from} /> : <TestComposer key={params.toString()} script={script} preset={presetFrom(params)} />}
+      {from ? <FromExisting id={from} patch={patchFromParams(params)} /> : <TestComposer key={params.toString()} script={script} preset={presetFrom(params)} />}
     </main>
   )
 }
 
-function FromExisting({ id }: { id: string }) {
+function FromExisting({ id, patch }: { id: string; patch: TestPatch }) {
   const { data, isPending, error } = useTest(id)
   if (isPending) return <Empty>{tx('common.loading')}</Empty>
   if (error) return <TestComposer />
-  return <TestComposer key={id} from={data} />
+  return <TestComposer key={id} from={data} patch={patch} />
 }
 
 /** /tests/:id/edit — 저장만 해 둔(준비됨) 테스트 고치기 */

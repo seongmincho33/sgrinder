@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   agentSaturation,
   ErrorSampleList,
+  findInsights,
   computeVerdict,
   LogList,
   RequestCharts,
@@ -15,6 +16,9 @@ import {
   VerdictBanner,
 } from '@/entities/test-run'
 import { MonitorCharts, MonitorTable } from '@/entities/monitor'
+import { askAssistant } from '@/features/assistant-chat'
+import { askText, FindingList } from '@/features/run-insights'
+import type { Tick } from '@/shared/api'
 import type { ReactNode } from 'react'
 import { tr, tx } from '@/shared/i18n'
 import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
@@ -29,11 +33,13 @@ export function LiveDashboard({
   live,
   series,
   perRequest,
+  ticks,
   stopButton,
 }: {
   live: LiveState
   series: TickSeries
   perRequest: Map<string, RequestSeries>
+  ticks: Tick[]
   /** 실행 바에 고정할 중지 버튼 (features 는 page 에서 넣어 줌) */
   stopButton?: ReactNode
 }) {
@@ -59,6 +65,15 @@ export function LiveDashboard({
   const rateModel = c?.load_model === 'rate'
   const saturated = agentSaturation(live.monitors)
   const slo = c?.slo
+  const { version, monitors, errorSamples } = live
+  const findings = useMemo(
+    () =>
+      test && version > 0
+        ? findInsights({ ticks, config: test.config, monitors, errorSamples, startedAt: test.started_at_unix_ms, interrupted: live.status === 'stopping' })
+        : [],
+    // ticks 는 제자리에서 늘어나므로 version 으로 변화를 앎
+    [test, version, ticks, monitors, errorSamples, live.status],
+  )
   const pct = total > 0 ? Math.min(100, (elapsed / total) * 100) : null
 
   return (
@@ -113,6 +128,12 @@ export function LiveDashboard({
       <VerdictBanner verdict={verdict} live />
       {slo?.abort_on_breach && (
         <p className="card__sub" style={{ margin: '-8px 0 0' }}>{tr('liveDashboard.isOnTheTestStops', { term: <Term id="auto-stop">{tx('liveDashboard.autoStop')}</Term>, secs: slo.abort_window_secs ?? 10 })}</p>
+      )}
+
+      {test && findings.length > 0 && (
+        <Card data-ui="findings" title={tx('insight.liveTitle')}>
+          <FindingList testId={test.id} findings={findings} onAsk={(f) => askAssistant({ testId: test.id, text: askText(f) })} />
+        </Card>
       )}
 
       <KpiStrip

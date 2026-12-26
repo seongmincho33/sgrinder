@@ -38,3 +38,15 @@ export {
 } from './model/compare'
 export { CompareTable } from './ui/compare-table'
 export { TrendCharts } from './ui/trend-charts'
+export {
+  applyPatch,
+  findInsights,
+  nextTestHref,
+  patchFromParams,
+  slowedRequest,
+  suggestNext,
+  type Finding,
+  type Incident,
+  type NextTest,
+  type TestPatch,
+} from './model/insights'

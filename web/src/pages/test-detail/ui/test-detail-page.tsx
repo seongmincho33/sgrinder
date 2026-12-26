@@ -109,6 +109,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
           live={live}
           series={live.series}
           perRequest={live.perRequest}
+          ticks={live.ticks}
           stopButton={<StopTestButton id={test.id} disabled={status === 'stopping'} prominent />}
         />
       )}
