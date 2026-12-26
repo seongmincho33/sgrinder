@@ -1131,7 +1131,6 @@ dependencies = [
  "bstr",
  "either",
  "erased-serde",
- "futures-util",
  "libc",
  "maybe-dangling",
  "mlua-sys",
@@ -1780,6 +1779,7 @@ dependencies = [
  "bytes",
  "hdrhistogram",
  "http-body-util",
+ "httparse",
  "humantime",
  "hyper",
  "hyper-util",
@@ -1789,6 +1789,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "tower-service",
 ]
 
 [[package]]

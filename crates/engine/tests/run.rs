@@ -409,3 +409,19 @@ async fn response_headers_table() {
         assert!(c.passes > 0 && c.fails == 0, "check {name}: {c:?}");
     }
 }
+
+/// A script that never waits must not keep the only worker thread to itself: the test has
+/// to end on time, and without cutting anything off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn script_without_waits_ends_on_time() {
+    let src = r#"function run() check(true, "ran") end"#;
+    let t = Instant::now();
+    let r = go(src.into(), opts(5, 0.5)).await;
+    assert!(
+        t.elapsed() < Duration::from_secs(2),
+        "took {:?}",
+        t.elapsed()
+    );
+    assert!(!r.hard_stopped);
+    assert_eq!(r.checks["ran"].passes, r.iterations);
+}

@@ -352,7 +352,7 @@ async fn vuser_loop(
     gate: Option<&RateGate>,
 ) {
     let rec = &shared.recorder;
-    let vm = match new_vm(source, chunk, shared.clone(), vu_id) {
+    let mut vm = match new_vm(source, chunk, shared.clone(), vu_id) {
         Ok(vm) => vm,
         Err(e) => {
             rec.script_error(
@@ -366,15 +366,13 @@ async fn vuser_loop(
             return;
         }
     };
-    if let Some(init) = &vm.init {
-        if let Err(e) = init.call_async::<()>(vm.vu.clone()).await {
-            rec.script_error(
-                vu_id,
-                &shared.senv.mask(&format!("init: {}", error_key(&e))),
-            );
-            init_gate.failed();
-            return;
-        }
+    if let Err(e) = vm.init().await {
+        rec.script_error(
+            vu_id,
+            &shared.senv.mask(&format!("init: {}", error_key(&e))),
+        );
+        init_gate.failed();
+        return;
     }
     init_gate.succeeded();
     let mut it: u64 = 0;
@@ -388,9 +386,13 @@ async fn vuser_loop(
             }
         }
         it += 1;
-        let _ = vm.vu.set("iteration", it);
-        match vm.run.call_async::<()>(vm.vu.clone()).await {
-            Ok(()) => rec.iteration(vu_id),
+        match vm.run(it).await {
+            Ok(()) => {
+                rec.iteration(vu_id);
+                // A script that never waits would otherwise keep its worker thread to
+                // itself; with a single core not even the end of the test got through.
+                tokio::task::coop::consume_budget().await;
+            }
             Err(e) => {
                 if shared.hard_stop.load(Ordering::Relaxed) {
                     break;
