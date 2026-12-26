@@ -7,7 +7,7 @@ export interface SampleGroup {
   samples: ErrorSample[]
 }
 
-/** 같은 요청 이름 + 같은 에러끼리 묶음. 최근 샘플이 있는 묶음이 앞 */
+/** Groups samples with the same request name and error. The group with the newest sample comes first */
 export function groupSamples(samples: ErrorSample[]): SampleGroup[] {
   const m = new Map<string, SampleGroup>()
   for (const s of samples) {
@@ -22,7 +22,7 @@ export function groupSamples(samples: ErrorSample[]): SampleGroup[] {
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** 샘플을 터미널에서 다시 보내 볼 수 있는 curl 명령으로. 가려진 값(••••)은 그대로 둡니다. */
+/** Turns a sample into a curl command that can be sent again from a terminal. Masked values (••••) stay masked. */
 export function toCurl(s: ErrorSample): string {
   const parts = ['curl', '-i']
   if (s.method && s.method !== 'GET') parts.push('-X', s.method)
@@ -32,7 +32,7 @@ export function toCurl(s: ErrorSample): string {
   return parts.join(' ')
 }
 
-/** JSON 이면 보기 좋게, 아니면 그대로 */
+/** Pretty-prints JSON, returns anything else unchanged */
 export function prettyBody(body: string): string {
   const t = body.trim()
   if (!(t.startsWith('{') || t.startsWith('['))) return body

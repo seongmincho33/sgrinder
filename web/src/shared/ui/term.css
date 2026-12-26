@@ -5,7 +5,7 @@
   cursor: help;
   border-radius: 3px;
 }
-/* 제목·표 머리·라벨처럼 용어가 몰리는 곳은 점선을 아주 옅게, 페이지 제목은 없앰 (마우스를 올리면 드러남) */
+/* Very faint dotted lines where terms crowd together, such as headings, table heads and labels, and none in page titles (they show on hover) */
 th .term, .stat__label .term, .field__label .term, .card__title .term, .card__sub .term, .kpi__more .term, .run-bar .term, .chart-title .term, .section-head .term {
   text-decoration-color: color-mix(in oklab, currentColor 22%, transparent);
 }

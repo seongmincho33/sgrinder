@@ -5,7 +5,7 @@ import { testKeys } from '@/entities/test-run'
 import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 
-/** 리포트에 남기는 코멘트 (nGrinder 의 Test Comment). */
+/** Comment kept with the report (nGrinder's Test Comment). */
 export function CommentEditor({ id, initial }: { id: string; initial: string }) {
   const qc = useQueryClient()
   const [text, setText] = useState(initial)

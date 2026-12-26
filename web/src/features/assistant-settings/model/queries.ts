@@ -4,7 +4,7 @@ import { API_MODE } from '@/shared/config'
 
 const KEY = ['assistant', 'settings'] as const
 
-/** AI 도우미 설정. 목업 모드에는 컨트롤러가 없어서 부르지 않습니다. */
+/** AI assistant settings. Not called in mock mode, where there is no controller. */
 export function useAssistantSettings() {
   return useQuery({
     queryKey: KEY,

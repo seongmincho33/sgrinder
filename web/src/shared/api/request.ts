@@ -1,6 +1,6 @@
 import { ApiError } from './client'
 
-/** 컨트롤러 JSON API 호출. 실패하면 서버가 준 error 문구로 ApiError 를 던집니다. */
+/** Calls the controller's JSON API. On failure, throws an ApiError with the server's error text. */
 export async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,

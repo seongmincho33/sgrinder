@@ -4,8 +4,8 @@ import { serverText, tx } from '@/shared/i18n'
 import { Button, Checkbox } from '@/shared/ui'
 
 /**
- * 실제 트래픽을 보내는 작업의 승인 카드. 내용은 AI 가 쓴 문장이 아니라 컨트롤러가
- * 실제 입력(스크립트, 설정)에서 뽑은 값입니다. 권한 확인을 체크해야 승인할 수 있습니다.
+ * Approval card for an action that sends real traffic. Its contents are not sentences written by the AI but values
+ * the controller took from the real input (script, settings). The permission box must be checked to approve.
  */
 export function ConfirmCard({
   item,

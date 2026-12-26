@@ -4,7 +4,7 @@ import { TestComposer, type TestPreset } from '@/widgets/test-composer'
 import { tr, tx } from '@/shared/i18n'
 import { Alert, Empty } from '@/shared/ui'
 
-/** 주소의 값은 누구나 만들 수 있으므로 양의 정수만 받고, 나머지는 폼의 검사에 맡김 */
+/** Anyone can make up values in an address, so accept only positive integers and leave the rest to the form's checks */
 function presetFrom(params: URLSearchParams): TestPreset {
   const int = (k: string) => {
     const v = params.get(k)
@@ -13,7 +13,7 @@ function presetFrom(params: URLSearchParams): TestPreset {
   return { name: params.get('name') ?? undefined, agents: int('agents'), vusers: int('vusers'), duration: params.get('duration') ?? undefined }
 }
 
-/** /tests/new?from=<id> 이면 그 테스트 설정을 복제 (nGrinder 의 Clone and Start) */
+/** /tests/new?from=<id> copies that test's settings (nGrinder's Clone and Start) */
 export function NewTestPage() {
   const [params] = useSearchParams()
   const from = params.get('from')
@@ -35,7 +35,7 @@ function FromExisting({ id, patch }: { id: string; patch: TestPatch }) {
   return <TestComposer key={id} from={data} patch={patch} />
 }
 
-/** /tests/:id/edit — 저장만 해 둔(준비됨) 테스트 고치기 */
+/** /tests/:id/edit: edit a test that was only saved (ready) */
 export function EditTestPage() {
   const { id = '' } = useParams()
   const { data, isPending, error } = useTest(id)

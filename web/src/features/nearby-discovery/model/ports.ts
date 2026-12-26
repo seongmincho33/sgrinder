@@ -1,6 +1,6 @@
 import { tx } from '@/shared/i18n'
 
-/** "80, 443 8080" 같은 입력을 포트 목록으로. 잘못된 값이 있으면 그 글자를 돌려줍니다. */
+/** Turns input such as "80, 443 8080" into a list of ports. Returns the text of an invalid value, if any. */
 export function parsePorts(text: string): { ports: number[]; bad: string | null } {
   const parts = text.split(/[\s,]+/).filter(Boolean)
   const ports: number[] = []
@@ -12,7 +12,7 @@ export function parsePorts(text: string): { ports: number[]; bad: string | null 
   return { ports, bad: null }
 }
 
-/** 사설 IPv4 대역이고 /22 보다 좁은지 (서버도 같은 검사를 합니다) */
+/** Whether it is a private IPv4 range of /22 or smaller (the server checks the same) */
 export function checkCidr(text: string): string | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(text.trim())
   if (!m) return tx('nearbyDiscovery.enterAnIpv4RangeFor')

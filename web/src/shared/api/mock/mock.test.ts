@@ -50,7 +50,7 @@ describe('mock api', () => {
     expect(events[0].type).toBe('snapshot')
     const ticks = events.filter((e) => e.type === 'tick')
     expect(ticks).toHaveLength(10)
-    // 램프업: 에이전트 2대 × (2, 6, 10)
+    // Ramp-up: 2 agents × (2, 6, 10)
     expect(ticks.slice(0, 3).map((e) => e.type === 'tick' && e.tick.active_vusers)).toEqual([12, 20, 20])
     expect(events.some((e) => e.type === 'monitor')).toBe(true)
     expect(events.some((e) => e.type === 'log')).toBe(true)

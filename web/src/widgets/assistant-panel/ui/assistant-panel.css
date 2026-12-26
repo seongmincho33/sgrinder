@@ -37,7 +37,7 @@
 .assistant-panel__form { display: flex; gap: 8px; align-items: flex-end; }
 .assistant-panel__form textarea { flex: 1; min-height: 44px; max-height: 160px; }
 
-/* 도우미가 먼저 건네는 말 */
+/* What the assistant says first */
 .assistant-notices { position: fixed; right: 4px; bottom: 56px; z-index: 40; box-sizing: border-box; width: min(372px, 100vw); padding: 16px; display: grid; gap: 8px; max-height: calc(100vh - var(--header-h) - 96px); overflow: auto; }
 .assistant-notices:empty { display: none; }
 .assistant-notice { display: grid; gap: 4px; padding: 10px 12px 12px; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16); font-size: 13px; overflow-wrap: anywhere; }
@@ -51,13 +51,13 @@
 .assistant-panel .assistant-notices { position: static; width: auto; flex: none; max-height: 45%; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .assistant-panel .assistant-notice { box-shadow: none; }
 
-/* AI 가 화면을 짚는 동안: 본문이 보이게 아래쪽만 씀 */
+/* While the AI points at the screen: use only the lower part, so that the page stays visible */
 @media (max-width: 1599px) {
   .assistant-panel--compact { top: auto; height: min(260px, 40vh); }
   body.pointers-left .assistant-panel--compact { right: auto; left: 16px; }
 }
 
-/* 넓을 때만 본문을 밀어 나란히. 좁으면 본문 위에 겹쳐 띄우고 Esc·✕로 닫음 */
+/* Push the page aside only when there is room. Otherwise float above it and close with Esc or ✕ */
 @media (min-width: 1600px) {
   .assistant-panel__expand { display: none; }
   body.assistant-open { padding-right: 472px; }

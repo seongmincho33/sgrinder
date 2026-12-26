@@ -3,21 +3,21 @@ import { parseDurationSecs } from '@/shared/lib'
 import { agentSaturation, SATURATED_CPU } from './saturation'
 
 /**
- * 1초 구간 값(Tick)에서 이상을 찾습니다. AI 없이 정해진 규칙으로만 판단하고,
- * 알리는 수치는 모두 엔진이 잰 구간 값 중 하나입니다("평소"는 앞선 정상 구간들의 가운데 값).
+ * Finds anomalies in one-second interval values (Tick). It uses fixed rules only, no AI,
+ * and every figure it reports is an interval value measured by the engine ("usual" is the median of the earlier normal intervals).
  *
- * 같은 부하에서만 비교합니다. 램프업으로 vuser 가 늘어 느려진 것은 이상이 아니라 포화 여부로 봅니다.
+ * It compares only at the same load. Getting slower because ramp-up added vusers is not an anomaly but a question of saturation.
  */
 
-/** 이만큼 연달아 벗어나야 이상으로 봄. 한두 구간 튀는 것은 흔함 */
+/** This many intervals in a row must deviate to count as an anomaly. One or two spikes are common */
 const STREAK = 3
-/** 구간의 요청이 이보다 적으면 p95 와 TPS 가 우연에 좌우됨 */
+/** With fewer requests than this in an interval, p95 and TPS depend on chance */
 const MIN_REQUESTS = 20
 const MIN_BASELINE = 5
 const BASELINE_TICKS = 30
-/** 이보다 작은 차이는 몇 배든 무시 (빠른 서버의 1ms → 3ms) */
+/** Ignore smaller differences, whatever the ratio (1ms → 3ms on a fast server) */
 const MIN_LATENCY_MS = 20
-/** 이 안에 다시 나타나면 같은 이상이 이어진 것으로 봄 */
+/** If it comes back within this time, it is the same anomaly continuing */
 const MERGE_SECS = 10
 const WARM_UP_SECS = 5
 const TARGET_BUSY_CPU = 90
@@ -25,19 +25,19 @@ const TARGET_BUSY_CPU = 90
 export type Symptom = 'errors' | 'latency' | 'tps'
 
 export interface Evidence {
-  /** 그때 CPU 가 한계였던 에이전트: 서버가 아니라 부하를 만드는 쪽 문제일 수 있음 */
+  /** Agents whose CPU was at its limit then: the problem may be on the side that makes the load, not the server */
   agent?: { name: string; cpu: number }
   target?: { name: string; cpu: number }
-  /** 가장 많이 느려진 요청 */
+  /** The request that slowed down the most */
   slowest?: { name: string; base: number; cur: number }
-  /** 에러 대부분이 난 요청 */
+  /** The request with most of the errors */
   failing?: { name: string; share: number }
-  /** 그때 실패한 요청에 찍힌 에러 */
+  /** The error recorded on the requests that failed then */
   errors?: string[]
 }
 
 interface Base {
-  /** 같은 이상이면 실행이 이어지는 동안 바뀌지 않음 */
+  /** Stays the same for the same anomaly while the run continues */
   key: string
   from: number
   to: number
@@ -46,17 +46,17 @@ interface Base {
 
 export interface Incident extends Base {
   kind: 'incident'
-  /** 아직 이어지는 중 (또는 이어진 채로 끝남) */
+  /** Still going on (or the run ended during it) */
   ongoing: boolean
   latency?: { base: number; peak: number }
-  /** 에러율 (0~1) */
+  /** Error rate (0-1) */
   errors?: { peak: number; fromStart: boolean }
   tps?: { base: number; low: number }
 }
 
 export interface Saturation extends Base {
   kind: 'saturation'
-  /** TPS 가 더 늘지 않기 시작한 vuser 수 */
+  /** Number of vusers from which TPS stopped growing */
   vusers: number
   topVusers: number
   tps: number
@@ -78,24 +78,24 @@ export interface InsightInput {
   monitors?: MonitorSeries[]
   errorSamples?: ErrorSample[]
   startedAt?: number | null
-  /** 사람이나 자동 중지로 끝남: 멈추는 동안 TPS 가 떨어지는 것은 이상이 아님 */
+  /** Ended by a person or by automatic stop: TPS falling while it stops is not an anomaly */
   interrupted?: boolean
 }
 
-/** 가운데 값. 짝수 개면 두 값의 평균 대신 작은 쪽을 골라, 실제로 잰 값만 나오게 함 */
+/** Median. With an even count, takes the lower of the two instead of their average, so that only measured values appear */
 function median(v: number[]): number {
   const s = [...v].sort((a, b) => a - b)
   return s[(s.length - 1) >> 1] ?? 0
 }
 
-/** 몇 시간짜리 실행도 되도록 Math.max(...배열) 대신 */
+/** Instead of Math.max(...array), so that runs of several hours work too */
 const maxOf = (v: number[]) => v.reduce((a, b) => Math.max(a, b), 0)
 const errRate = (t: Tick) => (t.requests > 0 ? t.errors / t.requests : 0)
 const isRate = (c: TestConfig) => c.load_model === 'rate'
 
 export function findInsights(input: InsightInput): Finding[] {
   const c = input.config
-  // 정한 시간이 지난 뒤는 남은 요청을 정리하는 구간
+  // After the set time, only the remaining requests are being finished
   const end = c.threshold === 'duration' ? parseDurationSecs(c.duration) || Infinity : Infinity
   const ticks = input.ticks.filter((t) => t.elapsed_secs <= end)
   if (ticks.length < STREAK) return []
@@ -157,7 +157,7 @@ function findIncidents(ticks: Tick[], c: TestConfig, interrupted: boolean): Inci
         open.ongoing = true
       }
       open.to = x
-      // 이어진 구간 전체에서 가장 나쁜 값. 막 이상으로 정해졌으면 세는 동안의 구간도 넣음
+      // Worst value over the whole stretch. If it has just been confirmed, include the intervals that were being counted
       const run = k.n === STREAK ? ticks.slice(idx - STREAK + 1, idx + 1) : [t]
       if (s === 'latency') open.latency = { base: open.latency?.base ?? k.base, peak: Math.max(open.latency?.peak ?? 0, ...run.map((q) => q.p95_ms)) }
       if (s === 'tps') open.tps = { base: open.tps?.base ?? k.base, low: Math.min(open.tps?.low ?? Infinity, ...run.map((q) => q.rps)) }
@@ -178,10 +178,10 @@ function findIncidents(ticks: Tick[], c: TestConfig, interrupted: boolean): Inci
   return interrupted ? out.filter((i) => !(i.ongoing && i.tps && !i.latency && !i.errors)) : out
 }
 
-/** 앞뒤 한 구간까지 세 값의 가운데. 한 구간만 튄 값에 끌려가지 않게 */
+/** Median of three values, with one interval on each side, so that a single spike does not pull it */
 const smooth = (ticks: Tick[], pick: (t: Tick) => number) => ticks.map((_, i) => median(ticks.slice(Math.max(0, i - 1), i + 2).map(pick)))
 
-/** vuser 를 1.5배 넘게 늘렸는데 TPS 는 거의 그대로이고 응답만 느려졌는지 */
+/** Whether vusers grew more than 1.5 times while TPS stayed about the same and only responses got slower */
 function findSaturation(all: Tick[]): Saturation | null {
   const ticks = all.filter((t) => t.requests >= MIN_REQUESTS && t.active_vusers > 0)
   const rps = smooth(ticks, (t) => t.rps)
@@ -192,7 +192,7 @@ function findSaturation(all: Tick[]): Saturation | null {
   let ref = -1
   let top = 0
   for (let i = 0; i < ticks.length && hit < 0; i++) {
-    // 늘어나는 동안만 봄 (끝날 때 줄어드는 구간 제외)
+    // Look only while the load is growing (not while it shrinks at the end)
     if (ticks[i].active_vusers < top) continue
     top = ticks[i].active_vusers
     while (j + 1 < i && ticks[j + 1].active_vusers <= top / 1.5) j++
@@ -203,7 +203,7 @@ function findSaturation(all: Tick[]): Saturation | null {
   if (hit < 0) return null
   const most = maxOf(rps)
   const knee = rps.findIndex((v) => v >= most * 0.95)
-  // 최고 TPS 가 부하를 다 올린 뒤에 나왔으면 꺾인 자리라고 할 수 없음
+  // If the highest TPS came after the load was fully up, it cannot be called a bend
   const topVusers = maxOf(ticks.map((t) => t.active_vusers))
   if (ticks[knee].active_vusers > topVusers / 1.2) return null
   const at = Math.min(knee, ref)
@@ -222,7 +222,7 @@ function findSaturation(all: Tick[]): Saturation | null {
   }
 }
 
-/** 부하는 그대로인데 응답이 조금씩 계속 느려지는지 (메모리 누수, 쌓이는 큐나 데이터) */
+/** Whether responses keep getting slower at a constant load (memory leak, growing queue or data) */
 function findDrift(calm: Tick[], c: TestConfig): Drift | null {
   const top = maxOf(calm.map((t) => t.active_vusers))
   const rampEnd = isRate(c) && c.ramp_up.enabled ? parseDurationSecs(c.ramp_up.interval) : 0
@@ -294,9 +294,9 @@ function byRequest(ticks: Tick[]) {
   return m
 }
 
-// ── 지난 실행과 비교 ───────────────────────────────────────────────
+// ── Comparison with an earlier run ─────────────────────────────────
 
-/** 두 리포트에서 p95 가 가장 많이 느려진 요청. 부하 모양이 같을 때만 부를 것 */
+/** The request whose p95 slowed down the most between two reports. Call only when the load shape is the same */
 export function slowedRequest(base: Report, cur: Report): { name: string; base: number; cur: number } | null {
   let best: { name: string; base: number; cur: number } | null = null
   let ratio = 1.1
@@ -310,7 +310,7 @@ export function slowedRequest(base: Report, cur: Report): { name: string; base: 
   return best
 }
 
-// ── 다음 테스트 ────────────────────────────────────────────────────
+// ── Next test ──────────────────────────────────────────────────────
 
 export type NextReason =
   | 'more-agents'
@@ -332,7 +332,7 @@ export interface NextTest {
 
 const secsText = (s: number) => (s % 60 === 0 ? `${s / 60}m` : `${s}s`)
 
-/** 이번 결과로 가장 해 볼 만한 다음 테스트 하나. 설정만 제안하고, 저장과 실행은 사람이 합니다. */
+/** The one next test most worth trying after this result. It only suggests settings; a person saves and runs it. */
 export function suggestNext(p: { config: TestConfig; report: Report; findings: Finding[]; goalsMet: boolean; worse: boolean }): NextTest | null {
   const { config: c, report: r, findings } = p
   if (r.end_reason === 'init_failed' || r.total.count === 0) return null
@@ -365,12 +365,12 @@ export function suggestNext(p: { config: TestConfig; report: Report; findings: F
 
 export function applyPatch(c: TestConfig, p: TestPatch): TestConfig {
   const next = { ...c, ...p }
-  // 처음 띄울 수가 전체보다 많으면 저장할 수 없음
+  // A test cannot be saved if the initial number is larger than the total
   if (next.ramp_up.initial > next.vusers_per_agent) next.ramp_up = { ...next.ramp_up, initial: next.vusers_per_agent }
   return next
 }
 
-/** 새 테스트 화면 주소. 열기만 하고 아무것도 저장하거나 실행하지 않음 */
+/** Address of the new-test screen. It only opens it and does not save or run anything */
 export function nextTestHref(id: string, p: TestPatch): string {
   const q = new URLSearchParams({ from: id })
   if (p.agents != null) q.set('agents', String(p.agents))
@@ -380,7 +380,7 @@ export function nextTestHref(id: string, p: TestPatch): string {
   return `/tests/new?${q}`
 }
 
-/** 주소에서 바꿀 값을 읽음. 이상한 값은 버림 */
+/** Reads the values to change from the address. Drops invalid ones */
 export function patchFromParams(q: URLSearchParams): TestPatch {
   const p: TestPatch = {}
   const int = (k: string) => {

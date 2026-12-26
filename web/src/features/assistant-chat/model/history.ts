@@ -34,12 +34,12 @@ export const TOOL_LABELS: Record<string, string> = {
 const blocksOf = (m: AssistantMessage): AssistantBlock[] =>
   typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content
 
-/** "화면:" 은 예전 버전에서 저장한 대화 */
+/** "화면:" appears in conversations saved by an earlier version */
 const PAGE_RE = /^<page_context>\n(?:Page|화면): (.*?) \(/
 
 /**
- * 대화 기록(Claude 형식)을 화면에 그릴 항목으로 바꿉니다. 도구 호출은 결과와 짝지어 상태를 붙입니다.
- * pending: 마지막 도구 호출이 승인을 기다리는지(true), 화면에서 실행 중인지('running').
+ * Turns the conversation history (Claude format) into items to draw. Tool calls are paired with their results to get a status.
+ * pending: whether the last tool call waits for approval (true) or is running on the screen ('running').
  */
 export function toChatItems(messages: AssistantMessage[], pending: boolean | 'running' = false, screen: ScreenResult[] = []): ChatItem[] {
   const results = new Map<string, { content: string; is_error?: boolean }>()
@@ -55,7 +55,7 @@ export function toChatItems(messages: AssistantMessage[], pending: boolean | 'ru
       }
     }
   }
-  // 화면에서는 끝났지만 아직 컨트롤러로 보내지 않은 결과
+  // Results that are finished on the screen but not yet sent to the controller
   for (const r of screen) if (!results.has(r.id)) results.set(r.id, { content: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), is_error: !r.ok })
   const items: ChatItem[] = []
   messages.forEach((m, mi) => {
@@ -97,7 +97,7 @@ export function toChatItems(messages: AssistantMessage[], pending: boolean | 'ru
   return items
 }
 
-/** 스트리밍 중에 들어오는 이벤트를 화면 항목에 이어 붙입니다. */
+/** Appends an event that arrives while streaming to the items on the screen. */
 export function appendLive(items: ChatItem[], kind: 'assistant' | 'thinking', text: string): ChatItem[] {
   const last = items.at(-1)
   if (last && last.kind === kind) return [...items.slice(0, -1), { ...last, text: last.text + text }]

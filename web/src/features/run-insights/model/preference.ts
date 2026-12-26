@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 const KEY = 'sgrinder.alerts'
 const subs = new Set<() => void>()
 
-/** 실행 중 이상을 먼저 알릴지. 이 브라우저에만 저장, 기본은 켬 */
+/** Whether to speak up about anomalies during a run. Stored only in this browser, on by default */
 const alertsOn = () => localStorage.getItem(KEY) !== 'off'
 
 export function setAlertsOn(on: boolean) {

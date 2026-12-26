@@ -55,7 +55,7 @@ export function ChatItems({ items }: { items: ChatItem[] }) {
                 {detail && <code className="chat-tool__arg">{detail}</code>}
                 <span className="chat-tool__status">{STATUS[it.status]}</span>
                 {set && set.changed.length > 0 && <ChangeCard result={set} />}
-                {/* 화면 도구의 실패 이유는 AI 에게 하는 말이라 보여주지 않음 */}
+                {/* Reasons why a screen tool failed are meant for the AI, so they are not shown */}
                 {it.summary && !SCREEN_TOOLS.has(it.name) && <div className="chat-tool__summary">{serverText(it.summary)}</div>}
               </div>
             )

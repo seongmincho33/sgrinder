@@ -2,7 +2,7 @@ import type { TestRun } from '@/shared/api'
 
 const csvCell = (v: string | number) => (typeof v === 'string' && /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : String(v))
 
-/** nGrinder 의 CSV 다운로드처럼 구간마다 전체와 요청별 값을 한 줄에. */
+/** One line per interval with the total and each request, like nGrinder's CSV download. */
 export function timelineCsv(t: TestRun): string {
   const r = t.report!
   const names = [...new Set(r.timeline.flatMap((x) => Object.keys(x.per_request ?? {})))]

@@ -16,9 +16,9 @@ export interface DiscoveryAgent {
   region: string
   state: 'ready' | 'busy' | 'offline' | string
   approved: boolean
-  /** 탐색을 지원하는 버전인지 */
+  /** Whether this version supports discovery */
   supported: boolean
-  /** --no-discovery 로 거절하지 않는지 */
+  /** Whether it does not refuse through --no-discovery */
   allowed: boolean
   networks: NetInfo[]
 }

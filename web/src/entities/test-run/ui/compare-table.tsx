@@ -10,7 +10,7 @@ const fmt = (key: KpiDelta['key'], v: number) => {
 
 const ARROW = { better: tx('testRun.better'), worse: tx('testRun.worse'), same: tx('testRun.same') } as const
 
-/** 기준 실행 대비 핵심 수치 변화. 색만이 아니라 글자로도 좋아짐/나빠짐을 씁니다. */
+/** Change of the key figures from the baseline run. Better or worse is written out, not shown by color alone. */
 export function CompareTable({ deltas, baseLabel, curLabel }: { deltas: KpiDelta[]; baseLabel: string; curLabel: string }) {
   return (
     <div className="table-wrap">

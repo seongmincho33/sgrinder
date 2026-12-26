@@ -2,7 +2,7 @@ import { tx } from '@/shared/i18n'
 import { Alert, Button, Card } from '@/shared/ui'
 import { useSetDiscoveryEnabled } from '../model/queries'
 
-/** 기본으로 꺼져 있는 탐색 기능을 켜고 끕니다 */
+/** Turns discovery, which is off by default, on and off */
 export function DiscoverySwitch({ enabled }: { enabled: boolean }) {
   const set = useSetDiscoveryEnabled()
   if (enabled) {

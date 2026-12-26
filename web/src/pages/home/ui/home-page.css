@@ -45,7 +45,7 @@
   .home-list__row { flex-wrap: wrap; }
 }
 
-/* 이름은 글자 단위로 쪼개지지 않게: 좁으면 표가 가로로 스크롤 */
+/* Do not break names between letters: when narrow, the table scrolls sideways */
 .home-recent__name { white-space: normal; word-break: keep-all; min-width: 160px; }
 @media (max-width: 860px) {
   .home-recent th:nth-child(6), .home-recent td:nth-child(6) { display: none; }

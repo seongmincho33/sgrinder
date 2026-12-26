@@ -2,7 +2,7 @@ import { useLocation } from 'react-router'
 import { changeLanguage, isLanguageCode, languageCode, LANGUAGES, tx } from '@/shared/i18n'
 import './language-select.css'
 
-/** 입력한 값이 화면에만 있는 곳. 스크립트 편집기는 자체 이탈 경고가 있어 뺍니다. */
+/** Places where typed values exist only on the screen. The script editor is left out because it has its own warning. */
 const HAS_DRAFT = /^\/tests\/(new|[^/]+\/edit)$/
 
 function Select({ className }: { className: string }) {
@@ -28,12 +28,12 @@ function Select({ className }: { className: string }) {
   )
 }
 
-/** 설정 화면용 선택 상자 */
+/** Select box for the settings screen */
 export function LanguageSelect() {
   return <Select className="input" />
 }
 
-/** 헤더용. 지구본 옆에 지금 언어 코드를 보이고, 누르면 브라우저 기본 목록이 열립니다. */
+/** For the header. Shows the current language code next to the globe; pressing it opens the browser's own list. */
 export function LanguageMenu() {
   return (
     <span className="lang-menu" title={tx('appHeader.language')}>

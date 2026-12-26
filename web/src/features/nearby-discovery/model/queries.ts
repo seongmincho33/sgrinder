@@ -16,7 +16,7 @@ export function useSetDiscoveryEnabled() {
   })
 }
 
-/** 진행 중이면 1초마다 다시 읽습니다 */
+/** Re-reads every second while a scan is running */
 export function useScan(id: string | null) {
   return useQuery({
     queryKey: ['discovery', 'scan', id],

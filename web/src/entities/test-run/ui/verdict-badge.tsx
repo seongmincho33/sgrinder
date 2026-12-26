@@ -2,7 +2,7 @@ import { tx } from '@/shared/i18n'
 import { StateBadge } from '@/shared/ui'
 import type { Verdict } from '../model/verdict'
 
-/** 목표(SLO) 판정을 아이콘·글자·색으로 */
+/** Verdict on the goals (SLO) as icon, text and color */
 export function VerdictBadge({ verdict }: { verdict: Verdict }) {
   switch (verdict.level) {
     case 'pass':

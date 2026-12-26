@@ -1,4 +1,4 @@
-/* 색: 차트 팔레트(series-*)는 색약 검증된 순서. 상태색(good/warning/serious/critical)은 시리즈에 쓰지 않음. */
+/* Colors: the chart palette (series-*) is in a color-blind-checked order. Never use status colors (good/warning/serious/critical) for a series. */
 :root {
   color-scheme: light;
   --header-h: 52px;
@@ -13,7 +13,7 @@
   --text-1: #191919;
   --text-2: #666666;
   --text-3: #6e6e6e;
-  /* 글자·링크용 강조색 (흰 바탕 5.4:1), 버튼 배경용(흰 글자 5.4:1) */
+  /* Accent for text and links (5.4:1 on white), and for button backgrounds (5.4:1 with white text) */
   --accent: #1c69c7;
   --accent-hover: #17589f;
   --accent-bg: #1c69c7;

@@ -1,17 +1,17 @@
 import { matchPath } from 'react-router'
 import type { Report, TestConfig } from '@/shared/api'
 
-/** 어느 화면에서든 이 주소로 가면 튜토리얼이 처음부터 시작됨 (AI 답변 속 링크로도 씀) */
+/** Opening this address from any screen starts the tutorial from the beginning (also used as a link in AI answers) */
 export const TUTORIAL_LINK = '/?tutorial=1'
 
 export const STEPS = ['welcome', 'agents', 'script', 'validate', 'start', 'watch', 'report', 'next'] as const
 export type StepId = (typeof STEPS)[number]
 
 export const SCRIPT_PATH = 'tutorial/first-test.lua'
-/** 스크립트가 쉬는 시간(초). 리포트 단계에서 예상 TPS 를 계산할 때도 씀 */
+/** Seconds the script pauses. Also used to calculate the expected TPS in the report step */
 export const THINK_SECS = 1
 
-/** 컨트롤러에 내장된 연습용 서버로 요청을 보내는 스크립트. 주소는 에이전트가 실행할 때 채워 줌 */
+/** Script that sends requests to the practice server built into the controller. The agent fills in the address when it runs */
 export function practiceScript(comments: { url: string; run: string; check: string; sleep: string }): string {
   return `-- ${comments.url}
 local URL = env.SGRINDER_PRACTICE_URL
@@ -25,7 +25,7 @@ end
 `
 }
 
-/** 단계마다 있어야 할 화면. null 이면 어디서든 괜찮음 */
+/** The screen each step needs. null means any screen is fine */
 export function stepPath(step: StepId, testId: string | null, testName: string): string | null {
   switch (step) {
     case 'agents':
@@ -42,7 +42,7 @@ export function stepPath(step: StepId, testId: string | null, testName: string):
   }
 }
 
-/** 지금 화면이 그 단계의 화면인지. 폼을 고치면 달라질 수 있는 쿼리는 script/path 만 비교 */
+/** Whether the current screen is the one for that step. Editing the form can change the query, so only script/path is compared */
 export function onStepPage(target: string | null, pathname: string, search: string): boolean {
   if (!target) return true
   const [path, query = ''] = target.split('?')
@@ -52,7 +52,7 @@ export function onStepPage(target: string | null, pathname: string, search: stri
   return ['script', 'path'].every((k) => !want.has(k) || want.get(k) === have.get(k))
 }
 
-/** /tests/<id> 화면이면 그 id */
+/** The id, if this is a /tests/<id> screen */
 export function testIdFromPath(pathname: string): string | null {
   const id = matchPath('/tests/:id', pathname)?.params.id
   return id && id !== 'new' ? id : null
@@ -67,11 +67,11 @@ export interface Reading {
   tps: number
   p95: number
   vusers: number
-  /** 리틀의 법칙으로 예상한 TPS. vuser 수로 부하를 정한 테스트에서만 */
+  /** TPS expected by Little's law. Only for tests whose load is set by the number of vusers */
   expected: number | null
 }
 
-/** 리포트에서 튜토리얼이 설명할 숫자를 뽑음 */
+/** Picks the numbers from the report that the tutorial explains */
 export function readReport(r: Report, c: TestConfig): Reading {
   const { count, errors, mean_ms, p95_ms } = r.total
   const vusers = c.agents * c.vusers_per_agent

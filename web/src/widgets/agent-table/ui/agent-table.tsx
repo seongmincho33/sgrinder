@@ -9,7 +9,7 @@ import { fmtBytes } from '@/shared/lib'
 
 const REFRESH = [1, 3, 5, 10, 30]
 
-/** 에이전트 목록: 상태, 주소, 리전, 버전, CPU·메모리, 승인, 중지·업데이트. */
+/** List of agents: state, address, region, version, CPU and memory, approval, stop and update. */
 export function AgentTable() {
   const [refresh, setRefresh] = useState(3)
   const [region, setRegion] = useState('')

@@ -10,7 +10,7 @@ const ago = (latest: number) => (v: number) => {
   return s <= 0 ? tx('agentMonitor.now') : `-${s}s`
 }
 
-/** 에이전트 한 대의 정보와 최근 5분 CPU·메모리·네트워크. */
+/** One agent's details, and its CPU, memory and network over the last 5 minutes. */
 export function AgentMonitor({ id }: { id: string }) {
   const agents = useAgents(3000)
   const mon = useAgentMonitor(id)

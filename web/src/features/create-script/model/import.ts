@@ -1,8 +1,8 @@
 import { tx } from '@/shared/i18n'
 
 /**
- * 브라우저 개발자도구에서 복사한 요청(curl 명령, HAR 파일)을 Lua 스크립트로 바꿉니다.
- * 가장 흔한 시작 방법: 개발자도구 → 네트워크 → 요청 우클릭 → "Copy as cURL" 또는 "Save all as HAR".
+ * Turns requests copied from the browser's developer tools (curl commands, HAR files) into a Lua script.
+ * The most common start: developer tools → Network → right-click a request → "Copy as cURL" or "Save all as HAR".
  */
 
 export interface CapturedRequest {
@@ -10,19 +10,19 @@ export interface CapturedRequest {
   url: string
   headers: [string, string][]
   body: string
-  /** 이전 요청이 끝난 뒤 이 요청을 보내기까지 사용자가 기다린 시간(초). HAR 에만 있음 */
+  /** Seconds the user waited between the end of the previous request and this one. Only in HAR */
   thinkSecs?: number
 }
 
 export interface ImportResult {
   requests: CapturedRequest[]
-  /** 버린 요청(정적 파일 등)이나 바꾼 내용 설명 */
+  /** What was dropped (static files and so on) or changed */
   notes: string[]
 }
 
 // ── curl ─────────────────────────────────────────────────────────
 
-/** 셸 단어 나누기: 작은따옴표, 큰따옴표, $'…', 백슬래시 줄바꿈 (bash/zsh 의 Copy as cURL 형식) */
+/** Splits shell words: single quotes, double quotes, $'…', backslash line breaks (Copy as cURL for bash/zsh) */
 export function shellWords(src: string): string[] {
   const s = src.replace(/\\\r?\n/g, ' ').replace(/\^\r?\n/g, ' ')
   const out: string[] = []
@@ -76,7 +76,7 @@ export function shellWords(src: string): string[] {
   return out
 }
 
-/** 여러 curl 명령을 붙여넣어도 됩니다 (줄 맨 앞의 curl 로 나눔). */
+/** Several curl commands can be pasted at once (split at each curl at the start of a line). */
 export function parseCurl(src: string): ImportResult {
   const chunks = src
     .split(/(?:^|\n)\s*(?=curl\s)/)
@@ -114,7 +114,7 @@ export function parseCurl(src: string): ImportResult {
         notes.push(tx('createScript.theMultipartFBodyWas'))
       } else if (['-o', '--output', '-w', '--write-out', '--connect-timeout', '-m', '--max-time', '--retry', '-x', '--proxy'].includes(a)) next()
       else if (a.startsWith('-')) {
-        /* --compressed, -s, -k, -L 같은 값 없는 옵션 */
+        /* options without a value, such as --compressed, -s, -k, -L */
       } else if (!url) url = a
     }
     if (!url) throw new Error(tx('createScript.theCurlCommandHasNo'))
@@ -148,7 +148,7 @@ interface HarEntry {
 const STATIC = /\.(png|jpe?g|gif|webp|svg|ico|css|js|mjs|map|woff2?|ttf|otf|eot|mp4|webm|mp3)(\?|$)/i
 const STATIC_TYPES = new Set(['image', 'stylesheet', 'script', 'font', 'media', 'manifest', 'other', 'ping', 'websocket'])
 
-/** 브라우저가 알아서 붙이는 헤더. 부하 테스트에는 의미 없거나 엔진이 직접 정함 */
+/** Headers the browser adds by itself. Meaningless in a load test, or set by the engine */
 const DROP_HEADERS = new Set([
   'host', 'content-length', 'connection', 'accept-encoding', 'keep-alive', 'upgrade-insecure-requests',
   'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'sec-fetch-dest', 'sec-fetch-mode', 'sec-fetch-site',
@@ -156,11 +156,11 @@ const DROP_HEADERS = new Set([
 ])
 
 export interface HarOptions {
-  /** 이 호스트들의 요청만 (비우면 전부) */
+  /** Only requests to these hosts (all if empty) */
   hosts?: string[]
-  /** 이미지, CSS, JS, 폰트 같은 정적 파일 빼기 (기본 true) */
+  /** Drop static files such as images, CSS, JS and fonts (default true) */
   skipStatic?: boolean
-  /** 요청 사이 사용자가 기다린 시간을 sleep 으로 (기본 true, 0.2초 미만은 무시) */
+  /** Turn the time the user waited between requests into sleep (default true, under 0.2 s is ignored) */
   keepThinkTime?: boolean
 }
 
@@ -172,7 +172,7 @@ export function harHosts(text: string): { host: string; count: number }[] {
       const h = new URL(e.request.url).host
       m.set(h, (m.get(h) ?? 0) + 1)
     } catch {
-      /* 잘못된 URL 은 건너뜀 */
+      /* skip invalid URLs */
     }
   }
   return [...m.entries()].map(([host, count]) => ({ host, count })).sort((a, b) => b.count - a.count)
@@ -236,20 +236,20 @@ export function parseHar(text: string, o: HarOptions = {}): ImportResult {
   return { requests, notes }
 }
 
-// ── Lua 로 ───────────────────────────────────────────────────────
+// ── To Lua ─────────────────────────────────────────────────────────
 
 const lua = (s: string) => JSON.stringify(s)
 
-/** 쿠키와 인증 헤더는 값이 바뀌기 쉬워서 env 로 빼기를 권함 */
+/** Values of cookies and authentication headers change often, so suggest moving them to env */
 const SENSITIVE = /^(authorization|cookie|x-api-key|x-auth-token|x-csrf-token)$/i
 
-/** 요청 이름: 메서드 + 경로. 숫자·UUID 경로 조각은 {id} 로 묶어서 같은 API 를 한 줄로 집계 */
+/** Request name: method + path. Numbers and UUIDs in the path become {id}, so that one API is one row */
 export function requestName(method: string, url: string): string {
   let path = '/'
   try {
     path = new URL(url).pathname
   } catch {
-    /* 그대로 */
+    /* as it is */
   }
   const norm = path
     .split('/')
@@ -259,8 +259,8 @@ export function requestName(method: string, url: string): string {
 }
 
 /**
- * 요청 목록을 하나의 run() 으로. 가장 많이 나온 호스트는 BASE 로 묶고, 설정 > 환경 변수의
- * BASE_URL 이 있으면 그 값을 씁니다(스테이징·운영 주소를 바꿔 가며 같은 스크립트를 돌릴 수 있게).
+ * Puts a list of requests into a single run(). The most frequent host becomes BASE, and if BASE_URL is set under
+ * Settings > environment variables, that value is used (so the same script can run against staging and production).
  */
 export function toLuaScript(reqs: CapturedRequest[], source: string): string {
   const origins = new Map<string, number>()
@@ -269,7 +269,7 @@ export function toLuaScript(reqs: CapturedRequest[], source: string): string {
       const o = new URL(r.url).origin
       origins.set(o, (origins.get(o) ?? 0) + 1)
     } catch {
-      /* 건너뜀 */
+      /* skip */
     }
   }
   const base = [...origins.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''

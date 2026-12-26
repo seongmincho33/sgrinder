@@ -3,10 +3,10 @@ import { agentSaturation, iterationSecs } from '@/entities/test-run'
 import { tx } from '@/shared/i18n'
 import { fmtBytes, fmtInt } from '@/shared/lib'
 
-/** 엔진 실측: vuser 1만 명에 약 840MB → vuser 하나에 약 0.1MB, 프로세스 기본 60MB */
+/** Measured on the engine: about 840 MB for 10,000 vusers → about 0.1 MB per vuser, plus 60 MB for the process */
 export const MB_PER_VUSER = 0.1
 export const BASE_MB = 60
-/** 4코어 VM 한 대에서 대기 없는 요청이 약 4.6만 건/초. 그 근처면 에이전트 CPU 가 먼저 한계 */
+/** A 4-core VM sends about 46,000 requests/s without think time. Near that, the agent's CPU is the limit */
 export const RATE_PER_AGENT_LIMIT = 30_000
 
 export interface CapacityWarning {
@@ -21,8 +21,8 @@ export interface PreviousRun {
 }
 
 /**
- * 실행 전에 "이 설정이면 부하를 만드는 쪽이 먼저 한계"인지 어림합니다.
- * 에이전트가 포화되면 응답 시간이 서버 탓이 아닌데도 길게 나와 결과를 믿을 수 없게 됩니다.
+ * Estimates before a run whether the side that makes the load will hit its limit first with these settings.
+ * When an agent is saturated, response times look long through no fault of the server, and the result cannot be trusted.
  */
 export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, prev?: PreviousRun | null): CapacityWarning[] {
   const out: CapacityWarning[] = []
@@ -30,7 +30,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
   const picked = candidates.slice(0, Math.max(1, c.agents))
   const rateModel = c.load_model === 'rate'
 
-  // 메모리
+  // Memory
   const needMb = BASE_MB + c.vusers_per_agent * MB_PER_VUSER
   for (const a of picked) {
     if (!a.mem_total_bytes) continue
@@ -44,7 +44,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
     }
   }
 
-  // 이미 바쁜 에이전트
+  // Agents that are already busy
   const busy = picked.filter((a) => a.cpu_pct >= 50)
   if (busy.length)
     out.push({
@@ -52,7 +52,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
       text: tx('configureTest.alreadyBusyBeforeTheTest', { list: busy.map((a) => `${a.name} CPU ${Math.round(a.cpu_pct)}%`).join(', ') }),
     })
 
-  // 도착률: 에이전트 한 대가 감당할 초당 반복
+  // Arrival rate: iterations per second for one agent
   if (rateModel && c.rate) {
     const perAgent = c.rate / Math.max(1, c.agents)
     if (perAgent > RATE_PER_AGENT_LIMIT)
@@ -83,7 +83,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
     }
   }
 
-  // 지난 실행에서 에이전트가 포화
+  // Agents were saturated in an earlier run
   if (prev) {
     const sat = agentSaturation(prev.report.monitors)
     if (sat.length) {

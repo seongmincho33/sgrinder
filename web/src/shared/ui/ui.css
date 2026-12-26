@@ -56,7 +56,7 @@
 }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-/* 언어에 따라 탭 이름이 길어질 수 있어 좁은 화면에서는 옆으로 밀어 봅니다 */
+/* Tab names can be long in some languages, so narrow screens scroll them sideways */
 .tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px var(--border); margin-bottom: 16px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .tab {
   padding: 8px 14px;
@@ -139,7 +139,7 @@ button.chip[aria-pressed='true'] { background: var(--accent-bg); border-color: v
 details.advanced > summary { cursor: pointer; color: var(--accent); font-weight: 500; font-size: 13px; padding: 4px 0; }
 details.advanced[open] > summary { margin-bottom: 12px; }
 
-/* 마크다운 (AI 답변) */
+/* Markdown (AI answers) */
 .md { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .md p, .md ul, .md ol, .md h3, .md h4, .md h5, .md h6 { margin: 0; }
 .md ul, .md ol { padding-left: 20px; display: grid; gap: 2px; }
@@ -152,7 +152,7 @@ details.advanced[open] > summary { margin-bottom: 12px; }
 .md th, .md td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
 .md th { background: var(--surface-2); font-weight: 600; }
 
-/* 상태 배지: 아이콘 모양 + 글자 + 색 (색만으로 구분하지 않음) */
+/* State badge: icon shape + text + color (never color alone) */
 .state-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border-radius: 999px; font-size: 12px; font-weight: 500; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-1); white-space: nowrap; }
 .state-badge .state-icon { flex: none; }
 .state-badge--neutral .state-icon { color: var(--text-2); }
@@ -203,11 +203,11 @@ details.advanced[open] > summary { margin-bottom: 12px; }
 .switch[aria-checked='false'] { color: var(--text-2); }
 .table th:first-child:has(input[type='checkbox']), .table th:first-child:has(.sr-only) { width: 36px; }
 @media (max-width: 860px) { .kpi__main .stat__value { font-size: 22px; } }
-/* 넓은 표에서 마지막 동작 칸(실행/중지)은 가로 스크롤해도 오른쪽에 붙어 보임 */
+/* In a wide table, the last column with actions (run/stop) sticks to the right while scrolling sideways */
 .table .row-actions { position: sticky; right: 0; background: var(--surface-1); box-shadow: -8px 0 8px -8px rgba(0, 0, 0, 0.15); }
 .table .row-actions:empty { box-shadow: none; }
 
-/* 부하 모델 고르기: 큰 라디오 두 개 */
+/* Choice of load model: two large radio buttons */
 .model-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .model-pick__opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .model-pick__opt:hover { border-color: var(--border-strong, var(--text-3)); }

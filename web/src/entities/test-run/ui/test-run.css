@@ -4,7 +4,7 @@
 .timeline-charts__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .timeline-charts__bar .section-head { margin-right: auto; }
 
-/* 실패한 요청 샘플 */
+/* Samples of failed requests */
 .samples { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .samples__group { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .samples__head { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; cursor: pointer; flex-wrap: wrap; }

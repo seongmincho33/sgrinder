@@ -4,7 +4,7 @@ import { languageCode, serverText, tx } from '@/shared/i18n'
 
 const time = new Intl.DateTimeFormat(languageCode(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 
-/** 진행 메시지 (nGrinder 의 테스트 진행 로그·에이전트 로그). 새 줄이 오면 아래로 따라감. */
+/** Progress messages (nGrinder's test progress and agent logs). Follows new lines to the bottom. */
 export function LogList({ logs, follow }: { logs: LogEntry[]; follow?: boolean }) {
   const ref = useRef<HTMLUListElement>(null)
   useEffect(() => {

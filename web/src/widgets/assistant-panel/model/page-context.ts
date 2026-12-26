@@ -4,13 +4,13 @@ import { tx } from '@/shared/i18n'
 
 interface PageInfo {
   context: PageContext
-  /** 이 화면에서 바로 물어볼 만한 질문 */
+  /** Questions worth asking on this screen */
   suggestions: string[]
 }
 
 const GENERAL = [tx('assistantPanel.imNewToLoadTesting'), tx('assistantPanel.explainHowTpsVusersAnd')]
 
-/** 지금 보고 있는 화면을 AI 에게 알려 줄 정보로 바꿉니다. */
+/** Turns the current screen into information for the AI. */
 export function pageInfo(pathname: string, search: string): PageInfo {
   const params = new URLSearchParams(search)
   const path = pathname + search

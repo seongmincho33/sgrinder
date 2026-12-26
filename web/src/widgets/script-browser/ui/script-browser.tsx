@@ -7,7 +7,7 @@ import { tx } from '@/shared/i18n'
 import { Alert, Button, Empty } from '@/shared/ui'
 import { fmtBytes, fmtDateTime } from '@/shared/lib'
 
-/** 스크립트 저장소: 폴더 이동, 새 스크립트, 폴더 만들기, 리소스 올리기, 선택 삭제. */
+/** Script storage: browse folders, new script, create a folder, upload resources, delete the selection. */
 export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f: string): void }) {
   const nav = useNavigate()
   const { data, error, isPending } = useScripts()

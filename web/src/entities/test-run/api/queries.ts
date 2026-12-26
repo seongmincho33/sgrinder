@@ -12,12 +12,12 @@ export function useTestList(q: TestListQuery) {
     queryKey: testKeys.list(q),
     queryFn: () => api.listTests(q),
     placeholderData: keepPreviousData,
-    // 진행 중인 테스트가 있을 때만 자주 새로고침
+    // Refresh often only while a test is running
     refetchInterval: (query) => (query.state.data?.items.some((t) => isActive(t.status)) ? 2000 : 15000),
   })
 }
 
-/** poll: 실행 중이면 끝날 때까지 새로 읽음 (실시간 화면은 WebSocket 을 쓰므로 필요 없음) */
+/** poll: while the test runs, keep re-reading until it ends (the live screen uses a WebSocket and does not need this) */
 export function useTest(id: string | null | undefined, o: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: testKeys.detail(id ?? ''),
@@ -30,7 +30,7 @@ export function useTest(id: string | null | undefined, o: { poll?: boolean } = {
   })
 }
 
-/** 같은 스크립트로 끝난 실행들 (최신 순). 추이·비교·용량 추정에 씀 */
+/** Finished runs of the same script, newest first. Used for trends, comparison and capacity estimates */
 export function useScriptRuns(scriptPath: string | null | undefined, size = 30) {
   return useQuery({
     queryKey: testKeys.list({ script: scriptPath ?? '', filter: 'done', size, page: 0 }),

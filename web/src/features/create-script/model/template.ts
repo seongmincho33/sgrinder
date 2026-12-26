@@ -9,9 +9,9 @@ export interface ScriptTemplateInput {
   body: string
 }
 
-const lua = (s: string) => JSON.stringify(s) // JSON 문자열 표기는 Lua 문자열로도 유효
+const lua = (s: string) => JSON.stringify(s) // a JSON string literal is also a valid Lua string
 
-/** nGrinder 의 "URL 로 스크립트 만들기"처럼 요청 하나를 보내는 Lua 스크립트를 만듭니다. */
+/** Creates a Lua script that sends one request, like nGrinder's "create a script from a URL". */
 export function scriptTemplate(i: ScriptTemplateInput): string {
   let url = i.url.trim() || 'http://127.0.0.1:8080/'
   const params = i.params.filter(([k]) => k.trim())

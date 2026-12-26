@@ -46,7 +46,7 @@ describe('findInsights', () => {
     expect(find(run(60, (x) => ({ requests: 8, rps: 8, p95_ms: x > 30 ? 900 : 50 })))).toEqual([])
   })
   it('does not call slower responses under more vusers an incident', () => {
-    // vuser 를 늘린 만큼 TPS 도 늘고 응답은 조금 느려짐
+    // TPS grows with the added vusers and responses get only slightly slower
     expect(find(run(100, (x) => ({ active_vusers: x * 5, rps: x * 50, requests: x * 50, p95_ms: 50 + x })))).toEqual([])
   })
   it('finds where TPS stops growing', () => {

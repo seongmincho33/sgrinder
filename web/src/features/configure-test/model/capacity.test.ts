@@ -21,7 +21,7 @@ describe('capacityWarnings', () => {
     const c = { ...defaultTestConfig('x.lua'), load_model: 'rate' as const, rate: 300, vusers_per_agent: 80 }
     const report = { timeline: [{ active_vusers: 50 } as Tick], iterations: 1000, duration_secs: 10, monitors: [] } as unknown as Report
     const w = capacityWarnings(c, [agent({})], { name: 'prev', config: c, report })
-    // 반복 0.5초 → 150명 필요, 80명뿐
+    // 0.5 s per iteration → needs 150 vusers, has only 80
     expect(w[0].tone).toBe('critical')
     expect(w[0].text).toMatch(/150 vusers/)
   })

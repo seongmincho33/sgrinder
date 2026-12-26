@@ -2,9 +2,9 @@ import { Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 /**
- * AI 답변용 작은 마크다운 렌더러. HTML 을 만들지 않고 React 요소로만 그려서 안전합니다.
- * 지원: 문단, 제목(#~###), 목록(-, *, 1.), 코드 블록(```), 표, 인라인 `코드`, **굵게**, [링크](url).
- * 링크는 앱 안 경로(/…)면 화면 이동, http(s) 면 새 탭, 그 밖의 스킴은 글자로만 보입니다.
+ * Small Markdown renderer for AI answers. Safe, because it draws only React elements and never creates HTML.
+ * Supports paragraphs, headings (#-###), lists (-, *, 1.), code blocks (```), tables, inline `code`, **bold** and [links](url).
+ * A link to a path in the app (/…) changes the screen, http(s) opens a new tab, and any other scheme is shown as text only.
  */
 export function Markdown({ text }: { text: string }) {
   return <div className="md">{blocks(text)}</div>
@@ -44,7 +44,7 @@ function blocks(src: string): ReactNode[] {
       while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
         let item = lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')
         i++
-        // 들여쓴 이어지는 줄
+        // Indented continuation line
         while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*]|\d+\.)\s+/.test(lines[i])) {
           item += ' ' + lines[i].trim()
           i++

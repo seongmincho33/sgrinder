@@ -6,29 +6,29 @@ import { registerChart } from '@/shared/screen'
 
 export interface ChartSeries {
   label: string
-  /** CSS 변수 이름(--series-1) 또는 색 값 */
+  /** Name of a CSS variable (--series-1) or a color */
   color: string
   dash?: number[]
   fill?: boolean
 }
 
 export interface TimeSeriesChartProps {
-  /** [x, y1, y2 …]. 같은 배열에 값을 덧붙여도 됩니다. */
+  /** [x, y1, y2 …]. Values may be appended to the same array. */
   data: number[][]
-  /** data 가 바뀌었음을 알리는 숫자. 바뀔 때만 다시 그립니다. */
+  /** Number that tells that data changed. The chart redraws only when it changes. */
   version: number
   series: ChartSeries[]
   height?: number
-  /** y 축 값 표기 */
+  /** Format of y values */
   formatY?: (v: number) => string
-  /** x 값(경과 초) 표기 */
+  /** Format of x values (elapsed seconds) */
   formatX?: (v: number) => string
-  /** 같은 키를 쓰는 차트끼리 커서가 함께 움직입니다. */
+  /** Charts with the same key move their cursors together. */
   syncKey?: string
   yMin?: number
-  /** 개수처럼 정수만 의미 있는 값이면 눈금도 정수로 */
+  /** Whole-number ticks, for values such as counts */
   integer?: boolean
-  /** AI 도우미가 구간을 짚을 때 쓰는 이름 (shared/screen) */
+  /** Name the AI assistant uses to point at a stretch (shared/screen) */
   'data-ui'?: string
 }
 
@@ -36,15 +36,15 @@ const INT_INCRS = Array.from({ length: 30 }, (_, i) => [1, 2, 5].map((m) => m * 
   .flat()
   .filter((v, i, a) => a.indexOf(v) === i)
 
-/** x 축은 경과 초. 시계 표기(0:05, 1:00)에 맞는 간격만 써서 같은 라벨이 겹치지 않게 함 */
+/** The x axis is elapsed seconds. Use only steps that suit clock labels (0:05, 1:00), so that no label repeats */
 const CLOCK_INCRS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
 
 const cssVar = (el: Element, v: string) =>
   v.startsWith('--') ? getComputedStyle(el).getPropertyValue(v).trim() || '#888' : v
 
 /**
- * uPlot(캔버스) 래퍼. React 렌더링과 분리해서, 새 데이터는 requestAnimationFrame 에
- * 한 번만 setData 합니다. 그래서 초당 몇 번 갱신이 오든 프레임당 한 번만 그립니다.
+ * Wrapper for uPlot (canvas). Kept apart from React rendering: new data calls setData only once per
+ * requestAnimationFrame. However many updates arrive per second, it draws once per frame.
  */
 export function TimeSeriesChart({
   data,
@@ -67,7 +67,7 @@ export function TimeSeriesChart({
   const zoomed = useRef(false)
   const seriesKey = JSON.stringify(series)
 
-  // 차트 생성: 시리즈 구성이나 테마가 바뀔 때만
+  // Create the chart: only when the series or the theme change
   useEffect(() => {
     const el = host.current
     if (!el) return
@@ -147,7 +147,7 @@ export function TimeSeriesChart({
         const o = u.over.getBoundingClientRect()
         const at = (v: number) => Math.max(0, Math.min(o.width, u!.valToPos(v, 'x')))
         const [a, b] = [at(from), at(to)]
-        // 한 점이면 눈에 보일 만큼은 넓게
+        // Wide enough to be seen when there is only one point
         const pad = Math.max(0, (12 - (b - a)) / 2)
         return { left: o.left + a - pad, top: o.top, width: b - a + pad * 2, height: o.height }
       },
@@ -170,16 +170,16 @@ export function TimeSeriesChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seriesKey, height, syncKey, yMin, integer])
 
-  // 데이터 갱신: 프레임당 최대 한 번
+  // Update the data: at most once per frame
   const raf = useRef(0)
   useEffect(() => {
     cancelAnimationFrame(raf.current)
     raf.current = requestAnimationFrame(() => {
       const u = plot.current
       if (!u) return
-      // 사용자가 드래그로 확대해 둔 상태면 범위를 유지 (더블클릭하면 전체 보기로 돌아감)
+      // Keep the range if the user zoomed in by dragging (a double click goes back to the full view)
       u.setData(latest.current.data as uPlot.AlignedData, !zoomed.current)
-      // 마우스가 차트 밖이면 범례에 마지막 값을 보여줌
+      // Show the last value in the legend while the mouse is outside the chart
       const n = latest.current.data[0]?.length ?? 0
       if (n > 0 && (u.cursor.left == null || u.cursor.left < 0)) u.setLegend({ idx: n - 1 })
     })
