@@ -156,7 +156,7 @@ function Band({ icon, title, children }: { icon: 'eye' | 'wall'; title: string; 
   )
 }
 
-const EyeIcon = ({ closed }: { closed?: boolean }) => (
+export const EyeIcon = ({ closed }: { closed?: boolean }) => (
   <svg className="netmap__eye" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     {closed ? <path d="M1.5 6.5c3.5 4.5 9.5 4.5 13 0M3.5 9.5L2.3 11M8 10.2V12M12.5 9.5l1.2 1.5" /> : <><path d="M1.5 8c3.5-5 9.5-5 13 0-3.5 5-9.5 5-13 0z" /><circle cx="8" cy="8" r="1.8" /></>}
   </svg>

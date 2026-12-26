@@ -170,6 +170,7 @@ export const server: ServerMessages = {
   "the agent's computer + {range}": '代理所在的电脑 + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': '每个开放的 Web 端口最多发送 17 个小的 GET 请求，对同一台电脑每秒最多 10 个。数据库端口只检查是否开放',
   "The agent didn't respond. It may be disconnected, or an older version that can't count": '代理没有响应。可能已断开连接，或是不支持计数的旧版本',
+  "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version": '无法查询公网 IP。此网络可能屏蔽了 checkip.amazonaws.com，或者代理版本较旧',
   'The list is already being downloaded': '正在下载列表',
   "Couldn't download the list. This computer may have no internet access": '无法下载列表。这台电脑可能没有连接互联网',
   "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": '如果不是你的网络，这也会查看别人的设备。仅在你管理或已获准检查的网络上批准，切勿在图书馆、咖啡馆或学校等公共 Wi-Fi 上批准',

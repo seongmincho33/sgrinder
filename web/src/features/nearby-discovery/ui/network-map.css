@@ -85,6 +85,24 @@
 .discovery__next { display: grid; justify-items: start; gap: 10px; font-size: 13px; }
 .discovery__next p { margin: 0; color: var(--text-2); max-width: 70ch; }
 
+.netmap__wire--stop { width: 0; background: none; border-left: 2px dashed var(--border-strong); }
+.netmap__edge { max-width: min(560px, 100%); }
+.outside__face { width: min(420px, 100%); display: grid; justify-items: center; gap: 8px; padding: 14px; border: 2px solid var(--accent); border-radius: 12px; background: var(--surface-1); text-align: center; font-size: 13px; }
+.outside__face code { font-size: 20px; overflow-wrap: anywhere; }
+.outside__face p { margin: 0; font-size: 12px; color: var(--text-2); }
+.outside__hidden { border-color: var(--border-strong); background: repeating-linear-gradient(135deg, var(--surface-1) 0 8px, var(--surface-2) 8px 16px); }
+.outside { display: grid; gap: 22px; margin-top: 22px; font-size: 13px; overflow-wrap: anywhere; }
+.outside section { display: grid; gap: 10px; justify-items: start; }
+.outside h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.outside h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.outside p, .outside dd { margin: 0; color: var(--text-2); max-width: 75ch; }
+.outside dl { margin: 0; display: grid; gap: 10px; }
+.outside dt { font-weight: 600; }
+.outside .knocks, .outside__pairs { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.outside__pairs { display: grid; gap: 14px; }
+.outside__pair { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.outside__talk > div { padding-left: 12px; border-left: 2px solid var(--wire, var(--accent)); }
+
 .flaws { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .flaws h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .flaws p { margin: 0; color: var(--text-2); }

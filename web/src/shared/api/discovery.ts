@@ -197,6 +197,7 @@ export const discoveryApi = {
   overview: () => requestJson<DiscoveryOverview>('GET', '/api/discovery'),
   setEnabled: (enabled: boolean) => requestJson<{ enabled: boolean }>('PUT', '/api/discovery/settings', { enabled }),
   countNeighbors: (agent_id: string) => requestJson<KnownNeighbors>('POST', '/api/discovery/neighbors', { agent_id }),
+  publicAddress: (agent_id: string) => requestJson<{ address: string }>('POST', '/api/discovery/public-address', { agent_id }),
   updateFlaws: () => requestJson<{ flaws_date: string }>('POST', '/api/discovery/flaws/update'),
   plan: (i: ScanInput) => requestJson<ScanPlan>('POST', '/api/discovery/plan', i),
   start: (i: ScanInput) => requestJson<Scan>('POST', '/api/discovery/scans', { ...i, authorized: true }),

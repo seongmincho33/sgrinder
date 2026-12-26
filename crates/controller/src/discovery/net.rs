@@ -124,6 +124,29 @@ pub fn is_private(c: &Cidr) -> bool {
         .any(|(net, p)| c.prefix >= *p && Cidr::new(*net, *p).contains(c.net))
 }
 
+/// Asks Amazon which address this request came from. It is the address the whole network
+/// shows to the internet (or that of a VPN). `None`: no answer, or not an address.
+pub async fn public_address() -> Option<IpAddr> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let mut r = client
+        .get("https://checkip.amazonaws.com")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    parse_address(&r.chunk().await.ok()??)
+}
+
+/// Anything but one bare address, such as the login page of a public Wi-Fi, is no answer.
+fn parse_address(body: &[u8]) -> Option<IpAddr> {
+    std::str::from_utf8(body).ok()?.trim().parse().ok()
+}
+
 /// Checks a range a user or a tool asked to scan. Both the controller and the agent
 /// apply it, so an old or modified controller cannot make an agent scan the internet.
 pub fn check_scan_range(s: &str) -> Result<Cidr, String> {
@@ -341,6 +364,16 @@ mod tests {
         assert!(check_scan_range("8.8.8.0/24").is_err());
         assert!(check_scan_range("172.32.0.0/24").is_err());
         assert!(check_scan_range("nope").is_err());
+    }
+
+    #[test]
+    fn only_a_bare_address_counts_as_the_public_one() {
+        assert_eq!(
+            parse_address(b"203.0.113.7\n"),
+            Some("203.0.113.7".parse().unwrap())
+        );
+        assert_eq!(parse_address(b"<html>Please log in</html>"), None);
+        assert_eq!(parse_address(b""), None);
     }
 
     #[test]
