@@ -18,12 +18,7 @@
 .tutorial__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
 .tutorial__foot-main { margin-left: auto; display: flex; gap: 8px; }
 
-.tutorial-target { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 8px; scroll-margin: calc(var(--header-h) + 24px) 0 160px; animation: tutorial-pulse 1.2s ease-in-out infinite alternate; }
-/* 버튼은 스크롤 영역에 테두리가 잘리지 않게 안쪽으로 */
-.btn.tutorial-target { outline-offset: -3px; }
-@keyframes tutorial-pulse { to { outline-color: color-mix(in oklab, var(--accent) 35%, transparent); } }
 @media (prefers-reduced-motion: reduce) {
-  .tutorial-target { animation: none; }
   .tutorial__bar > div { transition: none; }
 }
 
