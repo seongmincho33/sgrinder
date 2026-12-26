@@ -45,6 +45,7 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - Stopping a test no longer adds a false peak to the TPS chart.
 - IP addresses on the Agents page stay on one line in narrow windows.
 - Pinned host addresses, the script parameter, stepped ramp-up and the time to first byte now work. They were shown but had no effect.
+- The Docker image builds on arm64, for example on a Mac with Apple silicon.
 - On Windows, short sleeps and delays no longer stretch to about 15 ms.
 - `Authorization` and `Cookie` headers are no longer sent again after a second redirect on another site.
 - A script that never waits no longer keeps a test from ending on a machine with one core.
