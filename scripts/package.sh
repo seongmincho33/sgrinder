@@ -37,5 +37,6 @@ else
   file="$name.tar.gz"
   tar -czf "$file" "$name"
 fi
-shasum -a 256 "$file" > "$file.sha256"
+# macOS may only have shasum, Git Bash on Windows only sha256sum.
+if command -v sha256sum >/dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
 echo "dist/$file"
