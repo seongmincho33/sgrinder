@@ -58,7 +58,6 @@ const META: Record<TermId, TermMeta> = {
   region: { category: 'component' },
   'target-host': { category: 'monitoring' },
   monitoring: { category: 'monitoring' },
-  'custom-monitor': { category: 'monitoring' },
   bandwidth: { category: 'metric' },
   'sampling-interval': { category: 'load' },
   'ignore-samples': { category: 'load' },

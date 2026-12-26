@@ -3,6 +3,7 @@ import type { Agent, AgentState, TestRunSummary } from '@/shared/api'
 import { StatusBadge, summaryVerdict, useTestList, VerdictBadge } from '@/entities/test-run'
 import { AgentStateBadge, useAgents } from '@/entities/agent'
 import { RunTestButton } from '@/features/start-test'
+import { TUTORIAL_LINK } from '@/features/tutorial'
 import { StopTestButton } from '@/features/stop-test'
 import { tr, tx } from '@/shared/i18n'
 import { Alert, Card, Empty, Stat, Term } from '@/shared/ui'
@@ -266,6 +267,10 @@ function GettingStarted() {
   return (
     <Card title={tx('home.newHere')} sub={tx('home.threeStepsToYourFirst')}>
       <div className="home-start">
+        <div className="home-start__tutorial">
+          <Link to={TUTORIAL_LINK} className="btn btn--primary">{tx('tutorial.start')}</Link>
+          <span>{tx('tutorial.startHint')}</span>
+        </div>
         <ol>
           <li>
             <Link to="/scripts">{tx('home.createAScript')}</Link>

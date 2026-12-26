@@ -34,7 +34,7 @@ export function RampUpPreview({ config: c }: { config: TestConfig }) {
     const end = Math.min(total, Math.max(rampEnd * 1.3, 10))
     const xs: number[] = []
     const ys: number[] = []
-    const gap = c.safe_distribution ? 2 : 0
+    const gap = c.safe_distribution ? 1 : 0
     const n = Math.min(400, Math.ceil(end) + 1)
     for (let i = 0; i < n; i++) {
       const t = (end * i) / (n - 1)

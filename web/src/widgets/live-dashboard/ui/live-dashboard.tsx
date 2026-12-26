@@ -22,7 +22,7 @@ import type { Tick } from '@/shared/api'
 import type { ReactNode } from 'react'
 import { tr, tx } from '@/shared/i18n'
 import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
-import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtPct, parseDurationSecs, ratio } from '@/shared/lib'
+import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtTtfb, fmtPct, parseDurationSecs, ratio } from '@/shared/lib'
 import './live-dashboard.css'
 
 /**
@@ -141,7 +141,7 @@ export function LiveDashboard({
         more={[
           { label: <Term id="peak-tps">{tx('common.peakTps')}</Term>, value: fmtCompact(tt.peakRps) },
           { label: <Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>, value: t ? fmtMs(t.mean_ms) : '-' },
-          { label: <Term id="mttfb">MTTFB</Term>, value: t ? fmtMs(t.mttfb_ms) : '-' },
+          { label: <Term id="mttfb">MTTFB</Term>, value: t ? fmtTtfb(t.mttfb_ms) : '-' },
           { label: <>{tr('liveDashboard.successfulTerm', { term: <Term id="request">{tx('liveDashboard.requests')}</Term> })}</>, value: `${fmtCompact(tt.requests - tt.errors)} / ${fmtCompact(tt.requests)}` },
           { label: tx('common.errors'), value: tx('liveDashboard.nRateNow', { n: fmtCompact(tt.errors), rate: fmtPct(t ? ratio(t.errors, t.requests) : 0) }) },
           { label: tx('common.agents'), value: c ? tx('liveDashboard.nAgentsVusers', { n: c.agents, vusers: c.vusers_per_agent }) : '-' },

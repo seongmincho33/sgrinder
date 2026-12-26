@@ -208,28 +208,21 @@ Seuls les agents approuvés par un administrateur sont utilisés. Vous pouvez le
     body: `Par exemple, avec des [[agent|agents]] à Séoul et à Tokyo, vous pouvez choisir une région pour tester à part « des utilisateurs de Tokyo qui accèdent à un serveur à Séoul ». Laissez vide pour utiliser les agents de toutes les régions.`,
   },
   'target-host': {
-    title: 'Hôte cible',
-    summary: "Serveur soumis à la charge. S'il est indiqué, son utilisation des ressources est aussi enregistrée",
-    body: `Le domaine du serveur que vous testez. Il sert à deux choses.
+    title: 'Hôte à IP fixée',
+    summary: "Domaine dont les requêtes vont vers l'IP choisie",
+    body: `Les requêtes vers ce domaine vont à l'IP indiquée, comme une ligne d'un fichier hosts. L'en-tête Host et la vérification du certificat TLS utilisent toujours le nom de domaine.
 
-1. Si vous indiquez aussi une IP, le domaine y est rattaché, comme dans un fichier hosts. Pratique pour tester un serveur de préproduction sans changer le DNS de production.
-2. Le processeur, la mémoire et le réseau du serveur font l'objet d'une [[monitoring|surveillance]] pendant le test et sont conservés dans le rapport. C'est nécessaire pour trouver la cause de la [[saturation|saturation]].`,
+Pratique pour tester un serveur de préproduction, ou un seul serveur derrière un répartiteur de charge, sans changer le DNS de production.`,
   },
   monitoring: {
     title: 'Surveillance',
-    summary: 'Processeur, mémoire et réseau des agents et des serveurs cibles pendant le test',
-    body: `Enregistre l'utilisation des ressources des [[agent|agents]] et des [[target-host|serveurs cibles]] à chaque [[sampling-interval|intervalle d'échantillonnage]].
+    summary: 'Processeur, mémoire et réseau des agents pendant le test',
+    body: `Enregistre l'utilisation des ressources des [[agent|agents]] à chaque [[sampling-interval|intervalle d'échantillonnage]].
 • Processeur : bloqué à 100 %, le calcul est le goulot d'étranglement
 • Mémoire : une hausse continue suggère une fuite
 • Réseau : octets reçus et envoyés. À la limite de la ligne, le [[mttfb|MTTFB]] reste court tandis que le [[mtt|MTT]] augmente
-• [[custom-monitor|Métriques personnalisées]] : valeurs transmises par le serveur lui-même
 
-L'axe du temps est le même que celui des résultats de charge : vous voyez directement les causes, comme « le processeur de la base de données était à 100 % quand le TPS a chuté ».`,
-  },
-  'custom-monitor': {
-    title: 'Métriques personnalisées',
-    summary: 'Valeurs transmises par le serveur cible lui-même (connexions, longueur de file, etc.)',
-    body: `Des valeurs que le processeur et la mémoire ne montrent pas, transmises par le serveur et tracées ensemble sur les graphiques de [[monitoring|surveillance]]. Par exemple, connexions de base de données utilisées, longueur de la file de tâches ou sessions actives. Jusqu'à 5, comme dans nGrinder.`,
+sgrinder ne surveille pas encore le serveur cible. Pendant le test, suivez son processeur, sa mémoire et son réseau avec votre propre outil.`,
   },
   bandwidth: {
     title: 'Octets de réponse',

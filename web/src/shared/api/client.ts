@@ -55,7 +55,7 @@ export interface SgrinderApi {
   deleteScripts(paths: string[]): Promise<void>
   listRevisions(path: string): Promise<ScriptRevision[]>
   /** path 를 주면 그 폴더의 데이터 파일(data.csv 등)을 찾고, env 는 전역 변수 위에 덮어씀 */
-  validateScript(content: string, targetHosts: TargetHost[], opts?: { path?: string; env?: EnvVar[] }): Promise<ScriptValidation>
+  validateScript(content: string, targetHosts: TargetHost[], opts?: { path?: string; env?: EnvVar[]; param?: string }): Promise<ScriptValidation>
 
   // 전역 변수·비밀값
   listEnv(): Promise<GlobalVar[]>

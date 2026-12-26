@@ -14,14 +14,15 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
+use sgrinder_engine::options::StepRamp;
 use sgrinder_engine::runner::CancelToken;
 use sgrinder_engine::script::{data_file_names, ScriptEnv};
 use sgrinder_engine::stats::{push_samples, wire, ErrorSample, Interval, Metric};
 use sgrinder_engine::{parse_duration, script::read_options, Options};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 use tower_http::services::{ServeDir, ServeFile};
@@ -45,6 +46,8 @@ pub struct App {
     st: Mutex<St>,
     pub(crate) assistant: crate::assistant::Assistant,
     pub(crate) env: crate::envvars::EnvStore,
+    /// How this process reaches its own API (validation runs here, not on an agent).
+    pub(crate) own_url: OnceLock<String>,
     pub(crate) discovery: crate::discovery::Discovery,
     pub(crate) mcp: crate::mcp::Mcp,
     data_dir: Option<PathBuf>,
@@ -175,10 +178,9 @@ pub async fn serve(cfg: ServeConfig) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
         .with_context(|| format!("cannot listen on {}", cfg.listen))?;
-    eprintln!(
-        "sgrinder controller listening on http://{}",
-        listener.local_addr()?
-    );
+    let addr = listener.local_addr()?;
+    eprintln!("sgrinder controller listening on http://{addr}");
+    let _ = app.own_url.set(own_url(addr));
     if cfg.web_dir.is_none() {
         eprintln!("no --web-dir given: serving the API only");
     }
@@ -189,6 +191,17 @@ pub async fn serve(cfg: ServeConfig) -> Result<()> {
     .with_graceful_shutdown(crate::shutdown_signal())
     .await?;
     Ok(())
+}
+
+/// Address to reach a listener on `addr` from this machine.
+fn own_url(mut addr: SocketAddr) -> String {
+    if addr.ip().is_unspecified() {
+        addr.set_ip(match addr {
+            SocketAddr::V4(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+            SocketAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    format!("http://{addr}")
 }
 
 /// Builds the router (separate from `serve` for tests).
@@ -208,6 +221,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         }),
         assistant: crate::assistant::Assistant::open(cfg.data_dir.as_deref())?,
         env: crate::envvars::EnvStore::open(cfg.data_dir.as_deref())?,
+        own_url: OnceLock::new(),
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
@@ -240,6 +254,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .merge(crate::assistant::routes())
         .merge(crate::discovery::routes())
         .merge(crate::mcp::routes())
+        .merge(crate::practice::routes())
         .with_state(app.clone());
 
     let router = match &cfg.web_dir {
@@ -398,15 +413,18 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
             o.duration = Duration::ZERO;
         }
     }
-    // The engine ramps linearly; a stepped ramp-up is mapped onto the time it takes to
-    // reach every vuser.
     o.ramp_up = if c.ramp_up.enabled && c.load_model == LoadModel::Rate {
         // Arrival rate: one linear ramp from 0 to the target rate over `interval`.
         parse_duration(&c.ramp_up.interval)?
     } else if c.ramp_up.enabled && c.vusers_per_agent > c.ramp_up.initial {
-        let steps = (c.vusers_per_agent - c.ramp_up.initial).div_ceil(c.ramp_up.step.max(1));
-        parse_duration(&c.ramp_up.initial_sleep)?
-            + parse_duration(&c.ramp_up.interval)? * steps as u32
+        let steps = StepRamp {
+            initial: c.ramp_up.initial,
+            step: c.ramp_up.step.max(1),
+            delay_secs: parse_duration(&c.ramp_up.initial_sleep)?.as_secs_f64(),
+            interval_secs: parse_duration(&c.ramp_up.interval)?.as_secs_f64(),
+        };
+        o.steps = Some(steps);
+        steps.offset(c.vusers_per_agent - 1)
     } else {
         Duration::ZERO
     };
@@ -423,10 +441,11 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
                 .rate
                 .filter(|r| r.is_finite() && *r > 0.0)
                 .context("Enter how many iterations to start per second")?;
-            // Each agent runs its share; the stepped ramp-up becomes a linear rate ramp.
+            // Each agent runs its share; `ramp_up` is a linear rate ramp.
             Some(r / c.agents as f64)
         }
     };
+    pinned_hosts(&c.target_hosts)?;
     for v in &c.env {
         if !crate::envvars::valid_name(&v.name) {
             bail!("Invalid environment variable name: {}", v.name);
@@ -434,6 +453,34 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
     }
     o.validate()?;
     Ok(o)
+}
+
+/// The hosts of a test that have an address to pin them to. Anything that could not
+/// take effect is an error: load must never go to the unpinned server by surprise.
+fn pinned_hosts(hosts: &[TargetHost]) -> Result<Vec<(String, IpAddr)>> {
+    let mut out = Vec::new();
+    for h in hosts {
+        let domain = h.domain.trim().trim_end_matches('.').to_ascii_lowercase();
+        let Some(ip) = h.ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let is_name = !domain.is_empty()
+            && domain.parse::<IpAddr>().is_err()
+            && domain
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+        if !is_name {
+            bail!(
+                "Enter only a domain name to pin, without http:// or a port: {}",
+                h.domain
+            );
+        }
+        let Ok(ip) = ip.parse::<IpAddr>() else {
+            bail!("Not an IP address: {ip}");
+        };
+        out.push((domain, ip));
+    }
+    Ok(out)
 }
 
 /// Data files a script reads (`data.csv("users.csv")`), looked up next to the script
@@ -824,6 +871,24 @@ async fn drive(
         set_status(e, TestStatus::Queued, None);
     }
 
+    // Never start without the pins the test asks for: the load would go elsewhere.
+    let hosts = {
+        let mut st = app.lock();
+        let Some(e) = st.tests.get_mut(&id) else {
+            return;
+        };
+        match pinned_hosts(&e.run.config.target_hosts) {
+            Ok(h) => h,
+            Err(err) => {
+                let msg = format!("{err:#}");
+                log(e, LogLevel::Error, "controller", msg.clone());
+                set_status(e, TestStatus::Failed, Some(msg));
+                persist(&app, &e.run);
+                return;
+            }
+        }
+    };
+
     // Pick agents.
     let (agent_ids, sampling, ignore_too_many_errors, slo) = {
         let mut st = app.lock();
@@ -889,6 +954,14 @@ async fn drive(
                 opts.vusers
             ),
         );
+        for (domain, ip) in &hosts {
+            log(
+                e,
+                LogLevel::Info,
+                "controller",
+                format!("Pinned host: {domain} -> {ip}"),
+            );
+        }
         for a in &usable {
             if let Some(s) = st.agents.get_mut(a) {
                 s.info.state = AgentState::Busy;
@@ -904,7 +977,7 @@ async fn drive(
     };
 
     // Start agents (one second apart with safe distribution).
-    let (script, safe, test_env, data_files) = {
+    let (script, safe, test_env, data_files, param) = {
         let st = app.lock();
         let e = &st.tests[&id];
         let mut files = BTreeMap::new();
@@ -921,6 +994,7 @@ async fn drive(
             e.run.config.safe_distribution,
             e.run.config.env.clone(),
             files,
+            e.run.config.param.clone(),
         )
     };
     let (env, secrets) = app.env.resolve(&test_env);
@@ -937,12 +1011,14 @@ async fn drive(
             let _ = tx.send(ToAgent::Start {
                 test_id: id.clone(),
                 script: script.clone(),
-                options: WireOptions::from(&opts),
+                options: Box::new(WireOptions::from(&opts)),
                 env: env.clone(),
                 files: data_files.clone(),
                 secrets: secrets.clone(),
                 vu_id_offset: i as u64 * opts.vusers,
                 partition: (i as u64, n_agents),
+                param: param.clone(),
+                hosts: hosts.clone(),
             });
         }
     }
@@ -1095,7 +1171,7 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
         new_script_errors: new_script_errors.clone(),
         dropped_iterations: iv.dropped_iterations,
         mean_ms: if h.is_empty() { 0.0 } else { h.mean() / 1000.0 },
-        mttfb_ms: 0.0,
+        mttfb_ms: t.ttfb_ms(),
         bytes: t.bytes,
         per_request: iv
             .requests
@@ -1111,7 +1187,7 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
                         } else {
                             m.hist.mean() / 1000.0
                         },
-                        mttfb_ms: 0.0,
+                        mttfb_ms: m.ttfb_ms(),
                         bytes: m.bytes,
                     },
                 )
@@ -1220,7 +1296,7 @@ fn summary(m: &Metric, peak_rps: f64) -> LatencySummary {
         p99_ms: ms(h.value_at_quantile(0.99)),
         max_ms: ms(h.max()),
         stddev_ms: if empty { 0.0 } else { h.stdev() / 1000.0 },
-        mttfb_ms: 0.0,
+        mttfb_ms: m.ttfb_ms(),
         peak_rps,
         statuses: m
             .statuses
@@ -1325,6 +1401,7 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         timeline: e.timeline.clone(),
         monitors: e.monitors.clone(),
         dropped_iterations: exec.total.dropped_iterations,
+        unfinished_requests: exec.total.unfinished_requests,
         error_samples: exec.error_samples.clone(),
         abort_reason: exec.abort_reason.clone(),
     };
@@ -1456,8 +1533,9 @@ async fn script_revisions(
 pub(crate) struct ValidateBody {
     pub(crate) content: String,
     #[serde(default)]
-    #[allow(dead_code)]
     pub(crate) target_hosts: Vec<TargetHost>,
+    #[serde(default)]
+    pub(crate) param: String,
     /// Where the script is (or will be) saved; data files are looked up next to it.
     #[serde(default)]
     pub(crate) path: Option<String>,
@@ -1472,7 +1550,10 @@ pub(crate) async fn validate_script(
     Json(b): Json<ValidateBody>,
 ) -> Json<ScriptValidation> {
     let mut log = vec!["Running init() and run() once with 1 vuser".to_string()];
-    let (env, secrets) = app.env.resolve(&b.env);
+    let (mut env, secrets) = app.env.resolve(&b.env);
+    if let Some(own) = app.own_url.get() {
+        crate::practice::add_env(&mut env, own);
+    }
     let mut files = BTreeMap::new();
     {
         let st = app.lock();
@@ -1493,11 +1574,11 @@ pub(crate) async fn validate_script(
             }
         }
     }
-    let opts = match read_options(&b.content, "@script").and_then(|o| {
+    let (opts, hosts) = match read_options(&b.content, "@script").and_then(|o| {
         o.validate()?;
-        Ok(o)
+        Ok((o, pinned_hosts(&b.target_hosts)?))
     }) {
-        Ok(o) => o,
+        Ok(v) => v,
         Err(e) => {
             log.push(format!("Error loading the script: {e:#}"));
             return Json(ScriptValidation {
@@ -1516,6 +1597,7 @@ pub(crate) async fn validate_script(
         timeout: opts.timeout.min(Duration::from_secs(10)),
         insecure: opts.insecure,
         rate: None,
+        steps: None,
     };
     let res = tokio::time::timeout(
         Duration::from_secs(30),
@@ -1530,6 +1612,8 @@ pub(crate) async fn validate_script(
                     base_dir: None,
                     secrets,
                     partition: (0, 1),
+                    param: b.param,
+                    hosts,
                 },
                 vu_id_offset: 0,
             },

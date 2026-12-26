@@ -207,28 +207,21 @@ Only agents approved by an administrator are used. You can group them by [[regio
     body: `For example, with [[agent|agents]] in Seoul and Tokyo, you can choose a region to test “users in Tokyo reaching a server in Seoul” on its own. Leave it empty to use agents in every region.`,
   },
   'target-host': {
-    title: 'Target host',
-    summary: 'The server under load. If you enter it, its resource usage is recorded too',
-    body: `The domain of the server you're testing. It does two things.
+    title: 'Pinned host',
+    summary: 'A domain whose requests go to an IP you choose',
+    body: `Requests for this domain go to the IP you enter, like a line in a hosts file. The Host header and the TLS certificate check still use the domain name.
 
-1. If you also enter an IP, the domain is pinned to that IP, like in a hosts file. Use it to test a staging server without changing production DNS.
-2. The server's CPU, memory and network are [[monitoring|monitored]] during the test and kept in the report. You need this to find the cause of [[saturation|saturation]].`,
+Use it to test a staging server, or one server behind a load balancer, without changing production DNS.`,
   },
   monitoring: {
     title: 'Monitoring',
-    summary: 'CPU, memory and network of agents and target servers recorded during the test',
-    body: `Records resource usage of [[agent|agents]] and [[target-host|target servers]] every [[sampling-interval|sampling interval]].
+    summary: 'CPU, memory and network of the agents recorded during the test',
+    body: `Records resource usage of the [[agent|agents]] every [[sampling-interval|sampling interval]].
 • CPU: stuck at 100% means computation is the bottleneck
 • Memory: a steady climb suggests a leak
 • Network: bytes received and sent. At the line's limit, [[mttfb|MTTFB]] stays short while [[mtt|MTT]] grows
-• [[custom-monitor|Custom metrics]]: values the server reports itself
 
-It shares the time axis with the load results, so you can see causes directly, like “the database server's CPU was at 100% when TPS dropped”.`,
-  },
-  'custom-monitor': {
-    title: 'Custom metrics',
-    summary: 'Values the target server reports itself (connections, queue length and so on)',
-    body: `Values that CPU and memory don't show, reported by the server and drawn together on the [[monitoring|monitoring]] charts. For example, database connections in use, job queue length or active sessions. Up to 5, the same as nGrinder.`,
+sgrinder doesn't monitor the target server yet. Watch its CPU, memory and network with your own monitoring tool during the test.`,
   },
   bandwidth: {
     title: 'Response bytes',

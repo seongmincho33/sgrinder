@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { tr, tx } from '@/shared/i18n'
 import { LanguageMenu } from '@/features/change-language'
+import { TUTORIAL_LINK } from '@/features/tutorial'
 import { API_MODE } from '@/shared/config'
 import { replayIntro } from '@/shared/lib'
 import { useTermSettings } from '@/shared/ui'
@@ -69,6 +70,7 @@ function HelpMenu() {
               <span className="switch__thumb" />
             </span>
           </button>
+          <Link to={TUTORIAL_LINK} className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>{tx('tutorial.start')}</Link>
           <Link to="/glossary" className="help-menu__row help-menu__link" role="menuitem" onClick={() => setOpen(false)}>{tx('appHeader.openTheFullGlossary')}</Link>
           <button
             type="button"

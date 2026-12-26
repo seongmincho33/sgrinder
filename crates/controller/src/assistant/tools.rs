@@ -611,6 +611,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                     target_hosts: vec![],
                     path: Some(f.path.clone()),
                     env: vec![],
+                    param: String::new(),
                 }),
             )
             .await
