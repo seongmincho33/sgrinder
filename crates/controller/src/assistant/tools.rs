@@ -335,8 +335,9 @@ fn create_config(c: &CreateIn, script_options: Option<&TestOptions>) -> TestConf
     }
 }
 
-fn script_options(script: &str) -> Option<TestOptions> {
-    sgrinder_engine::script::read_options(script, "@script")
+async fn script_options(script: &str) -> Option<TestOptions> {
+    crate::server::script_options(script)
+        .await
         .ok()
         .map(|o| TestOptions::from(&o))
 }
@@ -401,7 +402,7 @@ pub async fn confirmation(
                 .filter(|t| !old.contains(*t))
                 .cloned()
                 .collect();
-            if let Err(e) = sgrinder_engine::script::read_options(&i.content, "@script") {
+            if let Err(e) = crate::server::script_options(&i.content).await {
                 item.warnings
                     .push(format!("Couldn't load the script: {e:#}"));
             }
@@ -424,7 +425,7 @@ pub async fn confirmation(
         "create_test" => {
             let i: CreateIn = parse(input)?;
             let f = read(app, &i.script_path, i.script_revision).await?;
-            let cfg = create_config(&i, script_options(&f.content).as_ref());
+            let cfg = create_config(&i, script_options(&f.content).await.as_ref());
             let agents = list_agents(State(app.clone())).await.0;
             let usable = agents
                 .iter()
@@ -621,7 +622,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
         "create_test" => {
             let i: CreateIn = parse(input)?;
             let f = read(app, &i.script_path, i.script_revision).await?;
-            let config = create_config(&i, script_options(&f.content).as_ref());
+            let config = create_config(&i, script_options(&f.content).await.as_ref());
             let run = create_test(
                 State(app.clone()),
                 Json(CreateTestRequest {
@@ -709,7 +710,7 @@ fn test_view(t: &TestRun, timeline: bool, script: bool) -> Value {
             })
             .collect();
         v["report"] = json!({
-            "duration_secs": r1(r.duration_secs), "end_reason": r.end_reason, "hard_stopped": r.hard_stopped,
+            "duration_secs": r1(r.duration_secs), "end_reason": r.end_reason, "lost_agents": r.lost_agents, "hard_stopped": r.hard_stopped,
             "iterations": r.iterations, "rps": r1(r.rps),
             "total": latency_view(&r.total),
             "requests": r.requests.iter().map(|(k, s)| (k.clone(), latency_view(s))).collect::<serde_json::Map<_, _>>(),

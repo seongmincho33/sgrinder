@@ -336,6 +336,8 @@ const secsText = (s: number) => (s % 60 === 0 ? `${s / 60}m` : `${s}s`)
 export function suggestNext(p: { config: TestConfig; report: Report; findings: Finding[]; goalsMet: boolean; worse: boolean }): NextTest | null {
   const { config: c, report: r, findings } = p
   if (r.end_reason === 'init_failed' || r.total.count === 0) return null
+  // Another load does not help a script that breaks
+  if (!p.goalsMet && Object.keys(r.script_errors ?? {}).length) return null
   const rate = isRate(c)
   const timed = c.threshold === 'duration'
   const secs = timed ? parseDurationSecs(c.duration) : 0
@@ -346,7 +348,7 @@ export function suggestNext(p: { config: TestConfig; report: Report; findings: F
   if (agentSaturation(r.monitors).length)
     return { reason: 'more-agents', patch: { agents: c.agents * 2, vusers_per_agent: Math.max(1, Math.ceil(c.vusers_per_agent / 2)) } }
   if (rate && (r.dropped_iterations ?? 0) > 0) return { reason: 'more-vusers', patch: { vusers_per_agent: c.vusers_per_agent * 2 } }
-  if (incident || p.worse) return { reason: 'repeat', patch: {} }
+  if (incident || p.worse || r.lost_agents?.length) return { reason: 'repeat', patch: {} }
   if (findings.some((f) => f.kind === 'drift') && secs) return { reason: 'longer-drift', patch: { duration: secsText(secs * 3) } }
   const sat = findings.find((f) => f.kind === 'saturation')
   if (sat) {

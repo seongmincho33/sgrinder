@@ -80,7 +80,7 @@ export function AgentTable() {
                   <td>
                     <Link data-ui={`agent:${a.id}`} to={`/agents/${a.id}`}>{a.name}</Link>
                   </td>
-                  <td className="mono">{a.host}</td>
+                  <td className="mono nowrap">{a.host}</td>
                   <td className="num">{a.port}</td>
                   <td>{a.region}</td>
                   <td>

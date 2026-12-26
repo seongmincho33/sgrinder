@@ -26,12 +26,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p sgrinder \
  && cp target/release/sgrinder /sgrinder \
  && strip /sgrinder \
- && mkdir -p /data
+ && mkdir -p /data /agent-key
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /sgrinder /usr/local/bin/sgrinder
 COPY --from=web /web/dist /app/web
 COPY --from=build --chown=65532:65532 /data /data
+COPY --from=build --chown=65532:65532 /agent-key /agent-key
 COPY examples /app/examples
 # Links the published image to the repository on GitHub.
 LABEL org.opencontainers.image.source=https://github.com/seongmincho33/sgrinder

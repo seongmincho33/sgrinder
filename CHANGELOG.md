@@ -13,6 +13,22 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - **Breaking:** Lua scripts can no longer start programs or open files directly. `io`, `require`, `package`, `dofile`, `loadfile`, and all of `os` except `clock`, `date`, `difftime`, `getenv` and `time` are gone, and `load` accepts only source text. Read files with `data.csv`, `data.text` or `data.json`.
 - `os.getenv` no longer returns variables whose names start with `SGRINDER_`.
 - A script whose top-level code runs for more than 2 seconds is refused.
+- **Breaking:** an agent gets work only if it shows the controller's agent key or is approved on the Agents page. Before, anyone who could reach the controller could connect as an agent and receive scripts and secret values. `sgrinder start` and `docker compose` share the key by themselves (rebuild the image and restart both services). For other agents, set `SGRINDER_AGENT_KEY` to the same value on both sides, or approve them.
+- **Breaking:** the API refuses requests from other web sites. Behind a reverse proxy, pass the original `Host` header. If the controller listens on this machine only, also set `SGRINDER_ALLOWED_HOSTS` to the public host name.
+
+### Changed
+
+- The average TPS covers only the time that was measured. Ignored samples, the wait for the last sample and the time agents need to start no longer lower it, and the report's summary, table and goals use the same number.
+- Script errors count against the error-rate goal, in the web UI and in `sgrinder run`. A test whose every iteration failed in the script used to pass.
+
+### Fixed
+
+- A test that loses an agent ends as failed and names the agent. It used to finish with "all goals met". A frozen agent is noticed after 30 seconds.
+- Scheduled tests survive a restart of the controller, and a test that was running is recorded as failed. Both used to disappear.
+- A script that never returns can no longer block the controller while it is loaded or validated.
+- An automatic stop because of too many errors is no longer shown as "stopped by the user".
+- Stopping a test no longer adds a false peak to the TPS chart.
+- IP addresses on the Agents page stay on one line in narrow windows.
 
 ### Added
 

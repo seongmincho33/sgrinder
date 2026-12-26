@@ -53,7 +53,7 @@ fn one_command_serves_the_ui_and_connects_an_agent() {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let agents = get(&addr, "/api/agents").unwrap_or_default();
-        if agents.contains("\"region\":\"default\"") {
+        if agents.contains("\"approved\":true") {
             break;
         }
         assert!(Instant::now() < deadline, "no agent connected: {agents}");

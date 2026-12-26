@@ -17,7 +17,14 @@ services:
     <<: *sgrinder
     command: ["serve", "--listen", "0.0.0.0:7777"]
     environment:
-      # true: new agents wait for approval in the Agents screen (like nGrinder).
+      # The agents below find this key in the shared volume and need no approval. For agents
+      # on other machines, set SGRINDER_AGENT_KEY to the same value on both sides
+      # (openssl rand -hex 32), or approve them on the Agents screen.
+      SGRINDER_AGENT_KEY: ${SGRINDER_AGENT_KEY:-}
+      SGRINDER_AGENT_KEY_FILE: /agent-key/agent.key
+      # Names other than an IP address or localhost only matter behind a reverse proxy.
+      SGRINDER_ALLOWED_HOSTS: ${SGRINDER_ALLOWED_HOSTS:-}
+      # true: new agents wait for approval in the Agents screen even with the key.
       SGRINDER_REQUIRE_APPROVAL: ${SGRINDER_REQUIRE_APPROVAL:-false}
       # Encrypts the AI assistant's Claude API key at rest (openssl rand -base64 32).
       # Empty: a key file is generated in the data volume.
@@ -26,6 +33,7 @@ services:
       - "${SGRINDER_PORT:-7777}:7777"
     volumes:
       - sgrinder-data:/data   # scripts and test results
+      - agent-key:/agent-key
 
   agent:
     <<: *sgrinder
@@ -34,9 +42,13 @@ services:
     environment:
       SGRINDER_CONTROLLER: http://controller:7777
       SGRINDER_REGION: ${SGRINDER_REGION:-default}
+      SGRINDER_AGENT_KEY: ${SGRINDER_AGENT_KEY:-}
+      SGRINDER_AGENT_KEY_FILE: /agent-key/agent.key
       # Read by the example scripts via os.getenv().
       BASE_URL: ${BASE_URL:-http://target:8080}
       TARGET_URL: ${TARGET_URL:-http://target:8080/}
+    volumes:
+      - agent-key:/agent-key:ro
     sysctls:
       net.ipv4.ip_local_port_range: "1024 65535"
 
@@ -50,3 +62,4 @@ services:
 
 volumes:
   sgrinder-data:
+  agent-key:

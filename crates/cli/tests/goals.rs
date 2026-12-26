@@ -49,6 +49,13 @@ async fn exit_code_follows_the_goals() {
     let (o, _) = run(&get("delay_ms=20"), &["--max-p95", "10ms"]).await;
     assert_eq!(o.status.code(), Some(99), "{o:?}");
 
+    // The requests succeed, but the script breaks after each one.
+    let broken = get("").replace(") end", ") error(\"boom\") end");
+    let (o, j) = run(&broken, &[]).await;
+    assert_eq!(o.status.code(), Some(99), "{o:?}");
+    assert_eq!(j["total"]["errors"], 0);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("✗ iterations with a script error 100.00%"));
+
     // Nothing was tested.
     let (o, _) = run("function run() error(\"boom\") end", &[]).await;
     assert_eq!(o.status.code(), Some(99), "{o:?}");

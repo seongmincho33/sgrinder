@@ -1,4 +1,4 @@
-import { DEFAULT_SLO, type Slo, type TestRunSummary } from '@/shared/api'
+import { DEFAULT_SLO, type Report, type Slo, type TestConfig, type TestRunSummary } from '@/shared/api'
 import { tx } from '@/shared/i18n'
 import { fmtCompact, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
@@ -10,10 +10,16 @@ export interface VerdictInput {
   rps: number
   checkPasses: number
   checkFails: number
+  /** Iterations, and how many of them a script error ended */
+  iterations?: number
+  scriptErrors?: number
+  /** Agents the test asked for, and how many of them did not finish it */
+  agents?: number
+  lostAgents?: number
 }
 
 export interface VerdictItem {
-  key: 'error-rate' | 'p95' | 'tps' | 'check'
+  key: 'error-rate' | 'p95' | 'tps' | 'check' | 'script-error' | 'agents'
   label: string
   actual: string
   target: string
@@ -32,11 +38,24 @@ export interface Verdict {
 /**
  * Compares with the goals (SLO) and decides pass, warning or fail.
  * Missing a goal is a fail. Meeting the goals with some failed checks is a warning.
+ * A script error means the scenario did not run as written, so it counts against the
+ * error-rate goal. A lost agent means the server got less load than planned: always a fail.
  */
 export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   const s = slo ?? DEFAULT_SLO
   const items: VerdictItem[] = []
-  if (v.requests <= 0) return { level: 'none', items, defaulted: !slo }
+  const lost = v.lostAgents ?? 0
+  const agents = Math.max(v.agents ?? 0, lost)
+  if (lost > 0) {
+    items.push({ key: 'agents', label: tx('common.agents'), actual: `${agents - lost} / ${agents}`, target: `${agents} / ${agents}`, ok: false, severity: 'fail' })
+  }
+  const scriptErrors = v.scriptErrors ?? 0
+  if (scriptErrors > 0) {
+    const max = s.max_error_rate_pct ?? 0
+    const share = Math.min(1, scriptErrors / Math.max(1, v.iterations ?? 0))
+    items.push({ key: 'script-error', label: tx('common.scriptErrors'), actual: fmtPct(share), target: `≤ ${max}%`, ok: share * 100 <= max, severity: s.max_error_rate_pct == null ? 'warn' : 'fail' })
+  }
+  if (v.requests <= 0) return { level: items.length ? 'fail' : 'none', items, defaulted: !slo }
   const err = ratio(v.errors, v.requests)
   if (s.max_error_rate_pct != null) {
     items.push({
@@ -70,10 +89,45 @@ export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   return { level: failed ? 'fail' : warned ? 'warn' : items.length ? 'pass' : 'none', items, defaulted: !slo }
 }
 
+const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+
+export function reportVerdict(r: Report, c: TestConfig): Verdict {
+  const checks = Object.values(r.checks)
+  return computeVerdict(
+    {
+      requests: r.total.count,
+      errors: r.total.errors,
+      p95_ms: r.total.p95_ms,
+      rps: r.rps,
+      checkPasses: sum(checks.map((k) => k.passes)),
+      checkFails: sum(checks.map((k) => k.fails)),
+      iterations: r.iterations,
+      scriptErrors: sum(Object.values(r.script_errors)),
+      agents: c.agents,
+      lostAgents: r.lost_agents?.length,
+    },
+    c.slo,
+  )
+}
+
 /** Short verdict for the list of finished tests. null without a result. */
 export function summaryVerdict(t: TestRunSummary): Verdict | null {
   const s = t.summary
   if (!s) return null
-  return computeVerdict({ requests: s.requests, errors: s.errors, p95_ms: s.p95_ms, rps: s.rps, checkPasses: 0, checkFails: 0 }, t.config.slo)
+  return computeVerdict(
+    {
+      requests: s.requests,
+      errors: s.errors,
+      p95_ms: s.p95_ms,
+      rps: s.rps,
+      checkPasses: 0,
+      checkFails: 0,
+      iterations: s.iterations,
+      scriptErrors: s.script_errors,
+      agents: t.config.agents,
+      lostAgents: s.lost_agents?.length,
+    },
+    t.config.slo,
+  )
 }
 

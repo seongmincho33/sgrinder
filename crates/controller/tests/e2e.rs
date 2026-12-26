@@ -9,9 +9,8 @@ use std::time::Duration;
 async fn start_controller() -> String {
     let (router, _app) = build(&ServeConfig {
         listen: "127.0.0.1:0".parse().unwrap(),
-        web_dir: None,
-        data_dir: None,
-        require_approval: false,
+        agent_key: Some("test-key".into()),
+        ..Default::default()
     })
     .unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -88,6 +87,8 @@ async fn distributed_test_merges_agents_and_can_stop() {
             name: name.into(),
             region: "default".into(),
             allow_discovery: true,
+            key: Some("test-key".into()),
+            key_file: None,
         };
         tokio::spawn(run_agent(cfg));
     }
@@ -383,6 +384,8 @@ async fn practice_server_works_from_an_agent() {
         name: "a1".into(),
         region: "default".into(),
         allow_discovery: false,
+        key: Some("test-key".into()),
+        key_file: None,
     }));
     let c = reqwest::Client::new();
     for _ in 0..100 {

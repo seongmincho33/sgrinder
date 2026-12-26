@@ -33,9 +33,41 @@ pub struct ServeConfig {
     pub web_dir: Option<PathBuf>,
     /// Where scripts and finished tests are kept. Without it everything is in memory.
     pub data_dir: Option<PathBuf>,
-    /// New agents must be approved in the UI before they get work.
+    /// Every new agent must be approved in the UI before it gets work, even with the key.
     pub require_approval: bool,
+    /// Agents that show this key are trusted. Default: the key in `agent_key_file`.
+    pub agent_key: Option<String>,
+    /// Where the key is kept (created if missing). Default: `agent.key` in `data_dir`.
+    pub agent_key_file: Option<PathBuf>,
+    /// Host names the controller answers to besides local ones (see `guard`).
+    pub allowed_hosts: Vec<String>,
+    /// An agent that sends nothing for this long is treated as gone.
+    pub agent_timeout: Duration,
 }
+
+impl Default for ServeConfig {
+    fn default() -> Self {
+        Self {
+            listen: SocketAddr::from(([127, 0, 0, 1], 7777)),
+            web_dir: None,
+            data_dir: None,
+            require_approval: false,
+            agent_key: None,
+            agent_key_file: None,
+            allowed_hosts: Vec::new(),
+            agent_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
+/// A schedule missed by less than this (a quick restart) still runs.
+const SCHEDULE_GRACE_MS: u64 = 60_000;
+/// Time agents get to reconnect after a restart before a scheduled test starts.
+const RECONNECT_MS: u64 = 15_000;
+/// Longest wait for a script's top-level code. The engine stops Lua code after 2 s.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longest `init` and `run` when a script is validated.
+const VALIDATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Agent monitoring history kept per agent (seconds).
 const AGENT_HISTORY: usize = 300;
@@ -52,6 +84,8 @@ pub struct App {
     pub(crate) mcp: crate::mcp::Mcp,
     data_dir: Option<PathBuf>,
     require_approval: bool,
+    agent_key: Option<String>,
+    agent_timeout: Duration,
 }
 
 struct St {
@@ -66,6 +100,11 @@ struct AgentSlot {
     tx: Option<mpsc::UnboundedSender<ToAgent>>,
     /// Connection serial, so a stale socket cannot mark a reconnected agent offline.
     conn: u64,
+    /// Random id of the agent process. Approval belongs to it, not to the name, which
+    /// anyone could claim.
+    instance: String,
+    /// Someone turned the approval off, so the agent key does not turn it on again.
+    denied: bool,
     history: VecDeque<MonitorSample>,
     since: Instant,
     offline_since: Option<Instant>,
@@ -87,8 +126,18 @@ struct AgentResult {
     error: Option<String>,
 }
 
+/// When one agent worked on a test.
+struct Span {
+    from: Instant,
+    /// Up to when its measurements have arrived.
+    to: Option<Instant>,
+}
+
 struct Exec {
     agents: Vec<String>,
+    spans: HashMap<String, Span>,
+    /// Where counting starts when the first samples are left out.
+    counted_from: Option<Instant>,
     start: Instant,
     last_tick: Instant,
     ticks: u64,
@@ -100,7 +149,28 @@ struct Exec {
     error_samples: Vec<ErrorSample>,
     /// Totals of the most recent samples, for the auto-stop check.
     window: VecDeque<Metric>,
+    /// Why the controller stopped the test (a report's `end_reason`).
+    stopped: Option<&'static str>,
     abort_reason: Option<String>,
+}
+
+impl Exec {
+    /// Seconds from the first agent's start to the last measurement, and the part of
+    /// them that the counted samples cover.
+    fn secs(&self, ignore: u64) -> (f64, f64) {
+        let from = self.spans.values().map(|s| s.from).min();
+        let to = self.spans.values().filter_map(|s| s.to).max();
+        let (Some(from), Some(to)) = (from, to) else {
+            return (0.0, 0.0);
+        };
+        let since = |t: Instant| to.saturating_duration_since(t).as_secs_f64();
+        let counted = match self.counted_from {
+            _ if ignore == 0 => since(from),
+            Some(t) => since(t.max(from)),
+            None => 0.0,
+        };
+        (since(from), counted)
+    }
 }
 
 impl App {
@@ -211,7 +281,16 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
             .with_context(|| format!("cannot create {}", d.display()))?;
     }
     let scripts = ScriptStore::open(cfg.data_dir.as_deref())?;
-    let tests = load_tests(cfg.data_dir.as_ref());
+    let (tests, schedules) = load_tests(cfg.data_dir.as_ref());
+    let agent_key = match cfg.agent_key.as_deref().map(str::trim) {
+        Some(k) if !k.is_empty() => Some(k.to_string()),
+        _ => cfg
+            .agent_key_file
+            .clone()
+            .or_else(|| cfg.data_dir.as_ref().map(|d| d.join("agent.key")))
+            .map(|f| crate::agent_key::read_or_create(&f))
+            .transpose()?,
+    };
     let app = Arc::new(App {
         st: Mutex::new(St {
             agents: BTreeMap::new(),
@@ -226,7 +305,12 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
+        agent_key,
+        agent_timeout: cfg.agent_timeout,
     });
+    for (id, at) in schedules {
+        tokio::spawn(resume_schedule(app.clone(), id, at));
+    }
 
     let api = Router::new()
         .route("/api/health", get(|| async { "ok" }))
@@ -265,25 +349,50 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         }
         None => api,
     };
+    let guard = crate::guard::Guard::new(cfg.listen, &cfg.allowed_hosts);
+    let router = router.layer(axum::middleware::from_fn_with_state(
+        guard,
+        crate::guard::check,
+    ));
     Ok((router, app))
 }
 
-fn load_tests(dir: Option<&PathBuf>) -> BTreeMap<String, TestEntry> {
+/// Stored tests, and the ones that are still to start at a set time.
+fn load_tests(dir: Option<&PathBuf>) -> (BTreeMap<String, TestEntry>, Vec<(String, u64)>) {
     let mut out = BTreeMap::new();
-    let Some(dir) = dir else { return out };
+    let mut schedules = Vec::new();
+    let Some(dir) = dir else {
+        return (out, schedules);
+    };
     let Ok(rd) = std::fs::read_dir(dir.join("tests")) else {
-        return out;
+        return (out, schedules);
     };
     for f in rd.flatten() {
+        if f.path().extension().is_none_or(|e| e != "json") {
+            continue;
+        }
         let Ok(bytes) = std::fs::read(f.path()) else {
             continue;
         };
         match serde_json::from_slice::<TestRun>(&bytes) {
             Ok(mut run) => {
-                // A test that was running when the controller stopped cannot be resumed.
-                if !run.status.is_done() && run.status != TestStatus::Ready {
+                let missed = match (run.status, run.scheduled_at_unix_ms) {
+                    (TestStatus::Scheduled, Some(at)) if at + SCHEDULE_GRACE_MS > now_ms() => {
+                        schedules.push((run.id.clone(), at));
+                        None
+                    }
+                    (TestStatus::Scheduled, _) => {
+                        Some("The controller was not running at the scheduled time")
+                    }
+                    (TestStatus::Ready, _) => None,
+                    (s, _) if s.is_done() => None,
+                    // A test that was running when the controller stopped cannot be resumed.
+                    _ => Some("Interrupted because the controller restarted"),
+                };
+                if let Some(why) = missed {
                     run.status = TestStatus::Failed;
-                    run.error = Some("Interrupted because the controller restarted".into());
+                    run.error = Some(why.into());
+                    save(dir, &run);
                 }
                 let timeline = run.report.as_ref().map(|r| r.timeline.clone());
                 let monitors = run.report.as_ref().map(|r| r.monitors.clone());
@@ -302,15 +411,42 @@ fn load_tests(dir: Option<&PathBuf>) -> BTreeMap<String, TestEntry> {
             Err(e) => eprintln!("skipping {}: {e}", f.path().display()),
         }
     }
-    out
+    (out, schedules)
+}
+
+/// Waits for a scheduled test again after a restart.
+async fn resume_schedule(app: Arc<App>, id: String, at: u64) {
+    let (script, config, cancel) = {
+        let st = app.lock();
+        let Some(e) = st.tests.get(&id) else { return };
+        (e.run.script.clone(), e.run.config.clone(), e.cancel.clone())
+    };
+    match effective_options(&script, &config).await {
+        Ok(opts) => {
+            let at = at.max(now_ms() + RECONNECT_MS);
+            drive(app, id, opts, Some(at), cancel).await
+        }
+        Err(err) => {
+            let mut st = app.lock();
+            if let Some(e) = st.tests.get_mut(&id) {
+                set_status(e, TestStatus::Failed, Some(format!("{err:#}")));
+                persist(&app, &e.run);
+            }
+        }
+    }
 }
 
 fn persist(app: &App, run: &TestRun) {
-    let Some(dir) = &app.data_dir else { return };
+    if let Some(dir) = &app.data_dir {
+        save(dir, run);
+    }
+}
+
+fn save(dir: &std::path::Path, run: &TestRun) {
     let path = dir.join("tests").join(format!("{}.json", run.id));
     let res = serde_json::to_vec(run)
         .map_err(anyhow::Error::from)
-        .and_then(|b| std::fs::write(&path, b).map_err(Into::into));
+        .and_then(|b| crate::assistant::store::write_private(&path, &b));
     if let Err(e) = res {
         eprintln!("cannot save {}: {e}", path.display());
     }
@@ -396,9 +532,20 @@ pub(crate) async fn get_test(
     Ok(Json(e.run.clone()))
 }
 
+/// Reads a script's options. This runs the script's top-level code, so it happens on a
+/// thread of its own and never while the controller's state is locked.
+pub(crate) async fn script_options(script: &str) -> Result<Options> {
+    let script = script.to_string();
+    let read = tokio::task::spawn_blocking(move || read_options(&script, "@script"));
+    match tokio::time::timeout(LOAD_TIMEOUT, read).await {
+        Ok(r) => r?,
+        Err(_) => bail!("the script takes too long to load"),
+    }
+}
+
 /// Merges the script's options with the test configuration into engine options.
-fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
-    let mut o = read_options(script, "@script")?;
+async fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
+    let mut o = script_options(script).await?;
     if c.agents == 0 {
         bail!("The number of agents must be 1 or more");
     }
@@ -521,12 +668,15 @@ pub(crate) async fn create_test(
     if req.config.script_path.is_empty() {
         return Err(bad("Choose a script"));
     }
-    let mut st = app.lock();
-    let file = st
+    let file = app
+        .lock()
         .scripts
         .get(&req.config.script_path, req.config.script_revision)
         .map_err(bad)?;
-    let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    let opts = effective_options(&file.content, &req.config)
+        .await
+        .map_err(|e| bad(format!("{e:#}")))?;
+    let mut st = app.lock();
     let data_files = resolve_data_files(&st.scripts, &req.config.script_path, &file.content)
         .map_err(|e| bad(format!("{e:#}")))?;
     st.seq += 1;
@@ -570,8 +720,8 @@ pub(crate) async fn create_test(
             exec: None,
         },
     );
+    persist(&app, &run);
     if !req.start {
-        persist(&app, &run);
         return Ok(Json(run));
     }
     drop(st);
@@ -596,12 +746,15 @@ pub(crate) async fn update_test(
     if req.config.script_path.is_empty() {
         return Err(bad("Choose a script"));
     }
-    let mut st = app.lock();
-    let file = st
+    let file = app
+        .lock()
         .scripts
         .get(&req.config.script_path, req.config.script_revision)
         .map_err(bad)?;
-    let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
+    let opts = effective_options(&file.content, &req.config)
+        .await
+        .map_err(|e| bad(format!("{e:#}")))?;
+    let mut st = app.lock();
     let data_files = resolve_data_files(&st.scripts, &req.config.script_path, &file.content)
         .map_err(|e| bad(format!("{e:#}")))?;
     let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
@@ -637,16 +790,34 @@ pub(crate) async fn start_test(
     body: Option<Json<StartRequest>>,
 ) -> ApiResult<Json<TestRun>> {
     let req = body.map(|b| b.0).unwrap_or_default();
+    let started = || {
+        ApiErr(
+            StatusCode::CONFLICT,
+            "This test has already run or is running".into(),
+        )
+    };
+    let (script, config) = {
+        let st = app.lock();
+        let e = st.tests.get(&id).ok_or_else(|| not_found("Test"))?;
+        if e.run.status != TestStatus::Ready {
+            return Err(started());
+        }
+        (e.run.script.clone(), e.run.config.clone())
+    };
+    let opts = effective_options(&script, &config)
+        .await
+        .map_err(|e| bad(format!("{e:#}")))?;
     let mut st = app.lock();
     let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
     if e.run.status != TestStatus::Ready {
+        return Err(started());
+    }
+    if e.run.script != script || e.run.config != config {
         return Err(ApiErr(
             StatusCode::CONFLICT,
-            "This test has already run or is running".into(),
+            "The test was changed just now. Try again".into(),
         ));
     }
-    let opts =
-        effective_options(&e.run.script, &e.run.config).map_err(|e| bad(format!("{e:#}")))?;
     let scheduled = req.scheduled_at_unix_ms.filter(|t| *t > now_ms());
     e.run.scheduled_at_unix_ms = scheduled;
     set_status(
@@ -661,6 +832,7 @@ pub(crate) async fn start_test(
     let cancel = CancelToken::new();
     e.cancel = cancel.clone();
     let run = e.run.clone();
+    persist(&app, &run);
     drop(st);
     tokio::spawn(drive(app.clone(), id, opts, scheduled, cancel));
     Ok(Json(run))
@@ -716,9 +888,7 @@ async fn set_comment(
     let mut st = app.lock();
     let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
     e.run.comment = b.comment;
-    if e.run.status.is_done() {
-        persist(&app, &e.run);
-    }
+    persist(&app, &e.run);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -928,6 +1098,8 @@ async fn drive(
         usable.truncate(need);
         e.exec = Some(Exec {
             agents: usable.clone(),
+            spans: HashMap::new(),
+            counted_from: None,
             start: Instant::now(),
             last_tick: Instant::now(),
             ticks: 0,
@@ -938,10 +1110,12 @@ async fn drive(
             seen_errors: HashSet::new(),
             error_samples: Vec::new(),
             window: VecDeque::new(),
+            stopped: None,
             abort_reason: None,
         });
         e.run.started_at_unix_ms = Some(now_ms());
         set_status(e, TestStatus::Running, None);
+        persist(&app, &e.run);
         let names: Vec<String> = usable.clone();
         log(
             e,
@@ -1003,10 +1177,32 @@ async fn drive(
         if safe && i > 0 {
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(1)) => {}
-                _ = cancel.cancelled() => break,
+                _ = cancel.cancelled() => {}
             }
         }
-        let st = app.lock();
+        let mut st = app.lock();
+        let Some(exec) = st.tests.get_mut(&id).and_then(|e| e.exec.as_mut()) else {
+            return;
+        };
+        if cancel.is_cancelled() {
+            // Stopped before this agent's turn: there is nothing to wait for.
+            exec.done.insert(
+                a.clone(),
+                AgentResult {
+                    end_reason: "interrupted".into(),
+                    hard_stopped: false,
+                    error: None,
+                },
+            );
+            continue;
+        }
+        exec.spans.insert(
+            a.clone(),
+            Span {
+                from: Instant::now(),
+                to: None,
+            },
+        );
         if let Some(tx) = st.agents.get(a).and_then(|s| s.tx.as_ref()) {
             let _ = tx.send(ToAgent::Start {
                 test_id: id.clone(),
@@ -1036,12 +1232,14 @@ async fn drive(
         tokio::time::Instant::now() + sampling + Duration::from_millis(300),
         sampling,
     );
+    // Two samples in a row would put a second's requests into a much shorter time.
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let started = Instant::now();
     loop {
-        tokio::select! {
-            _ = ticker.tick() => {}
-            _ = cancel.cancelled(), if stop_sent.is_none() => {}
-        }
+        let sample_due = tokio::select! {
+            _ = ticker.tick() => true,
+            _ = cancel.cancelled(), if stop_sent.is_none() => false,
+        };
         let mut st = app.lock();
         let St { tests, agents, .. } = &mut *st;
         let Some(e) = tests.get_mut(&id) else { return };
@@ -1052,36 +1250,48 @@ async fn drive(
         {
             break;
         }
-        sample(e, agents, opts.vusers * agent_ids.len() as u64);
+        if sample_due {
+            sample(e, agents, opts.vusers * agent_ids.len() as u64);
+        }
         let exec = e.exec.as_ref().expect("running test has exec");
 
-        let mut stop_reason: Option<String> = None;
+        let mut stop_reason: Option<(&'static str, String)> = None;
         if cancel.is_cancelled() {
-            stop_reason = Some("Stopped by the user".into());
+            stop_reason = Some(("interrupted", "Stopped by the user".into()));
         } else if exec.done.values().any(|r| r.end_reason == "init_failed") {
             // One agent's vusers could not start (e.g. a wrong password in `init`), so
             // the others would fail the same way: stop them instead of running to the end.
-            stop_reason =
-                Some("Stopping the test because vusers keep failing to start (init)".into());
+            stop_reason = Some((
+                "init_failed",
+                "Stopping the test because vusers keep failing to start (init)".into(),
+            ));
         } else if expected_end.is_some_and(|d| started.elapsed() > d + grace) {
-            stop_reason = Some("Stopping because the test ran past its planned end".into());
+            stop_reason = Some((
+                "overran",
+                "Stopping because the test ran past its planned end".into(),
+            ));
         } else if let Some(why) = slo_breach(&slo, exec, e.run.config.ignore_samples) {
-            stop_reason = Some(format!(
-                "Stopping automatically because a goal was missed: {why}"
+            stop_reason = Some((
+                "slo_breach",
+                format!("Stopping automatically because a goal was missed: {why}"),
             ));
             e.exec.as_mut().expect("exec").abort_reason = Some(why);
         } else if !ignore_too_many_errors && exec.ticks >= 10 {
             let t = exec.total.total();
             if t.count >= 100 && t.errors * 2 > t.count {
-                stop_reason = Some(format!(
-                    "Stopping because the error rate went over 50% ({} / {})",
-                    t.errors, t.count
+                stop_reason = Some((
+                    "too_many_errors",
+                    format!(
+                        "Stopping because the error rate went over 50% ({} / {})",
+                        t.errors, t.count
+                    ),
                 ));
             }
         }
         match (stop_reason, stop_sent) {
-            (Some(why), None) => {
+            (Some((reason, why)), None) => {
                 stop_sent = Some(Instant::now());
+                e.exec.as_mut().expect("exec").stopped = Some(reason);
                 log(e, LogLevel::Warn, "controller", why);
                 set_status(e, TestStatus::Stopping, None);
                 for a in &agent_ids {
@@ -1104,7 +1314,7 @@ async fn drive(
                         a.clone(),
                         AgentResult {
                             end_reason: "interrupted".into(),
-                            hard_stopped: true,
+                            hard_stopped: false,
                             error: Some("No response".into()),
                         },
                     );
@@ -1124,7 +1334,7 @@ async fn drive(
         }
     }
 
-    finish(&app, &id, &opts, cancel.is_cancelled());
+    finish(&app, &id, &opts);
 }
 
 /// Turns everything agents sent since the last sample into one tick.
@@ -1138,6 +1348,16 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
     let ignore = e.run.config.ignore_samples;
     if exec.ticks > ignore {
         exec.total.merge(&iv);
+    }
+    if exec.ticks == ignore {
+        // The first counted second starts where the measurements left out so far end.
+        exec.counted_from = exec
+            .spans
+            .iter()
+            .filter(|(a, _)| !exec.done.contains_key(*a))
+            .map(|(_, s)| s.to.unwrap_or(exec.last_tick))
+            .min()
+            .or(Some(exec.last_tick));
     }
     let t = iv.total();
     if exec.ticks > ignore {
@@ -1307,7 +1527,7 @@ fn summary(m: &Metric, peak_rps: f64) -> LatencySummary {
     }
 }
 
-fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
+fn finish(app: &App, id: &str, opts: &Options) {
     let mut st = app.lock();
     let St { tests, agents, .. } = &mut *st;
     let Some(e) = tests.get_mut(id) else { return };
@@ -1325,7 +1545,7 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
             }
         }
     }
-    let duration_secs = exec.start.elapsed().as_secs_f64();
+    let (duration_secs, counted_secs) = exec.secs(e.run.config.ignore_samples);
     let ignore = e.run.config.ignore_samples as usize;
     let mut prev = 0.0;
     let mut peak = 0.0f64;
@@ -1343,23 +1563,28 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         }
     }
     let tot = exec.total.total();
-    let errors: Vec<String> = exec
+    let mut errors: Vec<(String, String)> = exec
         .done
         .iter()
-        .filter_map(|(a, r)| r.error.as_ref().map(|m| format!("{a}: {m}")))
+        .filter_map(|(a, r)| r.error.clone().map(|m| (a.clone(), m)))
         .collect();
+    errors.sort();
+    let lost_agents: Vec<String> = errors.iter().map(|(a, _)| a.clone()).collect();
+    let errors: Vec<String> = errors.iter().map(|(a, m)| format!("{a}: {m}")).collect();
     let all_failed = !exec.done.is_empty() && exec.done.values().all(|r| r.error.is_some());
     let init_failed = exec.done.values().any(|r| r.end_reason == "init_failed");
-    let end_reason = if user_stopped {
-        "interrupted".to_string()
-    } else if exec.abort_reason.is_some() {
-        "slo_breach".to_string()
+    let end_reason = if let Some(why) = exec.stopped {
+        why.to_string()
     } else if init_failed {
         "init_failed".to_string()
+    } else if all_failed {
+        "error".to_string()
+    } else if !lost_agents.is_empty() {
+        "agent_lost".to_string()
     } else {
         exec.done
             .values()
-            .find(|r| r.error.is_none())
+            .next()
             .map(|r| r.end_reason.clone())
             .unwrap_or_else(|| "error".into())
     };
@@ -1367,10 +1592,12 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         options: TestOptions::from(opts),
         started_at_unix_ms: e.run.started_at_unix_ms.unwrap_or(0),
         duration_secs,
+        counted_secs: Some(counted_secs),
+        lost_agents,
         end_reason: end_reason.clone(),
         hard_stopped: exec.done.values().any(|r| r.hard_stopped),
         iterations: exec.total.iterations,
-        rps: tot.count as f64 / duration_secs.max(1e-3),
+        rps: tot.count as f64 / counted_secs.max(1e-3),
         total: summary(&tot, peak),
         requests: exec
             .total
@@ -1429,8 +1656,17 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
                     .into(),
             ),
         )
-    } else if end_reason == "interrupted" || end_reason == "slo_breach" {
+    } else if exec.stopped.is_some() {
         (TestStatus::Stopped, None)
+    } else if end_reason == "agent_lost" {
+        // The server got less load than planned, so this must not look like a pass.
+        (
+            TestStatus::Failed,
+            Some(format!(
+                "Not every agent finished the test, so the load was lower than planned ({})",
+                errors.join("; ")
+            )),
+        )
     } else {
         (TestStatus::Finished, None)
     };
@@ -1544,6 +1780,45 @@ pub(crate) struct ValidateBody {
     pub(crate) env: Vec<EnvVar>,
 }
 
+/// Runs a script on threads of its own, so that one that never waits (`while true do end`)
+/// cannot take the controller's. Returns None if it was still running after `limit`.
+async fn run_apart(
+    cfg: sgrinder_engine::RunConfig,
+    limit: Duration,
+) -> Option<Result<sgrinder_engine::Report>> {
+    let cancel = CancelToken::new();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let token = cancel.clone();
+    let spawned = std::thread::Builder::new()
+        .name("sgrinder-validate".into())
+        .spawn(move || {
+            let res = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .map_err(anyhow::Error::from)
+                .and_then(|rt| {
+                    let r = rt.block_on(sgrinder_engine::run(cfg, token, |_| {}));
+                    rt.shutdown_background();
+                    r
+                });
+            let _ = tx.send(res);
+        });
+    if let Err(e) = spawned {
+        return Some(Err(e.into()));
+    }
+    // A task of its own: the script must stop even if the browser gives up waiting.
+    let timer = tokio::spawn(async move {
+        tokio::time::sleep(limit).await;
+        cancel.cancel();
+    });
+    let res = tokio::time::timeout(limit, rx).await;
+    if res.is_ok() {
+        timer.abort();
+    }
+    Some(res.ok()?.unwrap_or_else(|e| Err(e.into())))
+}
+
 /// Runs the script once with one vuser on the controller (like nGrinder's Validate).
 pub(crate) async fn validate_script(
     State(app): State<Arc<App>>,
@@ -1574,7 +1849,7 @@ pub(crate) async fn validate_script(
             }
         }
     }
-    let (opts, hosts) = match read_options(&b.content, "@script").and_then(|o| {
+    let (opts, hosts) = match script_options(&b.content).await.and_then(|o| {
         o.validate()?;
         Ok((o, pinned_hosts(&b.target_hosts)?))
     }) {
@@ -1593,45 +1868,38 @@ pub(crate) async fn validate_script(
         iterations: Some(1),
         duration: Duration::ZERO,
         ramp_up: Duration::ZERO,
-        graceful_stop: Duration::from_secs(10),
+        graceful_stop: Duration::from_secs(1),
         timeout: opts.timeout.min(Duration::from_secs(10)),
         insecure: opts.insecure,
         rate: None,
         steps: None,
     };
-    let res = tokio::time::timeout(
-        Duration::from_secs(30),
-        sgrinder_engine::run(
-            sgrinder_engine::RunConfig {
-                source: b.content,
-                chunk_name: "@script".into(),
-                options: run_opts,
-                script_env: ScriptEnv {
-                    env,
-                    files,
-                    base_dir: None,
-                    secrets,
-                    partition: (0, 1),
-                    param: b.param,
-                    hosts,
-                },
-                vu_id_offset: 0,
-            },
-            CancelToken::new(),
-            |_| {},
-        ),
-    )
-    .await;
+    let cfg = sgrinder_engine::RunConfig {
+        source: b.content,
+        chunk_name: "@script".into(),
+        options: run_opts,
+        script_env: ScriptEnv {
+            env,
+            files,
+            base_dir: None,
+            secrets,
+            partition: (0, 1),
+            param: b.param,
+            hosts,
+        },
+        vu_id_offset: 0,
+    };
+    let res = run_apart(cfg, VALIDATE_TIMEOUT).await;
     let ok = match res {
-        Err(_) => {
+        None => {
             log.push("It didn't finish within 30 seconds".into());
             false
         }
-        Ok(Err(e)) => {
+        Some(Err(e)) => {
             log.push(format!("Run error: {e:#}"));
             false
         }
-        Ok(Ok(r)) => {
+        Some(Ok(r)) => {
             for (name, s) in &r.requests {
                 let statuses: Vec<String> =
                     s.statuses.iter().map(|(k, v)| format!("{k}×{v}")).collect();
@@ -1715,6 +1983,7 @@ async fn set_approved(
     let mut st = app.lock();
     let a = st.agents.get_mut(&id).ok_or_else(|| not_found("Agent"))?;
     a.info.approved = b.approved;
+    a.denied = !b.approved;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1757,6 +2026,14 @@ async fn agent_connect(
     ws.on_upgrade(move |socket| agent_socket(app, peer, socket))
 }
 
+/// False if the message could not be handed over in time.
+async fn send(socket: &mut WebSocket, m: Message, limit: Duration) -> bool {
+    matches!(
+        tokio::time::timeout(limit, socket.send(m)).await,
+        Ok(Ok(()))
+    )
+}
+
 async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
     // The first message must be Hello.
     let hello = match tokio::time::timeout(Duration::from_secs(10), socket.recv()).await {
@@ -1768,6 +2045,8 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
         name,
         region,
         version,
+        key,
+        instance,
     }) = hello
     else {
         return;
@@ -1777,7 +2056,9 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
         return;
     }
     let (tx, mut rx) = mpsc::unbounded_channel::<ToAgent>();
-    let (id, conn) = {
+    let trusted =
+        matches!((&app.agent_key, &key), (Some(k), Some(g)) if crate::agent_key::matches(k, g));
+    let (id, conn, approved) = {
         let mut st = app.lock();
         st.seq += 1;
         let conn = st.seq;
@@ -1788,10 +2069,17 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
             id = format!("{name}-{n}");
             n += 1;
         }
-        let approved = st
-            .agents
-            .get(&id)
-            .map_or(!app.require_approval, |a| a.info.approved);
+        let known = !instance.is_empty()
+            && st
+                .agents
+                .values()
+                .any(|a| a.instance == instance && a.info.approved);
+        let old = st.agents.get(&id);
+        let denied = old.is_some_and(|a| a.denied);
+        let approved = known
+            || (trusted
+                && !denied
+                && (!app.require_approval || old.is_some_and(|a| a.info.approved)));
         st.agents.insert(
             id.clone(),
             AgentSlot {
@@ -1813,26 +2101,50 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                 },
                 tx: Some(tx.clone()),
                 conn,
+                instance,
+                denied: denied && !approved,
                 history: VecDeque::new(),
                 since: Instant::now(),
                 offline_since: None,
             },
         );
-        (id, conn)
+        (id, conn, approved)
     };
-    eprintln!("agent {id} connected from {peer}");
-    let _ = tx.send(ToAgent::Welcome { id: id.clone() });
+    if approved {
+        eprintln!("agent {id} connected from {peer}");
+    } else {
+        eprintln!("agent {id} connected from {peer} and waits for approval on the Agents page");
+    }
+    let _ = tx.send(ToAgent::Welcome {
+        id: id.clone(),
+        approved,
+    });
 
+    // Agents report every second, so silence means a frozen agent or a dead network.
+    let mut heard = tokio::time::Instant::now();
+    let mut ping = tokio::time::interval(Duration::from_secs(5));
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut gone = "Disconnected";
     loop {
         tokio::select! {
+            _ = tokio::time::sleep_until(heard + app.agent_timeout) => {
+                gone = "No response";
+                break;
+            }
+            _ = ping.tick() => {
+                if !send(&mut socket, Message::Ping(Default::default()), app.agent_timeout).await {
+                    break;
+                }
+            }
             out = rx.recv() => {
                 let Some(m) = out else { break };
                 let Ok(text) = serde_json::to_string(&m) else { continue };
-                if socket.send(Message::Text(text.into())).await.is_err() {
+                if !send(&mut socket, Message::Text(text.into()), app.agent_timeout).await {
                     break;
                 }
             }
             msg = socket.recv() => {
+                heard = tokio::time::Instant::now();
                 let text = match msg {
                     Some(Ok(Message::Text(t))) => t,
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
@@ -1866,9 +2178,10 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
             if let Some(exec) = e.exec.as_mut() {
                 exec.done.entry(id.clone()).or_insert(AgentResult {
                     end_reason: "interrupted".into(),
-                    hard_stopped: true,
-                    error: Some("Disconnected".into()),
+                    hard_stopped: false,
+                    error: Some(gone.into()),
                 });
+                exec.active.insert(id.clone(), 0);
             }
             log(
                 e,
@@ -1926,6 +2239,9 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
                 Ok(iv) => {
                     exec.pending.merge(&iv);
                     exec.active.insert(id.to_string(), active_vusers);
+                    if let Some(s) = exec.spans.get_mut(id) {
+                        s.to = Some(Instant::now());
+                    }
                 }
                 Err(e) => eprintln!("bad interval from agent {id}: {e:#}"),
             }
@@ -1935,6 +2251,7 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
             end_reason,
             hard_stopped,
             error,
+            duration_secs,
         } => {
             let Some(e) = tests.get_mut(&test_id) else {
                 return;
@@ -1944,6 +2261,13 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
                 return;
             }
             exec.active.insert(id.to_string(), 0);
+            if let (Some(s), Some(secs)) = (exec.spans.get_mut(id), duration_secs) {
+                // The agent's own clock, so the time to get going is not counted.
+                let now = Instant::now();
+                let ran = Duration::try_from_secs_f64(secs).unwrap_or_default();
+                s.from = now.checked_sub(ran).map_or(s.from, |t| t.max(s.from));
+                s.to = Some(now);
+            }
             exec.done.insert(
                 id.to_string(),
                 AgentResult {
@@ -1978,5 +2302,35 @@ impl App {
         let e = st.tests.get(id)?;
         let skip = e.timeline.len().saturating_sub(last);
         Some((e.run.clone(), e.timeline[skip..].to_vec()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A script that never waits used to hold a controller thread for good. On a single
+    /// thread that stopped everything, so this test runs on one.
+    #[tokio::test]
+    async fn a_looping_script_is_cut_off_while_the_controller_goes_on() {
+        let cfg = sgrinder_engine::RunConfig {
+            source: "function run() while true do end end".into(),
+            chunk_name: "@script".into(),
+            options: Options {
+                vusers: 1,
+                iterations: Some(1),
+                duration: Duration::ZERO,
+                graceful_stop: Duration::from_secs(1),
+                ..Options::default()
+            },
+            script_env: ScriptEnv::default(),
+            vu_id_offset: 0,
+        };
+        let run = tokio::spawn(run_apart(cfg, Duration::from_millis(500)));
+        let start = Instant::now();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(start.elapsed() < Duration::from_millis(400));
+        assert!(run.await.unwrap().is_none());
+        assert!(start.elapsed() < Duration::from_secs(3));
     }
 }
