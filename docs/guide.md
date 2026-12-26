@@ -128,6 +128,8 @@ end
 - **Failure samples:** failed requests keep their request and response headers and the first 4 KB of the body, up to 5 for each request name and error and 200 in total. Secrets and headers such as `authorization` and `cookie` are masked with `••••`.
 - **Automatic stop** (web UI): stops the test when it breaks its goal for error rate or p95 over the last N seconds (default 10, from 3 to 120), and records the reason in the report.
 
+Scripts run without access to the machine. The standard libraries `string`, `table`, `math`, `utf8` and `coroutine` are available, and `os` has only `clock`, `date`, `difftime`, `getenv` and `time`. There is no `io` or `require`: read files with `data`. `os.getenv` hides variables that start with `SGRINDER_`. Code outside `init` and `run` must finish within 2 seconds when the script is loaded.
+
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
 
 ## AI assistant (Claude)

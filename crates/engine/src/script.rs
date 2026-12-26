@@ -19,7 +19,10 @@ use crate::options::{parse_duration, Options};
 use crate::stats::{ErrorSample, Recorder, Sample, BODY_LIMIT};
 use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
-use mlua::{HookTriggers, Lua, LuaSerdeExt, MultiValue, Table, Value, VmState};
+use mlua::{
+    chunk::ChunkMode, HookTriggers, Lua, LuaOptions, LuaSerdeExt, MultiValue, StdLib, Table, Value,
+    VmState,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -271,11 +274,78 @@ fn clip_body(senv: &ScriptEnv, b: &[u8]) -> String {
     senv.mask(&String::from_utf8_lossy(cut))
 }
 
+/// A Lua VM that cannot start programs, open files or load native code. Scripts reach the
+/// outside world only through the API installed on top of it (`http`, `data`, `env`).
+fn sandboxed_lua() -> mlua::Result<Lua> {
+    let lua = Lua::new_with(
+        StdLib::COROUTINE
+            | StdLib::TABLE
+            | StdLib::STRING
+            | StdLib::UTF8
+            | StdLib::MATH
+            | StdLib::OS,
+        LuaOptions::default(),
+    )?;
+    let g = lua.globals();
+    let full_os: Table = g.get("os")?;
+    let os = lua.create_table()?;
+    for f in ["clock", "date", "difftime", "time"] {
+        os.set(f, full_os.get::<Value>(f)?)?;
+    }
+    // sgrinder's own variables may hold keys (SGRINDER_SECRET_KEY).
+    os.set(
+        "getenv",
+        lua.create_function(|_, name: String| {
+            if name.to_ascii_uppercase().starts_with("SGRINDER_") {
+                return Ok(None);
+            }
+            Ok(std::env::var(name).ok())
+        })?,
+    )?;
+    g.set("os", os)?;
+    g.set("dofile", Value::Nil)?;
+    g.set("loadfile", Value::Nil)?;
+    // Lua does not verify precompiled chunks, and a crafted one can corrupt memory.
+    lua.load(
+        r#"local load_any = load
+        function load(chunk, name, _, ...) return load_any(chunk, name, "t", ...) end"#,
+    )
+    .set_name("=sgrinder")
+    .exec()?;
+    Ok(lua)
+}
+
+/// Limits for `read_options`, which runs a script's top-level code on the controller.
+const LOAD_TIME_LIMIT: Duration = Duration::from_secs(2);
+const LOAD_MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+
+fn limit_load(lua: &Lua, time: Duration) -> mlua::Result<()> {
+    lua.set_memory_limit(LOAD_MEMORY_LIMIT)?;
+    let deadline = Instant::now() + time;
+    let too_slow = || mlua::Error::runtime("the script takes too long to load");
+    lua.set_global_hook(
+        HookTriggers::new().every_nth_instruction(100_000),
+        move |lua, _| {
+            if Instant::now() < deadline {
+                return Ok(VmState::Continue);
+            }
+            // From here every instruction fails, so a script cannot outlast the limit by
+            // catching the error with `pcall` in a loop.
+            lua.set_global_hook(HookTriggers::new().every_nth_instruction(1), move |_, _| {
+                Err(too_slow())
+            })?;
+            Err(too_slow())
+        },
+    )
+}
+
 /// Reads the `options` table from a script without running any vuser code.
 pub fn read_options(source: &str, chunk_name: &str) -> Result<Options> {
-    let lua = Lua::new();
+    let lua = sandboxed_lua()?;
     install_stub_api(&lua)?;
+    limit_load(&lua, LOAD_TIME_LIMIT)?;
     lua.load(source)
+        .set_mode(ChunkMode::Text)
         .set_name(chunk_name)
         .exec()
         .map_err(|e| anyhow!("script failed to load:\n{e}"))?;
@@ -464,7 +534,7 @@ pub struct Vm {
 }
 
 pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -> Result<Vm> {
-    let lua = Lua::new();
+    let lua = sandboxed_lua()?;
     install_api(&lua, shared.clone(), vu_id)?;
 
     // Lets a hard stop interrupt scripts stuck in a tight loop.
@@ -481,6 +551,7 @@ pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -
     )?;
 
     lua.load(source)
+        .set_mode(ChunkMode::Text)
         .set_name(chunk_name)
         .exec()
         .map_err(|e| anyhow!("script failed to load:\n{e}"))?;
@@ -986,6 +1057,69 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("failed to load"), "{e}");
+    }
+
+    #[test]
+    fn scripts_cannot_reach_the_machine() {
+        let lua = sandboxed_lua().unwrap();
+        let gone: Vec<String> = lua
+            .load(
+                r#"local left = {}
+                for _, name in ipairs({ "io", "require", "package", "debug", "dofile", "loadfile" }) do
+                  if _G[name] ~= nil then left[#left + 1] = name end
+                end
+                for name in pairs(os) do left[#left + 1] = "os." .. name end
+                table.sort(left)
+                return left"#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(
+            gone,
+            ["os.clock", "os.date", "os.difftime", "os.getenv", "os.time"]
+        );
+        let (text, binary): (i64, bool) = lua
+            .load(
+                r#"local bytecode = string.dump(function() return 1 end)
+                return load("return x", "t", "t", { x = 7 })(), load(bytecode, "b", "b") == nil"#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(text, 7);
+        assert!(binary, "precompiled chunks must be refused");
+    }
+
+    #[test]
+    fn own_settings_are_hidden_from_getenv() {
+        std::env::set_var("SGRINDER_TEST_SECRET", "hidden");
+        std::env::set_var("SCRIPT_TEST_URL", "http://a");
+        let lua = sandboxed_lua().unwrap();
+        let (own, other): (Option<String>, Option<String>) = lua
+            .load(r#"return os.getenv("SGRINDER_TEST_SECRET"), os.getenv("SCRIPT_TEST_URL")"#)
+            .eval()
+            .unwrap();
+        assert_eq!(own, None);
+        assert_eq!(other.as_deref(), Some("http://a"));
+    }
+
+    #[test]
+    fn loading_a_script_has_side_effect_and_time_limits() {
+        let e = read_options(r#"os.execute("true") function run() end"#, "t").unwrap_err();
+        assert!(e.to_string().contains("failed to load"), "{e}");
+        // Also when the script catches the error and carries on.
+        for src in [
+            "while true do end",
+            "while true do pcall(function() while true do end end) end",
+            "while true do coroutine.wrap(function() pcall(function() while true do end end) end)() end",
+        ] {
+            let started = Instant::now();
+            let e = read_options(src, "t").unwrap_err().to_string();
+            assert!(e.contains("too long to load"), "{e}");
+            assert!(started.elapsed() < Duration::from_secs(20));
+        }
+        let e =
+            read_options(r#"local s = ("x"):rep(1 << 30) function run() end"#, "t").unwrap_err();
+        assert!(e.to_string().contains("memory"), "{e}");
     }
 
     #[test]

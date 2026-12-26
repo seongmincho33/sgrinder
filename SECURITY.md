@@ -31,9 +31,9 @@ sgrinder is at version 0.x. Fixes go into the `main` branch and the latest relea
 These are documented and do not need a private report:
 
 - **The controller has no login.** Anyone who can reach its port can use it and send load through its agents. Keep it on a network you trust.
-- **Scripts are trusted code.** A Lua script is not sandboxed. It can read files and run programs with the rights of the sgrinder process, on the agents and on the controller. Only run scripts you trust, and only let people you trust reach the controller.
+- **Scripts can still do some harm.** A script cannot start programs or open files by itself, but it can send requests to any address the agent can reach, and read environment variables whose names do not start with `SGRINDER_`. With `sgrinder run`, it can also read any file you can through `data.csv`, `data.text` and `data.json`. Read a script before you run it.
 
-A way around a protection that does exist is a vulnerability. Examples are sending load through the AI assistant or MCP without approval, reading a stored secret or API key through the web UI or API, or scanning outside the allowed private ranges.
+A way around a protection that does exist is a vulnerability. Examples are sending load through the AI assistant or MCP without approval, reading a stored secret or API key through the web UI or API, a script that starts a program or opens a file on an agent or the controller, or scanning outside the allowed private ranges.
 
 ## Receiving traffic you did not ask for?
 
