@@ -9,7 +9,11 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 ### Added
 
 - Known flaws (CVE) on the nearby-servers map: if a server tells its version (nginx, Apache, PHP, Tomcat, Elasticsearch, WordPress), sgrinder compares it with a built-in public list and says what may need an update. Only versions are compared, on your computer. A button fetches the latest list.
-- "Count quietly" on the nearby-servers page shows how many devices your computer already knows on its network, without sending them anything.
+- Counting on the nearby-servers page: see how many devices your computer already knows on its network, without sending them anything.
+
+### Changed
+
+- The nearby-servers page now asks two things, in one place: where to look from (your network or inside Docker) and what to do there (count devices, find servers on one computer, or map the network). An agent on your real network is picked before one inside Docker, and counted devices appear on the map too.
 
 ## 0.1.0 - 2026-12-26
 

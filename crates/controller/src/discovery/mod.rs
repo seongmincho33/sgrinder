@@ -542,9 +542,15 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
             .iter()
             .find(|a| &a.id == id)
             .ok_or_else(|| format!("No such agent: {id}"))?,
+        // One on a real network first: a container only sees other containers.
         None => agents
             .iter()
-            .find(usable)
+            .filter(usable)
+            .min_by_key(|a| {
+                !st.agents
+                    .get(&a.id)
+                    .is_some_and(|n| n.networks.iter().any(|n| n.private && !n.container))
+            })
             .ok_or("No agent can scan right now (a connected, idle agent is needed)")?,
     };
     let net = st

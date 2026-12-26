@@ -36,7 +36,7 @@
 .netmap__band--wall::before { border-left: 2px dashed var(--border-strong); }
 .netmap__band h4 { display: flex; align-items: center; gap: 8px; margin: 0; padding-top: 8px; font-size: 13px; font-weight: 600; border-top: 2px solid var(--wire); }
 .netmap__band--wall h4 { border-top: 2px dashed var(--border-strong); }
-.netmap__notes:empty { display: none; }
+.netmap__hosts:empty, .netmap__notes:empty { display: none; }
 .netmap__eye { flex: none; color: var(--accent); vertical-align: -3px; }
 .netmap__fog .netmap__eye { color: var(--text-3); }
 .netmap__host--quiet { border-style: dashed; border-color: var(--border-strong); }
@@ -80,10 +80,10 @@
 .device p { margin: 0; color: var(--text-2); }
 .device ul, .device ol { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
 
-.quiet, .quiet__result { display: grid; gap: 10px; justify-items: start; font-size: 13px; }
-.quiet__result strong { font-size: 18px; }
-.quiet__result p { margin: 0; color: var(--text-2); max-width: 70ch; }
-.quiet__devices { display: flex; flex-wrap: wrap; gap: 8px; }
+.netmap__crowd { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.netmap__crowd span { display: grid; place-items: center; width: 40px; height: 32px; border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface-1); color: var(--text-2); font-weight: 600; }
+.discovery__next { display: grid; justify-items: start; gap: 10px; font-size: 13px; }
+.discovery__next p { margin: 0; color: var(--text-2); max-width: 70ch; }
 
 .flaws { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
 .flaws h3 { margin: 0; font-size: 13px; font-weight: 600; }
@@ -133,9 +133,11 @@
 
 .scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; border: 0; margin: 0; padding: 0; }
 .scopes legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
-.scopes__item { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; }
+.scopes__item { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; align-content: start; padding: 12px; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; }
 .scopes__item:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .scopes__item:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
 .scopes__item input { margin: 3px 0 0; }
 .scopes__item span { grid-column: 2; font-size: 12px; color: var(--text-2); }
+.scopes--steps { grid-template-columns: 1fr; gap: 8px; }
+.scopes__item code { display: block; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .layers li { grid-template-columns: 1fr; gap: 4px; } }
