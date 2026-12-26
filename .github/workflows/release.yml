@@ -49,8 +49,9 @@ jobs:
       - name: Linker for old Linux versions
         if: runner.os == 'Linux'
         run: |
-          pipx install cargo-zigbuild==0.25.1
-          pipx inject cargo-zigbuild ziglang==0.17.1
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"  # its python3 is how zig is found
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
       - run: scripts/package.sh ${{ matrix.name }}
       - name: Install it with the public installer (Linux, macOS)
