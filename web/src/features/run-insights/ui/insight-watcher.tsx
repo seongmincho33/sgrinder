@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isActive } from '@/shared/api'
-import { computeVerdict, findInsights, useLiveTest, useTestList } from '@/entities/test-run'
+import { reportVerdict, findInsights, useLiveTest, useTestList } from '@/entities/test-run'
 import { clearFindings, putNotice } from '../model/notices'
 import { useAlertsOn } from '../model/preference'
 
@@ -69,19 +69,7 @@ function Watch({ id, viewing, onDone }: { id: string; viewing: boolean; onDone()
           startedAt: report.started_at_unix_ms,
           interrupted: report.end_reason !== 'duration' && report.end_reason !== 'iterations',
         })
-        const t = report.total
-        const checks = Object.values(report.checks)
-        const v = computeVerdict(
-          {
-            requests: t.count,
-            errors: t.errors,
-            p95_ms: t.p95_ms,
-            rps: report.rps,
-            checkPasses: checks.reduce((a, c) => a + c.passes, 0),
-            checkFails: checks.reduce((a, c) => a + c.fails, 0),
-          },
-          test.config.slo,
-        )
+        const v = reportVerdict(report, test.config)
         putNotice({ kind: 'finished', key: `${id}|finished`, ...name, goalsMet: v.level === 'none' ? null : v.level !== 'fail', findings: found.length })
       }
       onDone()

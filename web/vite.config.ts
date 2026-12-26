@@ -12,7 +12,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': { target: engine, ws: true, changeOrigin: true },
+      // The Host header stays as is: the controller refuses pages from another origin.
+      '/api': { target: engine, ws: true },
     },
   },
   build: {

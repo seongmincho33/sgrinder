@@ -94,7 +94,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
         <Card title={`${test.config.script_path} @r${test.script_revision}`} sub={tx('testDetail.theRevisionThisTestUsed')}>
           <CodeEditor value={test.script} onChange={() => {}} readOnly height="65vh" />
         </Card>
-      ) : status === 'failed' ? (
+      ) : status === 'failed' && !report?.lost_agents?.length ? (
         <FailurePanel test={test} error={live.error ?? test.error} />
       ) : status === 'canceled' ? (
         <Alert>{tx('testDetail.theScheduleWasCanceledTo')}</Alert>

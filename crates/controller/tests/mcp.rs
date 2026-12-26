@@ -9,9 +9,8 @@ use std::time::Duration;
 async fn start_controller() -> String {
     let (router, _app) = build(&ServeConfig {
         listen: "127.0.0.1:0".parse().unwrap(),
-        web_dir: None,
-        data_dir: None,
-        require_approval: false,
+        agent_key: Some("test-key".into()),
+        ..Default::default()
     })
     .unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

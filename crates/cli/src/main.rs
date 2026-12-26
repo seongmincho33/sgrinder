@@ -48,6 +48,19 @@ enum Cmd {
         /// New agents must be approved in the UI before they receive tests.
         #[arg(long, env = "SGRINDER_REQUIRE_APPROVAL")]
         require_approval: bool,
+        /// Key that lets an agent join without approval (default: the key file).
+        #[arg(long = "agent-key", env = "SGRINDER_AGENT_KEY", hide_env_values = true)]
+        key: Option<String>,
+        /// Where the agent key is kept, created if missing (default: agent.key in --data-dir).
+        #[arg(long = "agent-key-file", env = "SGRINDER_AGENT_KEY_FILE")]
+        key_file: Option<PathBuf>,
+        /// Host name the web UI may be opened with, e.g. behind a reverse proxy (repeatable).
+        #[arg(
+            long = "allowed-host",
+            env = "SGRINDER_ALLOWED_HOSTS",
+            value_delimiter = ','
+        )]
+        allowed_hosts: Vec<String>,
     },
     /// Run an agent that generates load for a controller.
     Agent {
@@ -67,6 +80,12 @@ enum Cmd {
         /// Refuse nearby-server discovery requests from the controller.
         #[arg(long, env = "SGRINDER_NO_DISCOVERY")]
         no_discovery: bool,
+        /// The controller's agent key. Without it, approve the agent in the web UI.
+        #[arg(long, env = "SGRINDER_AGENT_KEY", hide_env_values = true)]
+        key: Option<String>,
+        /// File to read the agent key from.
+        #[arg(long, env = "SGRINDER_AGENT_KEY_FILE")]
+        key_file: Option<PathBuf>,
     },
 }
 
@@ -183,12 +202,19 @@ async fn real_main(cli: Cli) -> Result<i32> {
             web_dir,
             data_dir,
             require_approval,
+            key,
+            key_file,
+            allowed_hosts,
         } => {
             sgrinder_controller::server::serve(sgrinder_controller::server::ServeConfig {
                 listen,
                 web_dir: web_dir.or_else(bundled_web_dir),
                 data_dir,
                 require_approval,
+                agent_key: key,
+                agent_key_file: key_file,
+                allowed_hosts,
+                ..Default::default()
             })
             .await?;
             Ok(0)
@@ -198,6 +224,8 @@ async fn real_main(cli: Cli) -> Result<i32> {
             name,
             region,
             no_discovery,
+            key,
+            key_file,
         } => {
             let name = name.unwrap_or_else(sgrinder_controller::agent::default_name);
             let agent =
@@ -206,6 +234,8 @@ async fn real_main(cli: Cli) -> Result<i32> {
                     name,
                     region,
                     allow_discovery: !no_discovery,
+                    key,
+                    key_file,
                 });
             tokio::select! {
                 r = agent => r?,

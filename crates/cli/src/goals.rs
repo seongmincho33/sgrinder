@@ -38,6 +38,8 @@ impl Goals {
 
     /// One result per goal. A test without a single request always fails: it says
     /// nothing about the server, so it must not look like a pass.
+    /// Script errors are held to the error-rate goal, because the scenario did not run
+    /// as written.
     pub fn judge(&self, r: &Report) -> Vec<GoalResult> {
         let t = &r.total;
         if t.count == 0 {
@@ -59,6 +61,15 @@ impl Goals {
             t.errors as f64 * 100.0 / t.count as f64,
             self.max_error_rate_pct,
         )];
+        let broken: u64 = r.script_errors.values().sum();
+        if broken > 0 {
+            let share = broken as f64 * 100.0 / r.iterations.max(1) as f64;
+            out.push(at_most(
+                "script_error_pct",
+                share.min(100.0),
+                self.max_error_rate_pct,
+            ));
+        }
         out.extend(self.max_p95_ms.map(|l| at_most("p95_ms", t.p95_ms, l)));
         out.extend(self.max_p99_ms.map(|l| at_most("p99_ms", t.p99_ms, l)));
         out.extend(self.min_rps.map(|l| GoalResult {
@@ -78,6 +89,9 @@ impl GoalResult {
         match self.name {
             "requests" => format!("{mark} no request was sent"),
             "error_rate_pct" => format!("{mark} error rate {a:.2}% (goal: at most {l}%)"),
+            "script_error_pct" => {
+                format!("{mark} iterations with a script error {a:.2}% (goal: at most {l}%)")
+            }
             "rps" => format!("{mark} rps {a:.1} (goal: at least {l})"),
             n => format!(
                 "{mark} {} {a:.2}ms (goal: at most {l}ms)",

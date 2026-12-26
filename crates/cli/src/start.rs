@@ -3,6 +3,7 @@
 
 use anyhow::{bail, Context, Result};
 use sgrinder_controller::agent::{default_name, run_agent, AgentConfig};
+use sgrinder_controller::agent_key;
 use sgrinder_controller::server::{serve, ServeConfig};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
@@ -19,6 +20,17 @@ pub struct StartArgs {
     /// Built web UI to serve (default: the `web` folder next to this program).
     #[arg(long, env = "SGRINDER_WEB_DIR")]
     web_dir: Option<PathBuf>,
+    /// Key that lets agents on other machines join without approval (default: a key
+    /// generated in agent.key in the data folder).
+    #[arg(long, env = "SGRINDER_AGENT_KEY", hide_env_values = true)]
+    agent_key: Option<String>,
+    /// Host name the web UI may be opened with, e.g. behind a reverse proxy (repeatable).
+    #[arg(
+        long = "allowed-host",
+        env = "SGRINDER_ALLOWED_HOSTS",
+        value_delimiter = ','
+    )]
+    allowed_hosts: Vec<String>,
     /// Do not open the web browser.
     #[arg(long)]
     no_open: bool,
@@ -53,11 +65,18 @@ pub async fn start(a: StartArgs) -> Result<i32> {
         );
     }
 
+    // Our own agent needs no approval. The key is also there for agents on other machines.
+    let key = match a.agent_key.filter(|k| !k.trim().is_empty()) {
+        Some(k) => k,
+        None => agent_key::read_or_create(&data_dir.join("agent.key"))?,
+    };
     let controller = serve(ServeConfig {
         listen: a.listen,
         web_dir,
         data_dir: Some(data_dir.clone()),
-        require_approval: false,
+        agent_key: Some(key.clone()),
+        allowed_hosts: a.allowed_hosts,
+        ..Default::default()
     });
     let agent = async {
         while tokio::net::TcpStream::connect(local).await.is_err() {
@@ -74,6 +93,8 @@ pub async fn start(a: StartArgs) -> Result<i32> {
             name: default_name(),
             region: "default".into(),
             allow_discovery: true,
+            key: Some(key),
+            key_file: None,
         })
         .await
     };

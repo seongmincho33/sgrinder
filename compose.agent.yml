@@ -17,6 +17,8 @@ services:
     environment:
       SGRINDER_CONTROLLER: ${SGRINDER_CONTROLLER:?set SGRINDER_CONTROLLER, e.g. http://controller.example:7777}
       SGRINDER_REGION: ${SGRINDER_REGION:-default}
+      # The controller's agent key. Without it, approve the agents on the Agents screen.
+      SGRINDER_AGENT_KEY: ${SGRINDER_AGENT_KEY:-}
       BASE_URL: ${BASE_URL:-}
       TARGET_URL: ${TARGET_URL:-}
     sysctls:

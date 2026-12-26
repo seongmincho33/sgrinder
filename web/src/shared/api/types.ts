@@ -87,12 +87,16 @@ export interface CheckSummary {
   fails: number
 }
 
-export type EndReason = 'duration' | 'iterations' | 'interrupted' | 'too_many_errors' | 'init_failed' | 'slo_breach'
+export type EndReason = 'duration' | 'iterations' | 'interrupted' | 'too_many_errors' | 'init_failed' | 'slo_breach' | 'overran' | 'agent_lost'
 
 export interface Report {
   options: TestOptions
   started_at_unix_ms: number
   duration_secs: number
+  /** Seconds the statistics cover, without ignored samples. Missing in reports of older versions */
+  counted_secs?: number | null
+  /** Agents that did not finish the test */
+  lost_agents?: string[]
   end_reason: EndReason | string
   hard_stopped: boolean
   iterations: number
@@ -320,6 +324,9 @@ export interface TestRunSummary {
     mean_ms: number
     p95_ms: number
     p99_ms: number
+    iterations?: number
+    script_errors?: number
+    lost_agents?: string[]
     end_reason?: string
     abort_reason?: string | null
   } | null

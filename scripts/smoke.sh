@@ -11,7 +11,7 @@ trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 "$sgrinder" start --no-open --listen 127.0.0.1:7791 --data-dir "$data" & pids+=($!)
 "$sgrinder" target --listen 127.0.0.1:7792 & pids+=($!)
 for i in $(seq 60); do
-  if curl -fs http://127.0.0.1:7791/api/agents | grep -q '"region":"default"'; then break; fi
+  if curl -fs http://127.0.0.1:7791/api/agents | grep -q '"approved":true'; then break; fi
   if [ "$i" = 60 ]; then echo "no agent connected" >&2; exit 1; fi
   sleep 0.5
 done

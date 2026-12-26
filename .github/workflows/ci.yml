@@ -33,7 +33,12 @@ jobs:
       - run: npm test
       - run: npm run build
   docker:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 is what Docker builds on a Mac with Apple silicon.
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -46,7 +51,7 @@ jobs:
         run: |
           docker run -d --name one -p 127.0.0.1:7777:7777 sgrinder:local start
           for i in $(seq 30); do
-            if curl -fs http://127.0.0.1:7777/api/agents | grep -q '"region":"default"'; then break; fi
+            if curl -fs http://127.0.0.1:7777/api/agents | grep -q '"approved":true'; then break; fi
             if [ "$i" = 30 ]; then docker logs one; exit 1; fi
             sleep 1
           done

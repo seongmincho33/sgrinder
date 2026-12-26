@@ -22,7 +22,8 @@ mkdir -p "$work/rust" "$work/c" "$(dirname "$out")"
 
 gcov=
 if ${CC:-cc} --version 2>/dev/null | grep -q "Free Software Foundation"; then
-  gcov=-Clink-arg=-lgcov
+  # libgcov itself needs libgcc after it: on arm64 its atomic operations are calls there.
+  gcov="-Clink-arg=-lgcov -Clink-arg=-lgcc"
   export PGO_C_DIR="$work/c" PGO_CC="${CC:-cc}" CC="$root/scripts/pgo/cc.sh"
 fi
 

@@ -25,8 +25,9 @@ export function agentSaturation(monitors: MonitorSeries[] | undefined, minSample
 /** Average time one iteration took in a finished run, in seconds. Little's law: average active vusers / iterations per second */
 export function iterationSecs(r: Report): number | null {
   const tl = r.timeline.filter((t) => t.active_vusers > 0)
-  if (!tl.length || r.iterations <= 0 || r.duration_secs <= 0) return null
+  if (!tl.length || r.iterations <= 0) return null
   const avgActive = tl.reduce((a, t) => a + t.active_vusers, 0) / tl.length
-  const perSec = r.iterations / r.duration_secs
+  const secs = r.counted_secs ?? r.duration_secs
+  const perSec = secs > 0 ? r.iterations / secs : 0
   return perSec > 0 ? avgActive / perSec : null
 }
