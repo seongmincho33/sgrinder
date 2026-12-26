@@ -16,6 +16,7 @@ export function DiscoverySwitch({ enabled }: { enabled: boolean }) {
   return (
     <Card title={tx('nearbyDiscovery.nearbyServerScanIsOff')}>
       <ul className="settings-list">
+        <li>{tx('nearbyMap.noLoad')}</li>
         <li>{tx('nearbyDiscovery.whenOnAgentsSlowlyProbe')}</li>
         <li>{tx('nearbyDiscovery.noCloudApiIsUsed')}</li>
         <li>{tx('nearbyDiscovery.turningItOnDoesntStart')}</li>

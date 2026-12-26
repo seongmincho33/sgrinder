@@ -15,7 +15,7 @@ export function fmtCompact(v: number): string {
   return nf0.format(v)
 }
 
-/** 지연 시간(ms): 작으면 소수점, 크면 초 단위. */
+/** Latency (ms): decimals when small, seconds when large. */
 export function fmtMs(v: number): string {
   if (!Number.isFinite(v)) return '-'
   if (v >= 10_000) return `${nf2.format(v / 1000)} s`
@@ -24,7 +24,7 @@ export function fmtMs(v: number): string {
   return `${nf2.format(v)} ms`
 }
 
-/** 첫 바이트까지 시간. 0 은 응답이 없었거나 측정하기 전 버전의 기록이라 값이 없는 것으로 봅니다. */
+/** Time to first byte. 0 counts as no value: there was no response, or the record is from a version that did not measure it. */
 export const fmtTtfb = (v: number | undefined): string => (v ? fmtMs(v) : '-')
 
 export function fmtPct(v: number): string {
@@ -44,7 +44,7 @@ export function fmtBytes(v: number): string {
   return `${nf1.format(v)} ${u[i]}`
 }
 
-/** 초 → "1:05", "1:02:03" */
+/** Seconds → "1:05", "1:02:03" */
 export function fmtClock(secs: number): string {
   const s = Math.max(0, Math.floor(secs))
   const h = Math.floor(s / 3600)
@@ -53,7 +53,7 @@ export function fmtClock(secs: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`
 }
 
-// 영어는 12/26 과 26/12 를 헷갈리지 않게 달을 글자로 적고, 시각은 어느 언어든 24시간제로 씁니다
+// English spells out the month so that 12/26 and 26/12 cannot be confused, and every language uses the 24-hour clock
 const dtf = new Intl.DateTimeFormat(languageCode(), {
   month: languageCode() === 'en' ? 'short' : 'numeric',
   day: 'numeric',
@@ -65,7 +65,7 @@ export const fmtDateTime = (ms: number) => dtf.format(new Date(ms))
 
 export const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0)
 
-/** "1m 30s", "1h30m", "90", "500ms" → 초. 못 읽으면 0. */
+/** "1m 30s", "1h30m", "90", "500ms" → seconds. 0 if it cannot be read. */
 export function parseDurationSecs(s: string): number {
   const t = s.trim()
   if (/^\d+(\.\d+)?$/.test(t)) return Number(t)

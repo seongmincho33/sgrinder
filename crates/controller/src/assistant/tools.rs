@@ -144,15 +144,16 @@ pub fn definitions() -> Value {
         },
         {
             "name": "list_nearby_services",
-            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script. While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
+            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script, and `security_hints`: things worth checking that were visible anyway. `reach` says who can reach it: network, local_only (only that computer), docker_host (the computer running Docker, unknown who else), docker (a container network). While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "discover_nearby",
-            "description": "An agent slowly probes web ports (80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000) on its own private range (by default the /24 of its network) at about 50 per second, and reads /health and the OpenAPI document of servers that answer to find load test targets. It sends real probe requests, so the user has to approve it, and scanning must be turned on in settings. After starting it, see the results with list_nearby_services.",
+            "description": "An agent slowly checks common web ports and a few database ports on its own computer and private range (by default the /24 of its network) at about 50 per second over all addresses, and reads the home page, /health and the OpenAPI document of web servers that answer. It puts no load on anything and tries no logins, but it does send real requests, so the user has to approve it, and scanning must be turned on first. After starting it, open `/agents/discover`, where the servers appear on a map, and see the results with list_nearby_services.",
             "input_schema": {
                 "type": "object",
                 "properties": {
+                    "scope": {"type": "string", "enum": ["computer", "network"], "description": "computer: only the computer the agent runs on, a good start for beginners. network (default): that computer and a private range"},
                     "agent_id": {"type": "string", "description": "The first available agent if omitted"},
                     "cidr": {"type": "string", "description": "For example 10.0.1.0/24. A private range no larger than /22. Picked from the agent's network if omitted"},
                     "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "maxItems": 16}
@@ -474,7 +475,12 @@ pub async fn confirmation(
         "discover_nearby" => {
             let i: crate::discovery::ScanInput = parse(input)?;
             let p = crate::discovery::plan(app, &i).await?;
-            item.title = format!("Nearby server scan: {}", p.cidr);
+            let range = match (p.this_computer, p.cidr.as_str()) {
+                (true, "") => "the agent's computer".to_string(),
+                (true, cidr) => format!("the agent's computer + {cidr}"),
+                (false, cidr) => cidr.to_string(),
+            };
+            item.title = format!("Nearby server scan: {range}");
             item.details.push(("Agent".into(), p.agent_name.clone()));
             item.details.push((
                 "Range".into(),
@@ -498,9 +504,9 @@ pub async fn confirmation(
             ));
             item.details.push((
                 "What is sent".into(),
-                "About 15 GET requests per open port (/, health checks, OpenAPI documents)".into(),
+                "Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open".into(),
             ));
-            item.targets = vec![p.cidr];
+            item.targets = vec![range];
         }
         _ => return Err(format!("This tool needs no confirmation: {name}")),
     }
@@ -647,7 +653,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
             let i: crate::discovery::ScanInput = parse(input)?;
             let s = crate::discovery::start(app, &i).await?;
             Ok(json!({
-                "scan_id": s.id, "cidr": s.cidr, "agent_id": s.agent_id, "status": s.status,
+                "scan_id": s.id, "cidr": s.cidr, "this_computer": s.this_computer, "link": "/agents/discover", "agent_id": s.agent_id, "status": s.status,
                 "note": "The scan has started and usually takes tens of seconds. See the results with list_nearby_services",
             }))
         }

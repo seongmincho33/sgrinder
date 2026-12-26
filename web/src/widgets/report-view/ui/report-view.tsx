@@ -47,8 +47,8 @@ const END_REASON: Record<string, string> = {
 }
 
 /**
- * 끝난 테스트의 리포트. nGrinder 의 요약·상세 리포트 항목(vuser, TPS, Peak TPS, MTT, MTTFB,
- * 실행/성공/에러 수, 테스트별 차트, 에이전트·대상 서버 모니터, 로그, 코멘트)을 한 화면에.
+ * Report of a finished test. Items of nGrinder's summary and detailed reports (vusers, TPS, Peak TPS, MTT, MTTFB,
+ * runs/successes/errors, per-test charts, agent and target server monitors, log, comment) on one screen.
  */
 export function ReportView({ test, report: r }: { test: TestRun; report: Report }) {
   const series = useMemo(() => seriesFromTimeline(r.timeline), [r])
@@ -75,7 +75,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
     () => (runs.data?.items ?? []).filter((x) => x.id !== test.id).map(kpisFromSummary).filter((x): x is RunKpis => !!x),
     [runs.data, test.id],
   )
-  // 비교 대상 기본값: 기준 실행 → 이 실행 바로 전 실행
+  // What to compare with by default: the baseline run → the run right before this one
   const before = others.filter((o) => o.at < current.at)
   const defaultRef =
     others.find((o) => o.baseline) ?? before.find((o) => o.shape === current.shape) ?? before[0] ?? null
@@ -102,7 +102,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       }),
     [r, test.config],
   )
-  // 부하가 같은 실행보다 나빠졌을 때만, 어느 요청 때문인지 지난 리포트에서 찾음
+  // Only when it got worse than a run with the same load, find in the earlier report which request caused it
   const worse = !!ref && sameShape && headline?.tone === 'critical'
   const refRun = useTest(worse ? ref.id : null)
   const slowed = worse && refRun.data?.report ? slowedRequest(refRun.data.report, r) : null
@@ -385,7 +385,7 @@ function Row({ name, m, secs, strong, ui }: { ui?: string; name: string; m: Late
   )
 }
 
-/** 막대는 값의 비율을 보조로 보여줄 뿐이고, 숫자와 이름이 항상 함께 있습니다. */
+/** The bar only helps to see the proportion; the number and name are always there too. */
 function CountTable({ rows, total, empty, critical }: { rows: [string, number][]; total: number; empty: string; critical?: boolean }) {
   if (!rows.length) return <p className="card__sub">{empty}</p>
   const sorted = [...rows].sort((a, b) => b[1] - a[1])

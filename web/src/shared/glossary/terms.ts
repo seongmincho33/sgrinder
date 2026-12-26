@@ -1,8 +1,8 @@
 import { currentLocale, type MessageKey, type TermTexts } from '@/shared/i18n'
 
 /**
- * 용어 사전의 뼈대: 분류와 '함께 보기'. 글(제목, 요약, 본문)은 언어마다 shared/i18n/locales/<언어>/terms.ts 에 있습니다.
- * 본문에서 [[id]] 또는 [[id|보일 글자]] 로 다른 용어를 걸면, 툴팁 안에서도 그 용어에 마우스를 올려 다음 툴팁을 열 수 있습니다.
+ * Frame of the glossary: categories and "see also". The text (title, summary, body) is in shared/i18n/locales/<language>/terms.ts.
+ * When a body links to another term with [[id]] or [[id|shown text]], that term can be hovered inside the tooltip to open the next one.
  */
 export type TermCategory = 'metric' | 'load' | 'component' | 'script' | 'error' | 'monitoring'
 
@@ -19,7 +19,7 @@ export type TermId = keyof TermTexts
 
 interface TermMeta {
   category: TermCategory
-  /** 보면 좋은 다른 용어 */
+  /** Other terms worth reading */
   see?: TermId[]
 }
 
@@ -86,7 +86,11 @@ const META: Record<TermId, TermMeta> = {
   baseline: { category: 'metric' },
   'error-sample': { category: 'error' },
   'agent-saturation': { category: 'monitoring', see: ['saturation'] },
-  cidr: { category: 'component', see: ['discovery'] },
+  cidr: { category: 'component', see: ['ip-address', 'discovery'] },
+  'ip-address': { category: 'component', see: ['port', 'cidr'] },
+  port: { category: 'component', see: ['ip-address', 'firewall'] },
+  tls: { category: 'component' },
+  firewall: { category: 'component', see: ['port'] },
   discovery: { category: 'component', see: ['cidr', 'openapi'] },
   openapi: { category: 'component' },
 }
@@ -99,7 +103,7 @@ export const isTermId = (id: string): id is TermId => id in TERMS
 
 export type BodyPart = { text: string } | { term: TermId; label: string }
 
-/** [[id]] / [[id|글자]] 를 나눔 */
+/** Splits [[id]] / [[id|text]] */
 export function parseBody(body: string): BodyPart[] {
   const out: BodyPart[] = []
   const re = /\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g

@@ -28,49 +28,49 @@ export interface LiveHandlers {
   onConnection?(s: ConnectionState): void
 }
 
-/** 화면이 쓰는 컨트롤 API. 실제 HTTP 구현과 목업 구현이 같은 계약을 따릅니다. */
+/** Control API used by the screens. The real HTTP implementation and the mock follow the same contract. */
 export interface SgrinderApi {
-  // 테스트
+  // Tests
   listTests(q: TestListQuery): Promise<TestListPage>
   getTest(id: string): Promise<TestRun>
   createTest(req: CreateTestRequest): Promise<TestRun>
-  /** 저장만 한(ready) 테스트의 이름·설정 고치기 */
+  /** Edits the name and settings of a test that was only saved (ready) */
   updateTest(id: string, req: CreateTestRequest): Promise<TestRun>
-  /** 저장만 한(ready) 테스트 실행. 시각을 주면 예약 */
+  /** Runs a test that was only saved (ready). Schedules it if a time is given */
   startTest(id: string, scheduledAt?: number | null): Promise<TestRun>
-  /** 실행 중이면 중지, 예약이면 취소 */
+  /** Stops it if running, cancels it if scheduled */
   stopTest(id: string): Promise<void>
   deleteTests(ids: string[]): Promise<void>
   setComment(id: string, comment: string): Promise<void>
-  /** 같은 스크립트의 기준 실행으로 정하거나 해제 (스크립트마다 하나) */
+  /** Makes it the baseline run of its script, or removes it (one per script) */
   setBaseline(id: string, baseline: boolean): Promise<void>
   subscribe(id: string, h: LiveHandlers): LiveSubscription
 
-  // 스크립트 저장소
+  // Script storage
   listScripts(): Promise<ScriptEntry[]>
   getScript(path: string, revision?: number): Promise<ScriptFile>
-  /** 새 리비전을 만들고 그 번호를 돌려줌 */
+  /** Creates a new revision and returns its number */
   saveScript(path: string, content: string, message: string): Promise<number>
   createFolder(path: string): Promise<void>
   deleteScripts(paths: string[]): Promise<void>
   listRevisions(path: string): Promise<ScriptRevision[]>
-  /** path 를 주면 그 폴더의 데이터 파일(data.csv 등)을 찾고, env 는 전역 변수 위에 덮어씀 */
+  /** With path, data files (data.csv and so on) are looked up in that folder. env overrides the global variables */
   validateScript(content: string, targetHosts: TargetHost[], opts?: { path?: string; env?: EnvVar[]; param?: string }): Promise<ScriptValidation>
 
-  // 전역 변수·비밀값
+  // Global variables and secrets
   listEnv(): Promise<GlobalVar[]>
   saveEnv(vars: GlobalVarInput[]): Promise<GlobalVar[]>
 
-  // 에이전트
+  // Agents
   listAgents(): Promise<Agent[]>
   setAgentApproved(id: string, approved: boolean): Promise<void>
   stopAgents(ids: string[]): Promise<void>
   updateAgents(ids: string[]): Promise<void>
-  /** 최근 자원 사용량 (최대 5분) */
+  /** Recent resource use (up to 5 minutes) */
   agentMonitor(id: string): Promise<MonitorSample[]>
 }
 
-/** 컨트롤러가 거절한 요청. 문구는 화면 언어로 바꿔 둡니다. */
+/** A request the controller refused. The message is already translated to the UI language. */
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {

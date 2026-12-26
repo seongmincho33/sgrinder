@@ -1,13 +1,17 @@
 //! Agent side of nearby-server discovery.
 //!
-//! Gentle by design: TCP connection attempts are paced (default 50 per second), every
-//! open port gets at most ~15 small HTTP GETs, one service at a time per worker and
-//! four workers in total. Nothing but GET is ever sent, and only to private addresses
-//! (the range is checked again here, whatever the controller asked for).
+//! Gentle by design: TCP connection attempts are paced (default 50 per second) and go
+//! around all addresses before trying the next port, so one computer sees them seconds
+//! apart. Every open web port gets at most 17 small HTTP GETs, one after another with a
+//! pause in between, and one computer is never read by two workers at once. Ports of
+//! databases and the like are only checked for being open: nothing is sent to them.
+//! Nothing but GET is ever sent, and only to private addresses (the range is checked
+//! again here, whatever the controller asked for) or to the agent's own computer.
 
-use super::net::check_scan_range;
-use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, ScanRequest, Service};
+use super::net::{check_scan_range, Vantage};
+use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, Reach, ScanRequest, Service};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +20,24 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-pub const DEFAULT_PORTS: [u16; 9] = [80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000];
+/// Common web ports, then a few that shouldn't be open to a whole network.
+pub const DEFAULT_PORTS: [u16; 16] = [
+    80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000, 23, 2375, 3306, 5432, 6379, 9200, 27017,
+];
+/// Ports that don't speak HTTP, or where a request could do more than read a page. Only
+/// the TCP connection is made. The name is what usually listens there.
+const CONNECT_ONLY: [(u16, &str); 8] = [
+    (23, "Telnet"),
+    (2375, "Docker"),
+    (1433, "SQL Server"),
+    (3306, "MySQL"),
+    (5432, "PostgreSQL"),
+    (6379, "Redis"),
+    (11211, "Memcached"),
+    (27017, "MongoDB"),
+];
+/// Pause between two requests to the same computer: at most 10 a second.
+const GET_PAUSE: Duration = Duration::from_millis(100);
 pub const DEFAULT_RATE: u32 = 50;
 pub const MAX_RATE: u32 = 200;
 pub const MAX_PORTS: usize = 16;
@@ -46,6 +67,14 @@ pub const OPENAPI_PATHS: [&str; 8] = [
     "/docs/openapi.json",
 ];
 
+/// What usually listens on a port that is only checked for being open.
+pub fn connect_only(port: u16) -> Option<&'static str> {
+    CONNECT_ONLY
+        .iter()
+        .find(|(p, _)| *p == port)
+        .map(|(_, n)| *n)
+}
+
 /// Checks ports and rate the same way on both sides.
 pub fn check_ports(ports: &[u16]) -> Result<Vec<u16>, String> {
     let mut out: Vec<u16> = ports.iter().copied().filter(|p| *p != 0).collect();
@@ -63,12 +92,12 @@ pub fn check_ports(ports: &[u16]) -> Result<Vec<u16>, String> {
 /// Runs one scan and reports through `send`. Always ends with a `Done` event.
 pub async fn run(
     req: ScanRequest,
-    own: Vec<Ipv4Addr>,
+    from: Vantage,
     cancel: CancellationToken,
     send: Arc<dyn Fn(AgentEvent) + Send + Sync>,
 ) {
     let scan_id = req.scan_id.clone();
-    let res = scan(req, own, cancel.clone(), send.clone()).await;
+    let res = scan(req, from, cancel.clone(), send.clone()).await;
     send(AgentEvent::Done {
         scan_id,
         error: res.err(),
@@ -85,16 +114,30 @@ struct Counters {
 
 async fn scan(
     req: ScanRequest,
-    own: Vec<Ipv4Addr>,
+    from: Vantage,
     cancel: CancellationToken,
     send: Arc<dyn Fn(AgentEvent) + Send + Sync>,
 ) -> Result<(), String> {
-    let cidr = check_scan_range(&req.cidr)?;
+    let mut hosts: Vec<Ipv4Addr> = if req.this_computer {
+        from.computer.clone()
+    } else {
+        vec![]
+    };
+    if !req.cidr.is_empty() {
+        for ip in check_scan_range(&req.cidr)?.hosts() {
+            if !hosts.contains(&ip) {
+                hosts.push(ip);
+            }
+        }
+    }
+    if hosts.is_empty() {
+        return Err("There is nothing to scan".into());
+    }
     let ports = check_ports(&req.ports)?;
     let rate = req.rate.clamp(1, MAX_RATE);
-    let targets: Vec<(Ipv4Addr, u16)> = cidr
-        .hosts()
-        .flat_map(|h| ports.iter().map(move |p| (h, *p)))
+    let targets: Vec<(Ipv4Addr, u16)> = ports
+        .iter()
+        .flat_map(|p| hosts.iter().map(move |h| (*h, *p)))
         .collect();
 
     let c = Arc::new(Counters {
@@ -167,15 +210,27 @@ async fn scan(
         return Ok(());
     }
 
-    // 2. A few GETs per open port.
+    // 2. A few GETs per open port, computer by computer.
     open.sort();
+    // A server listening on all addresses answers on 127.0.0.1 too: read it once, under
+    // the address others can use.
+    let on_network: Vec<u16> = open
+        .iter()
+        .filter(|(ip, _)| !ip.is_loopback() && from.computer.contains(ip))
+        .map(|(_, port)| *port)
+        .collect();
+    open.retain(|(ip, port)| !(ip.is_loopback() && on_network.contains(port)));
     *c.phase.lock().unwrap_or_else(|p| p.into_inner()) = "http";
     c.done.store(0, Ordering::Relaxed);
     c.total.store(open.len() as u64, Ordering::Relaxed);
     let client = client().map_err(|e| format!("Couldn't create the HTTP client: {e}"))?;
     let sem = Arc::new(Semaphore::new(HTTP_WORKERS));
     let mut set = JoinSet::new();
+    let mut by_host: BTreeMap<Ipv4Addr, Vec<u16>> = BTreeMap::new();
     for (ip, port) in open {
+        by_host.entry(ip).or_default().push(port);
+    }
+    for (ip, ports) in by_host {
         let Ok(permit) = sem.clone().acquire_owned().await else {
             break;
         };
@@ -189,18 +244,35 @@ async fn scan(
             req.scan_id.clone(),
             cancel.clone(),
         );
-        let is_self = own.contains(&ip);
+        let this_computer = from.computer.contains(&ip);
+        let is_self = ip.is_loopback() || from.own.contains(&ip);
+        let reach = if ip.is_loopback() {
+            Reach::LocalOnly
+        } else if this_computer && from.docker_host {
+            Reach::DockerHost
+        } else if from.is_container_net(ip) {
+            Reach::Docker
+        } else {
+            Reach::Network
+        };
         set.spawn(async move {
-            let svc = tokio::select! {
-                s = probe(&client, ip, port) => s,
-                _ = cancel.cancelled() => return,
-            };
-            c.done.fetch_add(1, Ordering::Relaxed);
-            drop(permit);
-            send(AgentEvent::Found {
-                scan_id: id,
-                service: Box::new(Service { is_self, ..svc }),
-            });
+            let _permit = permit;
+            for port in ports {
+                let svc = tokio::select! {
+                    s = probe(&client, ip, port) => s,
+                    _ = cancel.cancelled() => return,
+                };
+                c.done.fetch_add(1, Ordering::Relaxed);
+                send(AgentEvent::Found {
+                    scan_id: id.clone(),
+                    service: Box::new(Service {
+                        is_self,
+                        this_computer,
+                        reach,
+                        ..svc
+                    }),
+                });
+            }
         });
     }
     while set.join_next().await.is_some() {}
@@ -228,6 +300,7 @@ struct Resp {
 }
 
 async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, String> {
+    tokio::time::sleep(GET_PAUSE).await;
     let t = Instant::now();
     let mut r = client.get(url).send().await.map_err(|e| short_err(&e))?;
     let latency_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -290,7 +363,13 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
         openapi: None,
         error: None,
         is_self: false,
+        this_computer: false,
+        reach: Reach::Network,
+        actuator: vec![],
     };
+    if connect_only(port).is_some() {
+        return svc;
+    }
     let mut last_err = String::new();
     for scheme in schemes {
         let base = format!("{scheme}://{ip}:{port}");
@@ -325,6 +404,14 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
             }
         }
     }
+    // Spring Boot lists its open management pages here. Only the list is read.
+    if svc.health.iter().any(|h| h.path == "/actuator/health") {
+        if let Ok(r) = get(client, &format!("{}/actuator", svc.base_url), BODY_LIMIT).await {
+            if r.status == 200 {
+                svc.actuator = actuator_links(&r.body);
+            }
+        }
+    }
     for path in OPENAPI_PATHS {
         if let Ok(r) = get(client, &format!("{}{path}", svc.base_url), DOC_LIMIT).await {
             if r.status == 200 {
@@ -336,6 +423,19 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
         }
     }
     svc
+}
+
+/// Names in Spring Boot's `/actuator` index, such as `env` or `heapdump`.
+fn actuator_links(body: &[u8]) -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    v["_links"]
+        .as_object()
+        .into_iter()
+        .flat_map(|l| l.keys())
+        .filter(|k| *k != "self" && k.len() <= 40)
+        .take(40)
+        .cloned()
+        .collect()
 }
 
 pub fn html_title(body: &[u8]) -> Option<String> {
@@ -506,8 +606,9 @@ mod tests {
                 cidr: "127.0.0.1/32".into(),
                 ports: vec![port, closed],
                 rate: 100,
+                this_computer: false,
             },
-            vec![],
+            Vantage::default(),
             CancellationToken::new(),
             Arc::new(move |e| ev.lock().unwrap().push(e)),
         )
@@ -536,9 +637,64 @@ mod tests {
         ));
     }
 
+    /// "This computer" reads a server that only listens on loopback, says that others
+    /// can't reach it, and sends nothing to a database port.
+    #[tokio::test]
+    async fn scans_this_computer_without_a_range() {
+        let app = axum::Router::new()
+            .route("/actuator/health", axum::routing::get(|| async { "UP" }))
+            .route(
+                "/actuator",
+                axum::routing::get(|| async { r#"{"_links":{"self":{},"health":{},"env":{}}}"# }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+
+        let found = Arc::new(Mutex::new(vec![]));
+        let f = found.clone();
+        let req = |this_computer| ScanRequest {
+            scan_id: "s".into(),
+            cidr: String::new(),
+            ports: vec![port],
+            rate: 100,
+            this_computer,
+        };
+        let send = Arc::new(move |e| {
+            if let AgentEvent::Found { service, .. } = e {
+                f.lock().unwrap().push(*service)
+            }
+        });
+        let from = Vantage::new(vec![], None);
+        scan(
+            req(true),
+            from.clone(),
+            CancellationToken::new(),
+            send.clone(),
+        )
+        .await
+        .unwrap();
+        let s = found.lock().unwrap().pop().unwrap();
+        assert!(s.this_computer);
+        assert_eq!(s.reach, Reach::LocalOnly);
+        assert_eq!(s.actuator, ["env", "health"]);
+        assert!(scan(req(false), from, CancellationToken::new(), send)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_to_database_ports() {
+        // Nothing listens on this address, so a request would end in an error.
+        let c = client().unwrap();
+        let s = probe(&c, Ipv4Addr::new(127, 0, 0, 1), 6379).await;
+        assert!(s.error.is_none() && s.base_url.is_empty());
+    }
+
     #[test]
     fn port_lists_are_bounded() {
         assert_eq!(check_ports(&[8080, 80, 80]).unwrap(), [80, 8080]);
+        assert!(check_ports(&DEFAULT_PORTS).is_ok());
         assert!(check_ports(&[]).is_err());
         assert!(check_ports(&(1..=20).collect::<Vec<_>>()).is_err());
     }

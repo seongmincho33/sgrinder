@@ -17,5 +17,7 @@ for i in $(seq 60); do
 done
 curl -fs http://127.0.0.1:7791/ | grep -q '<div id="root">'
 echo 'function run() http.get("http://127.0.0.1:7792/?delay_ms=5") end' > "$data/smoke.lua"
-"$sgrinder" run "$data/smoke.lua" -u 10 -d 3s -q
+# 10 users and 5 ms responses allow at most 2,000 requests per second. Coarse Windows timers
+# (15.6 ms) would allow only about 640.
+"$sgrinder" run "$data/smoke.lua" -u 10 -d 3s -q --min-rps 900
 echo "smoke test passed"

@@ -1,4 +1,4 @@
-/** 용어 사전의 영어 글. 본문의 [[id]] / [[id|보일 글자]] 는 다른 용어로 가는 링크입니다. 분류와 '함께 보기'는 shared/glossary/terms.ts 에 있습니다. */
+/** English text of the glossary. [[id]] / [[id|shown text]] in a body links to another term. Categories and "see also" are in shared/glossary/terms.ts. */
 export const TERM_TEXTS = {
   tps: {
     title: 'TPS (transactions per second)',
@@ -422,9 +422,37 @@ The [[discovery|nearby server scan]] only covers private ranges (10.x, 172.16–
   discovery: {
     title: 'Nearby server scan',
     summary: 'An agent finds HTTP servers on the same private network and suggests test targets and scripts',
-    body: `An [[agent|agent]] slowly probes web ports (80, 443, 8080 and so on) on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
+    body: `An [[agent|agent]] slowly probes web ports (80, 443, 8080 and so on) and a few database ports on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
 
 Security tools may see port probes as an attack, so it is off by default, and even when on it asks you to confirm the range for each scan. Only test servers you have permission to load test, even if the scan found them.`,
+  },
+  'ip-address': {
+    title: 'IP address',
+    summary: 'The number that says which computer on a network to talk to',
+    body: `Every computer on a network has an address, such as 192.168.0.23. Think of it as the address of a building: a request first has to find the right one.
+
+Addresses starting with 10, 172.16–31 or 192.168 are private: they only work inside your own network. 127.0.0.1 always means “this computer itself”.`,
+  },
+  port: {
+    title: 'port',
+    summary: 'A numbered door of a computer. Each server program waits behind its own',
+    body: `One computer can run many servers. The port number, from 1 to 65535, says which one a request is for. If the [[ip-address|IP address]] is the building, the port is the door.
+
+Web servers usually use 80 (HTTP) and 443 (HTTPS), and development servers 3000, 5000 or 8080. A port is “open” when a program is listening on it. Doors that nobody needs from outside are best kept closed with a [[firewall|firewall]].`,
+  },
+  tls: {
+    title: 'Encryption (TLS)',
+    summary: 'Seals the conversation so that nobody on the way can read it. The s in https',
+    body: `Without TLS a request travels like a postcard: anyone on the way can read it, passwords included. With TLS it travels in a sealed envelope. Addresses starting with https:// use it.
+
+Setting up TLS costs the server a little work for every new connection, so it also shows in a load test.`,
+  },
+  firewall: {
+    title: 'Firewall',
+    summary: 'A guard that decides who may knock on which door',
+    body: `Lets connections through or blocks them by address and [[port|port]]. Your computer and your router have one, and in the cloud it is often called a security group.
+
+Open only what others need, for example 443 of a web server. Keep databases and management pages reachable only from the servers that use them.`,
   },
   openapi: {
     title: 'OpenAPI (Swagger) document',

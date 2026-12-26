@@ -80,7 +80,7 @@ Then push a branch to your fork and open a pull request against `main`. If it is
 - **Never send load without a person's approval.** The AI assistant, MCP and nearby-server discovery must keep asking first.
 - **Test what you change.** A bug fix should come with a test that failed before it.
 - **One topic for each pull request.** Small ones are reviewed sooner.
-- **Write in English** for code, comments, commit messages and pull request titles. Older code still has some Korean comments, and translating the ones you touch is welcome.
+- **Write in English** for code, comments, commit messages and pull request titles.
 - **Say what users will notice.** Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) if they will.
 
 AI tools are fine to use. Read and test what they produce, because you are the one answering for the change.

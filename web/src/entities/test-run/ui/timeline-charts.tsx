@@ -31,15 +31,15 @@ const S = {
 const fmtBps = (v: number) => `${fmtBytes(v)}/s`
 
 /**
- * nGrinder 리포트의 TPS, 평균 응답 시간(MTT), MTTFB, 에러, vuser 차트에
- * 응답 시간 백분위와 응답 바이트를 더했습니다. 차트마다 축은 하나, 커서는 함께 움직이고,
- * 드래그로 확대, 더블클릭으로 전체 보기.
+ * Charts of nGrinder's report (TPS, mean response time (MTT), MTTFB, errors, vusers),
+ * plus response time percentiles and response bytes. Each chart has one axis, the cursors move together,
+ * dragging zooms in, and a double click shows everything.
  */
 export function TimelineCharts({ series, version, syncKey }: { series: TickSeries; version: number; syncKey: string }) {
   const [table, setTable] = useState(false)
-  // 처음에는 판단에 꼭 필요한 4개(TPS, 응답 시간 백분위, 에러, vuser)만. 나머지는 펼쳐서 봄
+  // At first only the 4 needed for a decision (TPS, response time percentiles, errors, vusers). The rest can be expanded
   const [all, setAll] = useState(false)
-  // 열 배열은 series 안에서 제자리로 늘어나므로, series 가 같으면 묶음도 그대로 재사용
+  // Column arrays grow in place inside series, so while series is the same the groups are reused as well
   const d = useMemo(
     () => ({
       tps: series.aligned(['rps', 'success']),

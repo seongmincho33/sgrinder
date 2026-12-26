@@ -8,7 +8,7 @@ import { chartOf, findTarget } from './targets'
 import { connect, onVisit } from './visit'
 import './pointer-layer.css'
 
-/** 짚은 요소의 테두리와 말풍선. 스크롤, 크기 변화, 실시간 갱신을 따라가도록 프레임마다 자리를 다시 잡습니다. */
+/** Outline and bubble of the element being pointed at. Repositioned every frame to follow scrolling, resizing and live updates. */
 export function PointerLayer() {
   const pointers = usePointers()
   const { pathname, search } = useLocation()
@@ -16,7 +16,7 @@ export function PointerLayer() {
   const layer = useRef<HTMLDivElement>(null)
 
   useEffect(() => connect((p) => void nav(p)), [nav])
-  // 자식의 effect 보다 늦지 않게: 새 화면에서 짚은 것을 지우면 안 됨
+  // No later than the effects of children: it must not clear what was pointed at on the new screen
   useLayoutEffect(() => {
     onVisit()
     clearPointers()
@@ -27,7 +27,7 @@ export function PointerLayer() {
     if (!pointers.length) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('.term-tip')) return
-      e.stopPropagation() // 도우미 패널까지 닫히지 않게
+      e.stopPropagation() // so that the assistant panel does not close as well
       clearPointers()
     }
     document.addEventListener('keydown', onKey, true)
@@ -84,7 +84,7 @@ function layout(root: HTMLElement, pointers: Pointer[]) {
   const boxes = pointers.map(boxOf)
   const notes = rows.map((r) => r.children[1] as HTMLElement | undefined)
   const header = document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0
-  // 패널이 짚은 곳을 가리는데 왼쪽은 비어 있으면 왼쪽으로 비켜 줌
+  // If the panel covers what is pointed at and the left side is free, move to the left
   const panel = document.querySelector('.assistant-panel')?.getBoundingClientRect()
   const over = (left: number) => !!panel && boxes.some((b) => b && hit(b, { left, top: panel.top, width: panel.width, height: panel.height }))
   const view = document.documentElement.clientWidth
