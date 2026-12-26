@@ -129,6 +129,9 @@ pub struct Report {
     pub monitors: Vec<MonitorSeries>,
     #[serde(default)]
     pub dropped_iterations: u64,
+    /// Requests cut off at the end that had not waited long enough to count as failed.
+    #[serde(default)]
+    pub unfinished_requests: u64,
     /// Failed requests with their request and response (a few per error kind).
     #[serde(default)]
     pub error_samples: Vec<ErrorSample>,

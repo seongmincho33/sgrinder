@@ -6,6 +6,6 @@ import { validateScriptKey } from '@/entities/script'
 export const useValidateScript = () =>
   useMutation({
     mutationKey: validateScriptKey,
-    mutationFn: ({ content, hosts, path, env }: { content: string; hosts: TargetHost[]; path?: string; env?: EnvVar[] }) =>
-      api.validateScript(content, hosts, { path, env }),
+    mutationFn: ({ content, hosts, path, env, param }: { content: string; hosts: TargetHost[]; path?: string; env?: EnvVar[]; param?: string }) =>
+      api.validateScript(content, hosts, { path, env, param }),
   })

@@ -393,11 +393,11 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <span className="field__label"><Term id="target-host">{tx('common.targetHosts')}</Term></span>
-      <span className="field__hint">{tx('configureTest.recordsCpuMemoryAndNetwork')}</span>
+      <span className="field__hint">{tx('configureTest.sendsRequestsForADomain')}</span>
       {hosts.map((h, i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>
           <input className="input" style={{ flex: 2 }} placeholder={tx('configureTest.domainForExampleApiExample')} value={h.domain} aria-label={tx('configureTest.domain')} onChange={(e) => upd(i, { domain: e.target.value })} />
-          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipOptional')} value={h.ip ?? ''} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
+          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipAddress')} value={h.ip ?? ''} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
           <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onChange(hosts.filter((_, j) => j !== i))}>
             ✕
           </Button>

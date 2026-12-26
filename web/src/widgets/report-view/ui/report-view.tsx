@@ -24,7 +24,7 @@ import { BaselineToggle } from '@/features/set-baseline'
 import type { LatencySummary, Report, TestRun } from '@/shared/api'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
-import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
+import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtTtfb, fmtPct, ratio } from '@/shared/lib'
 import './report-view.css'
 
 type Section = 'summary' | 'history' | 'requests' | 'responses' | 'servers'
@@ -91,6 +91,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
     ['responses', tx('reportView.statusCodesAndErrors'), samples.length + checks.length + scriptErrors.length + Object.keys(t.error_kinds).length],
     ['servers', tx('reportView.serverMonitoring'), monitors.length],
   ]
+  const noResponse = t.error_kinds['no response'] ?? 0
   const sec = (k: Section) => `report__section${section === k ? ' is-active' : ''}`
 
   return (
@@ -98,8 +99,13 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       <p className="report__meta">{tr('reportView.startedEndedRan', { start: fmtDateTime(r.started_at_unix_ms), end: fmtDateTime(r.started_at_unix_ms + r.duration_secs * 1000), duration: fmtClock(r.duration_secs), reason: END_REASON[r.end_reason] ?? r.end_reason, ignored: c.ignore_samples > 0 && (
           <>{tr('reportView.firstNTerm', { n: c.ignore_samples, term: <Term id="ignore-samples">{tx('reportView.samplesLeftOutOfThe')}</Term> })}</>
         ) })}</p>
-      {r.hard_stopped && (
-        <Alert>{tx('reportView.someIterationsDidntFinishWithin', { time: r.options.graceful_stop })}</Alert>
+      {noResponse > 0 ? (
+        <Alert tone="critical">{tx('reportView.requestsGotNoResponse', { n: noResponse })}</Alert>
+      ) : r.hard_stopped && (
+        <Alert>{tx('reportView.someIterationsWereCutOff', { time: r.options.graceful_stop })}</Alert>
+      )}
+      {(r.unfinished_requests ?? 0) > 0 && (
+        <Alert>{tx('reportView.requestsWereStillInProgress', { n: r.unfinished_requests! })}</Alert>
       )}
 
       {r.end_reason === 'slo_breach' && (
@@ -131,7 +137,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         ]}
         more={[
           { label: <Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>, value: <>{fmtMs(t.mean_ms)} <span className="card__sub">± {fmtMs(t.stddev_ms)}</span></> },
-          { label: <Term id="mttfb">MTTFB</Term>, value: fmtMs(t.mttfb_ms) },
+          { label: <Term id="mttfb">MTTFB</Term>, value: fmtTtfb(t.mttfb_ms) },
           { label: <>{tr('reportView.termSent', { term: <Term id="request">{tx('reportView.requests')}</Term> })}</>, value: <>{fmtCompact(t.count)} <span className="card__sub">{tx('reportView.nIterations', { n: fmtCompact(r.iterations) })}</span></> },
           { label: <Term id="threshold">{tx('common.duration')}</Term>, value: fmtClock(r.duration_secs) },
           { label: <Term id="bandwidth">{tx('reportView.dataReceived')}</Term>, value: fmtBytes(t.bytes) },
@@ -292,7 +298,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       </div>
 
       <div className={sec('servers')}>
-      {!picked && <p className="card__sub">{tx('reportView.noMonitoringDataAddTarget')}</p>}
+      {!picked && <p className="card__sub">{tx('reportView.noMonitoringData')}</p>}
       {picked && (
         <Card
           title={<Term id="monitoring">{tx('common.monitoring')}</Term>}
@@ -330,7 +336,7 @@ function Row({ name, m, secs, strong }: { name: string; m: LatencySummary; secs:
       <td className="num">{fmtCompact(m.peak_rps)}</td>
       <td className="num">{fmtMs(m.mean_ms)}</td>
       <td className="num">{fmtMs(m.stddev_ms)}</td>
-      <td className="num">{fmtMs(m.mttfb_ms)}</td>
+      <td className="num">{fmtTtfb(m.mttfb_ms)}</td>
       <td className="num">{fmtMs(m.min_ms)}</td>
       <td className="num">{fmtMs(m.p50_ms)}</td>
       <td className="num">{fmtMs(m.p90_ms)}</td>
