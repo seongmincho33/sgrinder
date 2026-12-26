@@ -1,0 +1,122 @@
+# sgrinder
+
+[English](../../README.md) | [한국어](README.ko.md) | **日本語** | [简体中文](README.zh-CN.md) | [Español](README.es.md) | [Português](README.pt-BR.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+
+[![CI](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml/badge.svg)](https://github.com/seongmincho33/sgrinder/actions/workflows/ci.yml)
+
+**手元のマシンで、信頼できる数値を得るための分散 HTTP 負荷テストツールです。**
+
+sgrinder は Rust で書かれた負荷テストツールです。テストは Lua で記述し、単一のバイナリから、または Web UI から複数のエージェントを使って実行し、結果をリアルタイムで確認できます。[nGrinder](https://github.com/naver/ngrinder) に着想を得ています。
+
+![Web UI のテストレポート: すべての目標を達成、平均 2,595 リクエスト/秒、p95 は 74.2 ms](../images/report.png)
+
+## sgrinder を選ぶ理由
+
+- **正確です。** 私たちのテストでは、sgrinder が報告したリクエスト数とエラー数は、対象サーバー自身のカウントとすべて一致しました。400 人の仮想ユーザーが休みなく送信しているときも、レイテンシとサーバー側の計測値との差は約 0.3 ms でした。
+- **軽量です。** 1 コアで仮想ユーザー 100 人を全速で動かしたときのメモリ使用量は 26 MB でした。JVM のインストールやチューニングは不要です。
+- **テストは必ず終わります。** 応答しないサーバーや無限ループに陥ったスクリプトがあっても、テストは終了します。コントローラーとの接続を失ったエージェントは負荷の送信を止めます。
+- **失敗は早く、はっきり伝えます。** 準備処理が失敗し続けるテストはすぐに停止します。接続エラー、タイムアウト、HTTP エラー、スクリプトエラーは別々に集計します。
+- **パーセンタイルは本物です。** エージェントがヒストグラム全体を送り、コントローラーが統合します。p95 や p99 が「平均の平均」になることはありません。
+
+## 他のツールとの比較
+
+2026-12-18 に、同じ 4 コアのマシン上で 5 つのツールに同じシナリオを実行させました。1 秒あたりのリクエスト数は大きいほど、p99 は真の値に近いほど、その他は小さいほど優れています。
+
+| | sgrinder | Gatling | k6 | JMeter | Locust |
+|---|---|---|---|---|---|
+| 400 ユーザー時の p99 レイテンシ (真の値: 100 ms) | **100.35 ms** | 103 ms | 115.16 ms | 104 ms | **100 ms** |
+| CPU 時間、2,000 ユーザーで 60 秒 | **13.3 s** | 18.7 s | 19.9 s | 28.5 s | 19.4 s |
+| メモリ、100 ユーザーで全速 | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
+| 1 コアでの 1 秒あたりリクエスト数 | 24,345 | **60,819** | 12,627 | 12,636 | 8,920 |
+| メモリ、10,000 ユーザー | 1,609 MB | **429 MB** | 2,586 MB | 2,196 MB | 445 MB |
+
+コアあたりのスループットと 10,000 ユーザー時のメモリでは Gatling が上回っています。この数値は sgrinder のコミット `f27a022` のものです。その後、10,000 ユーザー時のメモリ使用量は約半分に減り、エンジンの改善も続けています。[ベンチマークの詳細と限界 (英語)](../benchmarks.md)
+
+## クイックスタート
+
+### Docker で Web UI を使う
+
+Docker と Compose が必要です。
+
+```bash
+git clone https://github.com/seongmincho33/sgrinder.git
+cd sgrinder
+docker compose --profile demo up -d --build --scale agent=3
+```
+
+<http://localhost:7777> を開き、スクリプト `examples/basic.lua` でテストを作成して開始してください。demo プロファイルには練習用サーバーが含まれているので、実際のシステムに触れずにすべて試せます。
+
+コントローラーにはまだログイン機能がありません。ポート 7777 は信頼できるネットワーク内だけで公開してください。
+
+### コマンドライン
+
+[Rust ツールチェーン](https://rustup.rs)と C コンパイラーが必要です。次の例では、1 つ目のターミナルで練習用サーバーを起動し、2 つ目のターミナルから仮想ユーザー 200 人で 1 分間テストします。
+
+```bash
+cargo build --release
+
+# Terminal 1: a practice server
+./target/release/sgrinder target
+
+# Terminal 2: 200 virtual users for one minute
+./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+```
+
+## テストを書く
+
+`init` は仮想ユーザーごとに 1 回、`run` はテストが終わるまで繰り返し実行されます。`check` にレスポンスを渡すと、失敗したレスポンスがサンプルとして残ります。
+
+```lua
+options = { vusers = 50, duration = "30s", ramp_up = "5s" }
+
+local users = data.csv("users.csv")          -- columns: id,password
+
+function init(vu)                            -- once per virtual user
+  vu.user = users:for_vu(vu)
+end
+
+function run(vu)                             -- repeated until the test ends
+  local res = http.post(env.BASE_URL .. "/login", json.encode(vu.user), {
+    name = "login",
+    headers = { ["content-type"] = "application/json" },
+  })
+  check(res.status == 200, "login ok", res)  -- failed responses are kept as samples
+  sleep(1)
+end
+```
+
+```bash
+./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+```
+
+`--rate 500` を付けると、サーバーがどれだけ遅くなっても毎秒 500 回の反復を開始します。詳しくは[スクリプトリファレンス (英語)](../guide.md#scripts-lua-54)をご覧ください。
+
+## 主な機能
+
+- **Web UI:** リビジョン管理付きのスクリプトエディター、リアルタイムのグラフ、レポート、予約実行、実行結果の並列比較。
+- **合否判定:** エラー率と p95 の目標を設定し、超えたらテストを自動で停止できます。
+- **スクリプトの取り込み:** URL、`curl` コマンド、HAR ファイルから始められます。
+- **手軽なエージェント:** エージェントはコントローラーへの外向き接続しか使わないため、ポートを開けなくても NAT やファイアウォールの内側で動きます。
+- **必要なら AI も:** 自分の Claude API キーで使うアシスタントと、Claude Code や Cursor などのツール向けの MCP サーバーがあります。トラフィックを送る操作には、必ず人の承認が必要です。
+
+## 現在の状況
+
+sgrinder はまだ若いプロジェクト (バージョン 0.1.0) です。まずはステージング環境でお試しください。次の機能はまだありません。
+
+- HTTP/1.1 以外のプロトコル (HTTP/2、gRPC、WebSocket など)
+- ユーザーアカウントと権限
+- 対象サーバーの監視
+- Prometheus へのエクスポート
+
+## 詳しく知る
+
+- [ガイド (英語)](../guide.md): デプロイ、設定、スクリプトリファレンス、AI と MCP
+- [ベンチマーク (英語)](../benchmarks.md): 測定方法、全結果、他のツールが優れている点
+
+バグ、数値の誤り、不自然な翻訳を見つけたら、どの言語でもかまいませんので [issue を作成](https://github.com/seongmincho33/sgrinder/issues)してください。
+
+自分が所有しているシステム、またはテストの許可を得たシステムにだけ使用してください。
+
+## ライセンス
+
+[Apache License 2.0](../../LICENSE)
