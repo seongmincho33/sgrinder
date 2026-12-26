@@ -118,6 +118,7 @@ async fn hung_requests_are_cut_off() {
         t.elapsed()
     );
     assert!(r.hard_stopped);
+    assert_eq!(r.total.error_kinds["no response"], 5);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -228,11 +229,21 @@ async fn failing_init_aborts_the_test() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn some_init_failures_do_not_abort() {
     // Even-numbered vusers fail; vuser 1 succeeds, so the test keeps running.
+    // Vusers start one by one: if all ten started at once, the five failures could
+    // finish before any success, and that rightly ends the test as init_failed.
     let src = r#"function init(vu) if vu.id % 2 == 0 then error("flaky") end end
                  function run() sleep(0.01) end"#;
-    let r = go(src.to_string(), opts(10, 1.0)).await;
+    let mut o = opts(10, 1.0);
+    o.ramp_up = Duration::from_millis(500);
+    let r = go(src.to_string(), o).await;
     assert_eq!(r.end_reason, "duration");
     assert!(r.iterations > 0);
+    assert_eq!(
+        r.script_errors.values().sum::<u64>(),
+        5,
+        "{:?}",
+        r.script_errors
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

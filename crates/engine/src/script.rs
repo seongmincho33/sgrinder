@@ -21,6 +21,7 @@ use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
 use mlua::{HookTriggers, Lua, LuaSerdeExt, MultiValue, Table, Value, VmState};
 use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +43,11 @@ pub struct ScriptEnv {
     /// This process's slot among the agents of one test: (index, count). Lets
     /// `dataset:next()` hand out different rows on every agent.
     pub partition: (u64, u64),
+    /// Exposed to the script as the global string `param`.
+    pub param: String,
+    /// Host names pinned to an address, like lines in a hosts file. The Host header and
+    /// TLS server name stay the original name.
+    pub hosts: Vec<(String, IpAddr)>,
 }
 
 const MASK: &str = "••••";
@@ -86,6 +92,8 @@ pub struct Shared {
     pub recorder: Arc<Recorder>,
     pub client: reqwest::Client,
     pub default_timeout: Duration,
+    /// How long a request must have waited to count as failed when it is cut off.
+    graceful_stop: Duration,
     /// Set when the graceful-stop window is over; running Lua code is interrupted.
     pub hard_stop: AtomicBool,
     pub senv: ScriptEnv,
@@ -98,19 +106,27 @@ impl Shared {
     }
 
     pub fn with_env(recorder: Arc<Recorder>, opts: &Options, senv: ScriptEnv) -> Result<Self> {
-        let client = reqwest::Client::builder()
+        let mut client = reqwest::Client::builder()
             .tcp_nodelay(true)
             .pool_max_idle_per_host(opts.vusers.min(100_000) as usize)
             .pool_idle_timeout(Duration::from_secs(90))
             .connect_timeout(opts.timeout.min(Duration::from_secs(10)))
             .tls_danger_accept_invalid_certs(opts.insecure)
-            .user_agent(concat!("sgrinder/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("failed to build HTTP client")?;
+            .user_agent(concat!("sgrinder/", env!("CARGO_PKG_VERSION")));
+        if !senv.hosts.is_empty() {
+            // A proxy would resolve the name itself and undo the pin.
+            client = client.no_proxy();
+        }
+        for (host, ip) in &senv.hosts {
+            // Port 0: keep the port of the URL.
+            client = client.resolve(&host.to_ascii_lowercase(), SocketAddr::new(*ip, 0));
+        }
+        let client = client.build().context("failed to build HTTP client")?;
         Ok(Self {
             recorder,
             client,
             default_timeout: opts.timeout,
+            graceful_stop: opts.graceful_stop,
             hard_stop: AtomicBool::new(false),
             senv,
             datasets: Mutex::new(HashMap::new()),
@@ -349,6 +365,7 @@ fn install_stub_api(lua: &Lua) -> mlua::Result<()> {
     mt.set("__index", lua.create_function(|_, _: MultiValue| Ok(""))?)?;
     env.set_metatable(Some(mt))?;
     g.set("env", env)?;
+    g.set("param", "")?;
     let data = lua.create_table()?;
     let empty_ds = lua.create_function(|lua, _: MultiValue| {
         let t = lua.create_table()?;
@@ -628,6 +645,7 @@ fn install_api(lua: &Lua, shared: Arc<Shared>, vu_id: u64) -> mlua::Result<()> {
     mt.set("__index", env)?;
     ro.set_metatable(Some(mt))?;
     g.set("env", ro)?;
+    g.set("param", shared.senv.param.as_str())?;
 
     install_data(lua, shared.clone())?;
 
@@ -680,6 +698,73 @@ fn describe(e: &reqwest::Error) -> String {
     s
 }
 
+/// Error kind of a request that was still waiting when the test cut it off.
+pub const NO_RESPONSE: &str = "no response";
+
+/// Records a request that is dropped before it completes, which happens when the
+/// graceful-stop window after the end of the test is over. Without this, a server that
+/// stops answering would vanish from the report and the test would look healthy.
+///
+/// A request that waited at least the graceful-stop time counts as failed, with the time
+/// it waited as its latency (the real one is longer). A shorter wait proves nothing
+/// about the server, so it is only counted as unfinished.
+struct CutOff<'a> {
+    armed: bool,
+    start: Instant,
+    sh: &'a Shared,
+    vu_id: u64,
+    name: &'a str,
+    method: &'a str,
+    url: &'a str,
+    headers: &'a [(String, String)],
+    body: Option<&'a Bytes>,
+}
+
+impl Drop for CutOff<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let (sh, waited) = (self.sh, self.start.elapsed());
+        if sh.graceful_stop.is_zero() || waited < sh.graceful_stop {
+            sh.recorder.unfinished(self.vu_id);
+            return;
+        }
+        sh.recorder
+            .error_sample(self.name, NO_RESPONSE, || ErrorSample {
+                at_unix_ms: now_unix_ms(),
+                vu: self.vu_id,
+                name: self.name.to_string(),
+                method: self.method.to_ascii_uppercase(),
+                url: sh.senv.mask(self.url),
+                error: NO_RESPONSE.to_string(),
+                detail: format!(
+                    "still waiting after {:.1} s when the test ended",
+                    waited.as_secs_f64()
+                ),
+                duration_ms: waited.as_secs_f64() * 1000.0,
+                request_headers: mask_headers(&sh.senv, self.headers),
+                request_body: self
+                    .body
+                    .map(|b| clip_body(&sh.senv, b))
+                    .unwrap_or_default(),
+                request_bytes: self.body.map_or(0, |b| b.len() as u64),
+                ..Default::default()
+            });
+        sh.recorder.request(
+            self.vu_id,
+            Sample {
+                name: self.name,
+                latency_us: waited.as_micros() as u64,
+                ttfb_us: None,
+                status: 0,
+                bytes: 0,
+                error: Some(NO_RESPONSE),
+            },
+        );
+    }
+}
+
 async fn do_request(
     lua: &Lua,
     sh: &Shared,
@@ -723,8 +808,21 @@ async fn do_request(
     }
 
     let start = Instant::now();
+    let mut cut_off = CutOff {
+        armed: true,
+        start,
+        sh,
+        vu_id,
+        name: &name,
+        method,
+        url,
+        headers: &headers,
+        body: body.as_ref(),
+    };
+    let mut ttfb_us = None;
     let outcome = async {
         let resp = req.send().await?;
+        ttfb_us = Some(start.elapsed().as_micros() as u64);
         let status = resp.status().as_u16();
         let mut resp = resp;
         let hdrs = std::mem::take(resp.headers_mut());
@@ -732,6 +830,7 @@ async fn do_request(
         Ok::<_, reqwest::Error>((status, hdrs, bytes))
     }
     .await;
+    cut_off.armed = false;
     let elapsed = start.elapsed();
     let latency_us = elapsed.as_micros() as u64;
     res.set("duration_ms", elapsed.as_secs_f64() * 1000.0)?;
@@ -769,6 +868,7 @@ async fn do_request(
                 Sample {
                     name: &name,
                     latency_us,
+                    ttfb_us,
                     status,
                     bytes: bytes.len() as u64,
                     error: err_label.as_deref(),
@@ -813,6 +913,7 @@ async fn do_request(
                 Sample {
                     name: &name,
                     latency_us,
+                    ttfb_us,
                     status: 0,
                     bytes: 0,
                     error: Some(kind),

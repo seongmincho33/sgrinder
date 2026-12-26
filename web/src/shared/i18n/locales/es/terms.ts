@@ -208,28 +208,21 @@ Solo se usan los agentes aprobados por un administrador. Se pueden agrupar por [
     body: `Por ejemplo, con [[agent|agentes]] en Seúl y Tokio, puedes elegir una región para probar por separado «usuarios de Tokio que acceden a un servidor en Seúl». Déjala vacía para usar agentes de todas las regiones.`,
   },
   'target-host': {
-    title: 'Host de destino',
-    summary: 'Servidor que recibe la carga. Si lo indicas, también se registra su uso de recursos',
-    body: `El dominio del servidor que estás probando. Sirve para dos cosas.
+    title: 'Host con IP fija',
+    summary: 'Dominio cuyas peticiones van a la IP que elijas',
+    body: `Las peticiones a este dominio van a la IP que indiques, como una línea de un archivo hosts. La cabecera Host y la comprobación del certificado TLS siguen usando el nombre del dominio.
 
-1. Si además indicas una IP, el dominio se fija a ella, como en un archivo hosts. Úsalo para probar un servidor de preproducción sin cambiar el DNS de producción.
-2. La CPU, la memoria y la red del servidor se [[monitoring|monitorizan]] durante la prueba y quedan en el informe. Hace falta para encontrar la causa de la [[saturation|saturación]].`,
+Úsalo para probar un servidor de preproducción, o uno solo detrás de un balanceador, sin cambiar el DNS de producción.`,
   },
   monitoring: {
     title: 'Monitorización',
-    summary: 'CPU, memoria y red de los agentes y servidores de destino durante la prueba',
-    body: `Registra el uso de recursos de los [[agent|agentes]] y los [[target-host|servidores de destino]] en cada [[sampling-interval|intervalo de muestreo]].
+    summary: 'CPU, memoria y red de los agentes durante la prueba',
+    body: `Registra el uso de recursos de los [[agent|agentes]] en cada [[sampling-interval|intervalo de muestreo]].
 • CPU: clavada en el 100% indica que el cuello de botella es el cálculo
 • Memoria: una subida constante sugiere una fuga
 • Red: bytes recibidos y enviados. En el límite de la línea, el [[mttfb|MTTFB]] sigue corto mientras crece el [[mtt|MTT]]
-• [[custom-monitor|Métricas personalizadas]]: valores que envía el propio servidor
 
-Comparte el eje temporal con los resultados de carga, así que ves las causas directamente, por ejemplo «la CPU de la base de datos estaba al 100% cuando cayó el TPS».`,
-  },
-  'custom-monitor': {
-    title: 'Métricas personalizadas',
-    summary: 'Valores que envía el propio servidor de destino (conexiones, longitud de cola, etc.)',
-    body: `Valores que la CPU y la memoria no muestran, enviados por el servidor y dibujados juntos en los gráficos de [[monitoring|monitorización]]. Por ejemplo, conexiones de base de datos en uso, longitud de la cola de trabajos o sesiones activas. Hasta 5, igual que en nGrinder.`,
+sgrinder todavía no monitoriza el servidor de destino. Durante la prueba, mira su CPU, memoria y red con tu propia herramienta.`,
   },
   bandwidth: {
     title: 'Bytes de respuesta',

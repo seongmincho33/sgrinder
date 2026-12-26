@@ -106,6 +106,8 @@ export interface Report {
   monitors: MonitorSeries[]
   /** 도착률 모델에서 시작하지 못한 반복 수 */
   dropped_iterations?: number
+  /** 끝날 때 잘렸지만 실패로 보기엔 기다린 시간이 짧은 요청 수. 다른 수치에는 들어 있지 않음 */
+  unfinished_requests?: number
   /** 실패한 요청과 응답 (에러 종류마다 몇 건) */
   error_samples?: ErrorSample[]
   /** 목표를 넘어 자동으로 멈췄다면 그 이유 */

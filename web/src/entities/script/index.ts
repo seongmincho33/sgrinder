@@ -1,1 +1,1 @@
-export { scriptKeys, useScripts, useScriptFile, useScriptRevisions, resourcesOf } from './api/queries'
+export { scriptKeys, validateScriptKey, useScripts, useScriptFile, useScriptRevisions, resourcesOf } from './api/queries'

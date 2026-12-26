@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { tr, tx } from '@/shared/i18n'
 import { Button, Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
-import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
+import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs, fmtTtfb } from '@/shared/lib'
 import type { TickSeries } from '../model/tick-series'
 import './test-run.css'
 
@@ -137,7 +137,7 @@ function TickTable({ series }: { series: TickSeries }) {
               <td>{fmtClock(series.x[i])}</td>
               <td className="num">{fmtInt(c.rps[i])}</td>
               <td className="num">{fmtMs(c.mean[i])}</td>
-              <td className="num">{fmtMs(c.mttfb[i])}</td>
+              <td className="num">{fmtTtfb(c.mttfb[i])}</td>
               <td className="num">{fmtMs(c.p50[i])}</td>
               <td className="num">{fmtMs(c.p95[i])}</td>
               <td className="num">{fmtMs(c.p99[i])}</td>

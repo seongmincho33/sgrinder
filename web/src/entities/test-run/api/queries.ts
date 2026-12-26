@@ -17,11 +17,16 @@ export function useTestList(q: TestListQuery) {
   })
 }
 
-export function useTest(id: string | null | undefined) {
+/** poll: 실행 중이면 끝날 때까지 새로 읽음 (실시간 화면은 WebSocket 을 쓰므로 필요 없음) */
+export function useTest(id: string | null | undefined, o: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: testKeys.detail(id ?? ''),
     queryFn: () => api.getTest(id!),
     enabled: !!id,
+    refetchInterval: (query) => {
+      const s = query.state.data?.status
+      return o.poll && s && (isActive(s) || s === 'ready' || s === 'scheduled') ? 1000 : false
+    },
   })
 }
 

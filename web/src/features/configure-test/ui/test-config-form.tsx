@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import type { EnvVar, Slo, TargetHost, TestConfig } from '@/shared/api'
+import { PRACTICE_ENV, type EnvVar, type Slo, type TargetHost, type TestConfig } from '@/shared/api'
 import { resourcesOf, useScriptFile, useScriptRevisions, useScripts } from '@/entities/script'
 import { useAgents } from '@/entities/agent'
 import { useGlobalEnv } from '@/entities/env'
@@ -415,11 +415,11 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       <span className="field__label"><Term id="target-host">{tx('common.targetHosts')}</Term></span>
-      <span className="field__hint">{tx('configureTest.recordsCpuMemoryAndNetwork')}</span>
+      <span className="field__hint">{tx('configureTest.sendsRequestsForADomain')}</span>
       {hosts.map((h, i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>
           <input className="input" style={{ flex: 2 }} placeholder={tx('configureTest.domainForExampleApiExample')} value={h.domain} data-ui={`target-host-${i + 1}`} aria-label={tx('configureTest.domain')} onChange={(e) => upd(i, { domain: e.target.value })} />
-          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipOptional')} value={h.ip ?? ''} data-ui={`target-host-ip-${i + 1}`} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
+          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipAddress')} value={h.ip ?? ''} data-ui={`target-host-ip-${i + 1}`} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
           <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onChange(hosts.filter((_, j) => j !== i))}>
             ✕
           </Button>
@@ -446,7 +446,7 @@ function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): 
   const used = envRefs(content)
   const env = c.env ?? []
   const globalNames = new Set((globals.data ?? []).map((g) => g.name))
-  const missing = used.filter((n) => !globalNames.has(n) && !env.some((e) => e.name === n))
+  const missing = used.filter((n) => n !== PRACTICE_ENV && !globalNames.has(n) && !env.some((e) => e.name === n))
   const upd = (i: number, patch: Partial<EnvVar>) => onEnv(env.map((e, j) => (i === j ? { ...e, ...patch } : e)))
   if (!c.script_path) return null
   return (

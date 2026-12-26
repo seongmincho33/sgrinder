@@ -31,6 +31,9 @@ pub struct Metric {
     pub count: u64,
     pub errors: u64,
     pub bytes: u64,
+    /// Sum of the times to first byte, over the `ttfb_count` requests that got a response.
+    pub ttfb_us: u64,
+    pub ttfb_count: u64,
     pub statuses: BTreeMap<u16, u64>,
     pub error_kinds: BTreeMap<String, u64>,
 }
@@ -42,6 +45,8 @@ impl Default for Metric {
             count: 0,
             errors: 0,
             bytes: 0,
+            ttfb_us: 0,
+            ttfb_count: 0,
             statuses: BTreeMap::new(),
             error_kinds: BTreeMap::new(),
         }
@@ -49,12 +54,19 @@ impl Default for Metric {
 }
 
 impl Metric {
+    /// Mean time to first byte in milliseconds (0 if no response arrived).
+    pub fn ttfb_ms(&self) -> f64 {
+        self.ttfb_us as f64 / 1000.0 / self.ttfb_count.max(1) as f64
+    }
+
     pub fn merge(&mut self, o: &Metric) {
         // Bounds are identical, so add() cannot fail.
         let _ = self.hist.add(&o.hist);
         self.count += o.count;
         self.errors += o.errors;
         self.bytes += o.bytes;
+        self.ttfb_us += o.ttfb_us;
+        self.ttfb_count += o.ttfb_count;
         for (k, v) in &o.statuses {
             *self.statuses.entry(*k).or_default() += v;
         }
@@ -123,6 +135,9 @@ pub struct Interval {
     /// Iterations an arrival-rate test should have started but could not, because every
     /// vuser in the pool was busy. Not hidden by waiting: that would understate latency.
     pub dropped_iterations: u64,
+    /// Requests cut off at the end of the test that had not waited long enough to be
+    /// called failed. See [`Recorder::unfinished`].
+    pub unfinished_requests: u64,
     pub error_samples: Vec<ErrorSample>,
 }
 
@@ -146,6 +161,7 @@ impl Interval {
             *self.script_errors.entry(k.clone()).or_default() += v;
         }
         self.dropped_iterations += o.dropped_iterations;
+        self.unfinished_requests += o.unfinished_requests;
         push_samples(&mut self.error_samples, &o.error_samples);
     }
 
@@ -162,6 +178,8 @@ impl Interval {
 pub struct Sample<'a> {
     pub name: &'a str,
     pub latency_us: u64,
+    /// Time until the response headers arrived; `None` if none did.
+    pub ttfb_us: Option<u64>,
     pub status: u16,
     pub bytes: u64,
     /// `None` on success, otherwise a short error category.
@@ -237,6 +255,10 @@ impl Recorder {
             .saturating_record(s.latency_us.clamp(1, MAX_LATENCY_US));
         m.count += 1;
         m.bytes += s.bytes;
+        if let Some(t) = s.ttfb_us {
+            m.ttfb_us += t;
+            m.ttfb_count += 1;
+        }
         if s.status != 0 {
             *m.statuses.entry(s.status).or_default() += 1;
         }
@@ -257,6 +279,13 @@ impl Recorder {
         } else {
             e.1 += 1
         }
+    }
+
+    /// Counts a request that was cut off at the end of the test without being called
+    /// failed (it had not even waited for the graceful-stop time). Reported so that no
+    /// request disappears silently.
+    pub fn unfinished(&self, vu: u64) {
+        self.shard(vu).unfinished_requests += 1;
     }
 
     pub fn iteration(&self, vu: u64) {
@@ -295,6 +324,8 @@ pub struct LatencySummary {
     pub errors: u64,
     pub bytes: u64,
     pub mean_ms: f64,
+    /// Mean time to first byte.
+    pub mttfb_ms: f64,
     pub min_ms: f64,
     pub p50_ms: f64,
     pub p90_ms: f64,
@@ -315,6 +346,7 @@ impl From<&Metric> for LatencySummary {
             errors: m.errors,
             bytes: m.bytes,
             mean_ms: if empty { 0.0 } else { h.mean() / 1000.0 },
+            mttfb_ms: m.ttfb_ms(),
             min_ms: if empty { 0.0 } else { ms(h.min()) },
             p50_ms: ms(h.value_at_quantile(0.50)),
             p90_ms: ms(h.value_at_quantile(0.90)),
@@ -344,6 +376,10 @@ pub mod wire {
         pub count: u64,
         pub errors: u64,
         pub bytes: u64,
+        #[serde(default)]
+        pub ttfb_us: u64,
+        #[serde(default)]
+        pub ttfb_count: u64,
         /// (status, count) pairs. A list, not a map: integer map keys do not survive
         /// JSON inside internally tagged enums.
         pub statuses: Vec<(u16, u64)>,
@@ -358,6 +394,8 @@ pub mod wire {
         pub script_errors: BTreeMap<String, u64>,
         #[serde(default)]
         pub dropped_iterations: u64,
+        #[serde(default)]
+        pub unfinished_requests: u64,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub error_samples: Vec<ErrorSample>,
     }
@@ -378,6 +416,8 @@ pub mod wire {
                         count: m.count,
                         errors: m.errors,
                         bytes: m.bytes,
+                        ttfb_us: m.ttfb_us,
+                        ttfb_count: m.ttfb_count,
                         statuses: m.statuses.iter().map(|(k, v)| (*k, *v)).collect(),
                         error_kinds: m.error_kinds.clone(),
                     },
@@ -390,6 +430,7 @@ pub mod wire {
             iterations: iv.iterations,
             script_errors: iv.script_errors.clone(),
             dropped_iterations: iv.dropped_iterations,
+            unfinished_requests: iv.unfinished_requests,
             error_samples: iv.error_samples.clone(),
         }
     }
@@ -414,6 +455,8 @@ pub mod wire {
                     count: m.count,
                     errors: m.errors,
                     bytes: m.bytes,
+                    ttfb_us: m.ttfb_us,
+                    ttfb_count: m.ttfb_count,
                     statuses: m.statuses.iter().copied().collect(),
                     error_kinds: m.error_kinds.clone(),
                 },
@@ -425,6 +468,7 @@ pub mod wire {
             iterations: w.iterations,
             script_errors: w.script_errors.clone(),
             dropped_iterations: w.dropped_iterations,
+            unfinished_requests: w.unfinished_requests,
             error_samples: w.error_samples.clone(),
         })
     }
@@ -443,6 +487,7 @@ pub mod wire {
                     Sample {
                         name: "a",
                         latency_us: i * 100,
+                        ttfb_us: Some(i * 50),
                         status: 200,
                         bytes: 10,
                         error: None,
