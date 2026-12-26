@@ -423,9 +423,37 @@ A [[discovery|varredura de servidores próximos]] só cobre faixas privadas (10.
   discovery: {
     title: 'Varredura de servidores próximos',
     summary: 'Um agente encontra servidores HTTP na mesma rede privada e sugere destinos e scripts',
-    body: `Um [[agent|agente]] sonda devagar as portas web (80, 443, 8080 etc.) da sua própria [[cidr|faixa]] de rede, cerca de 50 por segundo, e lê a página inicial, o health check (/health etc.) e o [[openapi|documento OpenAPI]] dos servidores que respondem. Não usa APIs de nuvem, então funciona do mesmo jeito na AWS, GCP, NCP ou em qualquer lugar.
+    body: `Um [[agent|agente]] sonda devagar as portas web (80, 443, 8080 etc.) e algumas de bancos de dados da sua própria [[cidr|faixa]] de rede, cerca de 50 por segundo, e lê a página inicial, o health check (/health etc.) e o [[openapi|documento OpenAPI]] dos servidores que respondem. Não usa APIs de nuvem, então funciona do mesmo jeito na AWS, GCP, NCP ou em qualquer lugar.
 
 Ferramentas de segurança podem ver a sondagem de portas como um ataque, por isso ela vem desativada e, mesmo ativada, pede confirmação da faixa a cada varredura. Teste somente servidores em que você tem permissão para aplicar carga, mesmo que a varredura os tenha encontrado.`,
+  },
+  'ip-address': {
+    title: 'Endereço IP',
+    summary: 'O número que diz com qual computador da rede falar',
+    body: `Todo computador em uma rede tem um endereço, como 192.168.0.23. Pense no endereço de um prédio: a requisição primeiro precisa encontrar o certo.
+
+Endereços que começam com 10, 172.16–31 ou 192.168 são privados: só funcionam dentro da sua rede. 127.0.0.1 sempre significa “este próprio computador”.`,
+  },
+  port: {
+    title: 'porta',
+    summary: 'Uma porta numerada do computador. Cada servidor espera atrás da sua',
+    body: `Um computador pode rodar vários servidores. O número da porta, de 1 a 65535, diz para qual deles é a requisição. Se o [[ip-address|endereço IP]] é o prédio, este número é a porta.
+
+Servidores web costumam usar 80 (HTTP) e 443 (HTTPS), e os de desenvolvimento 3000, 5000 ou 8080. Uma porta está “aberta” quando um programa escuta nela. As que ninguém precisa usar de fora é melhor fechar com um [[firewall|firewall]].`,
+  },
+  tls: {
+    title: 'Criptografia (TLS)',
+    summary: 'Lacra a conversa para que ninguém no caminho consiga ler. O s de https',
+    body: `Sem TLS, uma requisição viaja como um cartão-postal: qualquer um no caminho pode ler, inclusive senhas. Com TLS, ela viaja em um envelope lacrado. Endereços que começam com https:// usam TLS.
+
+Preparar o TLS custa ao servidor um pouco de trabalho a cada conexão nova, então isso também aparece em um teste de carga.`,
+  },
+  firewall: {
+    title: 'Firewall',
+    summary: 'Um guarda que decide quem pode bater em qual porta',
+    body: `Libera ou bloqueia conexões de acordo com o endereço e a [[port|porta]]. O seu computador e o seu roteador têm um, e na nuvem ele costuma se chamar grupo de segurança.
+
+Abra só o que os outros precisam, por exemplo a 443 de um servidor web. Deixe bancos de dados e páginas de administração acessíveis só para os servidores que os usam.`,
   },
   openapi: {
     title: 'Documento OpenAPI (Swagger)',

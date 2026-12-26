@@ -5,7 +5,7 @@ const DUR = /^\s*(\d+(\.\d+)?\s*(ms|s|m|h)\s*)+$|^\s*\d+(\.\d+)?\s*$/
 
 export const isDuration = (s: string) => DUR.test(s)
 
-/** 칸별 에러 메시지. 비어 있으면 통과. */
+/** Error message for each field. Empty means it passed. */
 export function validateConfig(c: TestConfig, availableAgents: number | null): Partial<Record<string, string>> {
   const e: Record<string, string> = {}
   if (!c.script_path) e.script = tx('common.chooseAScript')

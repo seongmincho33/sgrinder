@@ -21,15 +21,16 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - `sgrinder start` runs the controller, the web UI and one agent with one command.
 - Installers for Linux, macOS and Windows, and a Windows build.
 - Goals for `sgrinder run`: `--max-error-rate`, `--max-p95`, `--max-p99` and `--min-rps`.
+- Nearby servers on a map: look at just this computer or the whole private network, see the network layers behind each open port, and get security hints with a way to fix them. Works for agents in Docker too. The scan is gentler than before and never puts load on a server.
 - Contribution guide, code of conduct, security policy, and forms for issues and pull requests.
 
 ### Changed
 
+- The average TPS covers only the time that was measured. Ignored samples, the wait for the last sample and the time agents need to start no longer lower it, and the report's summary, table and goals use the same number.
+- Script errors count against the error-rate goal, in the web UI and in `sgrinder run`. A test whose every iteration failed in the script used to pass.
 - **Breaking:** a request that got no response before the test ended now counts as an error (`no response`) once it has waited at least `graceful_stop`. Shorter waits are reported separately as unfinished.
 - **Breaking:** the controller and its agents must be upgraded together (agent protocol 2).
 - **Breaking:** `sgrinder run` ends with exit code 99 when a goal is missed. By default, an error rate above 1% misses the goal.
-- The average TPS covers only the time that was measured. Ignored samples, the wait for the last sample and the time agents need to start no longer lower it, and the report's summary, table and goals use the same number.
-- Script errors count against the error-rate goal, in the web UI and in `sgrinder run`. A test whose every iteration failed in the script used to pass.
 - Every virtual user now keeps its own connections and TLS sessions. Before, virtual users shared a pool, so a test with think time opened fewer connections than it had users. Expect as many connections on the server as there are virtual users.
 - One core produces about 2.6 times as many requests per second as before, and tests with think time need about half the CPU time. Counts and latency are as accurate as before.
 - The Docker image is built with profile-guided optimization, which makes the image build take about twice as long. `--build-arg PGO=0` turns it off. `scripts/build-pgo.sh` does the same outside Docker.
@@ -37,14 +38,14 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 
 ### Fixed
 
-- Pinned host addresses, the script parameter, stepped ramp-up and the time to first byte now work. They were shown but had no effect.
-- The Docker image builds on arm64 again, for example on a Mac with Apple silicon.
-- On Windows, short sleeps and delays no longer stretch to about 15 ms.
 - A test that loses an agent ends as failed and names the agent. It used to finish with "all goals met". A frozen agent is noticed after 30 seconds.
 - Scheduled tests survive a restart of the controller, and a test that was running is recorded as failed. Both used to disappear.
 - A script that never returns can no longer block the controller while it is loaded or validated.
 - An automatic stop because of too many errors is no longer shown as "stopped by the user".
 - Stopping a test no longer adds a false peak to the TPS chart.
 - IP addresses on the Agents page stay on one line in narrow windows.
+- Pinned host addresses, the script parameter, stepped ramp-up and the time to first byte now work. They were shown but had no effect.
+- The Docker image builds on arm64, for example on a Mac with Apple silicon.
+- On Windows, short sleeps and delays no longer stretch to about 15 ms.
 - `Authorization` and `Cookie` headers are no longer sent again after a second redirect on another site.
 - A script that never waits no longer keeps a test from ending on a machine with one core.

@@ -26,8 +26,8 @@ import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtTtfb, fmtPct, parseDurationSecs
 import './live-dashboard.css'
 
 /**
- * 실행 중인 테스트. nGrinder 실행 화면의 요약(vuser, TPS, Peak TPS, MTT, 성공/에러, 진행),
- * 샘플링 표(최근 구간/누적), 에이전트·대상 서버 상태, 진행 로그를 모두 보여줍니다.
+ * A running test. Shows everything on nGrinder's running screen: summary (vusers, TPS, Peak TPS, MTT, successes/errors, progress),
+ * sampling table (latest interval/accumulated), state of agents and target servers, and the progress log.
  */
 export function LiveDashboard({
   live,
@@ -40,7 +40,7 @@ export function LiveDashboard({
   series: TickSeries
   perRequest: Map<string, RequestSeries>
   ticks: Tick[]
-  /** 실행 바에 고정할 중지 버튼 (features 는 page 에서 넣어 줌) */
+  /** Stop button to pin to the run bar (features are passed in by the page) */
   stopButton?: ReactNode
 }) {
   const [mode, setMode] = useState<'latest' | 'accum'>('latest')
@@ -71,7 +71,7 @@ export function LiveDashboard({
       test && version > 0
         ? findInsights({ ticks, config: test.config, monitors, errorSamples, startedAt: test.started_at_unix_ms, interrupted: live.status === 'stopping' })
         : [],
-    // ticks 는 제자리에서 늘어나므로 version 으로 변화를 앎
+    // ticks grows in place, so changes are detected through version
     [test, version, ticks, monitors, errorSamples, live.status],
   )
   const pct = total > 0 ? Math.min(100, (elapsed / total) * 100) : null

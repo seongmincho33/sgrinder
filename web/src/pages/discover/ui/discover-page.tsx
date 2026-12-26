@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { DiscoverySwitch, ScanForm, ScanResults, useDiscoveryOverview } from '@/features/nearby-discovery'
+import { askAssistant } from '@/features/assistant-chat'
+import { DiscoverySwitch, ScanForm, scanLabel, ScanResults, useDiscoveryOverview } from '@/features/nearby-discovery'
 import { languageCode, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Term } from '@/shared/ui'
@@ -34,10 +35,10 @@ export function DiscoverPage() {
       ) : (
         <>
           <ScanForm overview={overview.data} onStarted={setPicked} />
-          {latest && <ScanResults key={latest} id={latest} />}
+          {latest && <ScanResults key={latest} id={latest} agents={overview.data.agents} onAsk={(text) => askAssistant({ text })} />}
           {overview.data.scans.length > 1 && (
             <div className="discovery__history">{tr('discover.earlierScans', { list: overview.data.scans.map((s) => (
-                <button key={s.id} type="button" className="chip discovery__net" aria-pressed={s.id === latest} onClick={() => setPicked(s.id)}>{tx('discover.cidrTimeNFound', { cidr: s.cidr, time: new Date(s.started_at_unix_ms).toLocaleTimeString(languageCode()), n: s.services })}</button>
+                <button key={s.id} type="button" className="chip discovery__net" aria-pressed={s.id === latest} onClick={() => setPicked(s.id)}>{tx('discover.cidrTimeNFound', { cidr: scanLabel(s), time: new Date(s.started_at_unix_ms).toLocaleTimeString(languageCode()), n: s.services })}</button>
               )) })}</div>
           )}
         </>

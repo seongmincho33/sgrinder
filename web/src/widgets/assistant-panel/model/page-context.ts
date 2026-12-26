@@ -37,6 +37,11 @@ export function pageInfo(pathname: string, search: string): PageInfo {
       context: { path, title: tx('assistantPanel.scriptList') },
       suggestions: [tx('assistantPanel.writeATestScriptFor'), ...GENERAL],
     }
+  if (m('/agents/discover'))
+    return {
+      context: { path, title: tx('common.findNearbyServers') },
+      suggestions: [tx('nearbyMap.askFind'), tx('nearbyMap.askMap'), tx('nearbyMap.askLayers')],
+    }
   const agent = m('/agents/:id')
   if (agent)
     return {

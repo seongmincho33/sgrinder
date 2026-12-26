@@ -13,7 +13,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       const j = (await res.json()) as { error?: string }
       if (j.error) msg = j.error
     } catch {
-      /* 본문이 JSON 이 아니면 상태 문구를 씀 */
+      /* use the status text if the body is not JSON */
     }
     throw new ApiError(res.status, msg)
   }
@@ -21,7 +21,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T
 }
 
-/** 끊기면 1s, 2s, 4s … 최대 10s 간격으로 다시 접속. 재접속 때마다 서버가 snapshot 을 다시 보냄. */
+/** After a disconnect, reconnects after 1s, 2s, 4s … up to 10s. The server sends a snapshot again on every reconnect. */
 function subscribe(id: string, h: LiveHandlers): LiveSubscription {
   let ws: WebSocket | null = null
   let closed = false

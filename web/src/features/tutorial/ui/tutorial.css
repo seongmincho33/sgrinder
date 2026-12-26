@@ -22,7 +22,7 @@
   .tutorial__bar > div { transition: none; }
 }
 
-/* 카드에 가린 아래쪽 내용도 끝까지 스크롤할 수 있게 */
+/* Lets the content behind the card be scrolled to its end */
 body.tutorial-open { padding-bottom: 340px; }
 @media (max-width: 860px) {
   .tutorial, .tutorial--left { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 48vh; }

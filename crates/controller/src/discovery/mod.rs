@@ -5,11 +5,15 @@
 //! API: the agent reads its own interface addresses, then gently probes common web
 //! ports. Safety rails:
 //! - off until someone turns it on in the UI (the flag is kept in `<data>/discovery.json`);
-//! - only private IPv4 ranges no wider than /22, checked by the controller *and* the agent;
+//! - only private IPv4 ranges no wider than /22, checked by the controller *and* the agent,
+//!   plus the computer the agent runs on, whose address the agent works out by itself;
 //! - every scan is started by a person (UI form, or an AI tool call they approve);
 //! - an agent started with `--no-discovery` refuses scans;
-//! - an agent never scans while it runs a load test.
+//! - an agent never scans while it runs a load test;
+//! - a scan only looks: no logins, no exploits, no request that changes anything. Security
+//!   hints ([`hints`]) come from what the scan sees anyway, and a person picks the target.
 
+pub mod hints;
 pub mod net;
 pub mod recommend;
 pub mod scan;
@@ -40,6 +44,25 @@ pub struct ScanRequest {
     pub ports: Vec<u16>,
     /// TCP connection attempts per second.
     pub rate: u32,
+    /// Also look at the computer the agent runs on. `cidr` may then be empty.
+    #[serde(default)]
+    pub this_computer: bool,
+}
+
+/// Who can reach a service, as far as the agent can tell.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Reach {
+    /// Answers on the network.
+    #[default]
+    Network,
+    /// Only listens on 127.0.0.1.
+    LocalOnly,
+    /// On the computer that runs Docker. From inside a container it can't be told whether
+    /// others reach it too.
+    DockerHost,
+    /// On a container network the agent is part of.
+    Docker,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -49,6 +72,9 @@ pub enum AgentEvent {
     Networks {
         networks: Vec<NetInfo>,
         allowed: bool,
+        /// Addresses of the computer the agent runs on. `None`: an agent too old to scan it.
+        #[serde(default)]
+        computer: Option<Vec<String>>,
     },
     Progress {
         scan_id: String,
@@ -88,6 +114,14 @@ pub struct Service {
     pub error: Option<String>,
     /// One of the scanning agent's own addresses.
     pub is_self: bool,
+    /// Runs on the same computer as the agent.
+    #[serde(default)]
+    pub this_computer: bool,
+    #[serde(default)]
+    pub reach: Reach,
+    /// Management pages a Spring Boot server lists under `/actuator`.
+    #[serde(default)]
+    pub actuator: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -137,7 +171,9 @@ pub enum ScanStatus {
 pub struct Scan {
     pub id: String,
     pub agent_id: String,
+    /// Empty when only the agent's computer is scanned.
     pub cidr: String,
+    pub this_computer: bool,
     pub ports: Vec<u16>,
     pub rate: u32,
     pub hosts: u64,
@@ -157,6 +193,7 @@ pub struct Scan {
 struct AgentNet {
     networks: Vec<NetInfo>,
     allowed: bool,
+    computer: Option<Vec<String>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -237,9 +274,19 @@ impl Discovery {
             })
         };
         match ev {
-            AgentEvent::Networks { networks, allowed } => {
-                st.agents
-                    .insert(agent_id.to_string(), AgentNet { networks, allowed });
+            AgentEvent::Networks {
+                networks,
+                allowed,
+                computer,
+            } => {
+                st.agents.insert(
+                    agent_id.to_string(),
+                    AgentNet {
+                        networks,
+                        allowed,
+                        computer,
+                    },
+                );
             }
             AgentEvent::Progress {
                 scan_id,
@@ -308,9 +355,21 @@ impl Discovery {
 
 // ── planning and starting a scan ───────────────────────────────────────
 
+#[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Only the computer the agent runs on.
+    Computer,
+    /// That computer and a private range.
+    #[default]
+    Network,
+}
+
 #[derive(Deserialize, Default, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ScanInput {
+    #[serde(default)]
+    pub scope: Scope,
     pub agent_id: Option<String>,
     pub cidr: Option<String>,
     pub ports: Option<Vec<u16>>,
@@ -320,7 +379,9 @@ pub struct ScanInput {
 pub struct Plan {
     pub agent_id: String,
     pub agent_name: String,
+    /// Empty when only the agent's computer is scanned.
     pub cidr: String,
+    pub this_computer: bool,
     pub hosts: u64,
     pub ports: Vec<u16>,
     pub rate: u32,
@@ -335,6 +396,7 @@ fn agent_view(a: &Agent, n: Option<&AgentNet>) -> Value {
         "approved": a.approved,
         "supported": n.is_some(),
         "allowed": n.is_some_and(|n| n.allowed),
+        "computer": n.and_then(|n| n.computer.clone()),
         "networks": n.map(|n| n.networks.clone()).unwrap_or_default(),
     })
 }
@@ -392,24 +454,44 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
     {
         return Err("This agent is already scanning".into());
     }
-    let cidr = match &i.cidr {
-        Some(c) => c.clone(),
-        None => net
-            .networks
-            .iter()
-            .find(|n| n.private && !n.container)
-            .map(|n| n.suggested.clone())
-            .ok_or("The agent runs in a container, so the server's private range is unknown. Enter the range yourself (for example 10.0.1.0/24)")?,
+    let computer = net.computer.clone().unwrap_or_default();
+    let range = match (i.scope, &i.cidr) {
+        (Scope::Computer, _) if net.computer.is_none() => {
+            return Err(
+                "This agent is an older version that can't scan its own computer. Update the agent"
+                    .into(),
+            )
+        }
+        (Scope::Computer, _) if computer.is_empty() => {
+            return Err("The agent runs in a container and can't reach the computer it runs on. Start it with docker compose from this version, or run sgrinder without Docker".into())
+        }
+        (Scope::Computer, _) => None,
+        (Scope::Network, Some(c)) => Some(check_scan_range(c)?),
+        (Scope::Network, None) => {
+            // Networks are sorted: real ones first, container networks last.
+            let n = net
+                .networks
+                .iter()
+                .find(|n| n.private)
+                .ok_or("The agent's private range is unknown. Enter the range yourself (for example 10.0.1.0/24)")?;
+            Some(check_scan_range(&n.suggested)?)
+        }
     };
-    let c = check_scan_range(&cidr)?;
+    let outside = |a: &&String| match (a.parse(), &range) {
+        (Ok(ip), Some(r)) => !r.contains(ip),
+        _ => true,
+    };
+    let hosts =
+        range.map_or(0, |r| r.host_count()) + computer.iter().filter(outside).count() as u64;
     let ports = scan::check_ports(i.ports.as_deref().unwrap_or(&scan::DEFAULT_PORTS))?;
     let rate = scan::DEFAULT_RATE;
-    let attempts = c.host_count() * ports.len() as u64;
+    let attempts = hosts * ports.len() as u64;
     Ok(Plan {
         agent_id: agent.id.clone(),
         agent_name: agent.name.clone(),
-        cidr: c.to_string(),
-        hosts: c.host_count(),
+        cidr: range.map(|r| r.to_string()).unwrap_or_default(),
+        this_computer: !computer.is_empty(),
+        hosts,
         estimated_secs: attempts.div_ceil(rate as u64),
         ports,
         rate,
@@ -426,6 +508,7 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
             id: format!("scan-{}-{}", now_ms(), st.seq),
             agent_id: p.agent_id.clone(),
             cidr: p.cidr.clone(),
+            this_computer: p.this_computer,
             ports: p.ports.clone(),
             rate: p.rate,
             hosts: p.hosts,
@@ -452,6 +535,7 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
                 cidr: p.cidr,
                 ports: p.ports,
                 rate: p.rate,
+                this_computer: p.this_computer,
             },
         },
     );
@@ -471,6 +555,7 @@ pub fn scan_view(s: &Scan) -> Value {
         .map(|svc| {
             let mut x = json!(svc);
             x["recommendation"] = json!(recommend::recommend(svc));
+            x["hints"] = json!(hints::hints(svc));
             x
         })
         .collect::<Vec<_>>());
@@ -486,7 +571,7 @@ pub fn latest_for_tool(app: &App) -> Value {
     json!({
         "enabled": st.enabled,
         "scan": {
-            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "status": s.status, "error": s.error,
+            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "this_computer": s.this_computer, "status": s.status, "error": s.error,
             "progress": format!("{} {}/{}", s.phase, s.done, s.total),
             "services": s.services.iter().map(|svc| {
                 let r = recommend::recommend(svc);
@@ -498,6 +583,8 @@ pub fn latest_for_tool(app: &App) -> Value {
                         "source": d.source, "title": d.title, "total_endpoints": d.total_endpoints,
                         "endpoints": d.endpoints.iter().take(30).map(|e| format!("{} {}{}", e.method, e.path, if e.needs_input { " (needs input)" } else { "" })).collect::<Vec<_>>(),
                     })),
+                    "runs_on_agents_computer": svc.this_computer, "reach": svc.reach,
+                    "security_hints": hints::hints(svc).iter().map(|h| json!({ "level": h.level, "about": h.about(), "detail": h.detail })).collect::<Vec<_>>(),
                     "kind": r.kind, "reason": r.reason, "suggested_script_path": r.script_path, "suggested_script": r.script,
                 })
             }).collect::<Vec<_>>(),
@@ -531,7 +618,7 @@ async fn overview(State(app): State<Arc<App>>) -> Json<Value> {
         "rate": scan::DEFAULT_RATE,
         "agents": agents.iter().filter(|a| a.state != AgentState::Offline).map(|a| agent_view(a, st.agents.get(&a.id))).collect::<Vec<_>>(),
         "scans": st.scans.iter().map(|s| json!({
-            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "status": s.status,
+            "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "this_computer": s.this_computer, "status": s.status,
             "started_at_unix_ms": s.started_at_unix_ms, "finished_at_unix_ms": s.finished_at_unix_ms,
             "services": s.services.len(),
         })).collect::<Vec<_>>(),
@@ -568,6 +655,8 @@ struct StartBody {
 
 #[derive(Deserialize)]
 struct ScanInputLoose {
+    #[serde(default)]
+    scope: Scope,
     agent_id: Option<String>,
     cidr: Option<String>,
     ports: Option<Vec<u16>>,
@@ -581,6 +670,7 @@ async fn post_scan(State(app): State<Arc<App>>, Json(b): Json<StartBody>) -> Res
         );
     }
     let i = ScanInput {
+        scope: b.input.scope,
         agent_id: b.input.agent_id,
         cidr: b.input.cidr,
         ports: b.input.ports,
@@ -674,6 +764,7 @@ mod tests {
         }
 
         let input = ScanInput {
+            scope: Scope::Network,
             agent_id: Some("a1".into()),
             cidr: Some("127.0.0.1/32".into()),
             ports: Some(vec![api_port]),
