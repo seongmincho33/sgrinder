@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
+Nothing in this release breaks an existing setup. Agents from 0.1.0 still connect, but they can't count devices until they are upgraded.
+
 ### Added
 
 - Known flaws (CVE) on the nearby-servers map: if a server tells its version (nginx, Apache, PHP, Tomcat, Elasticsearch, WordPress), sgrinder compares it with a built-in public list and says what may need an update. Only versions are compared, on your computer. A button fetches the latest list.
