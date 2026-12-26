@@ -179,6 +179,7 @@ export const SERVER_MESSAGES = [
   "the agent's computer + {range}",
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open',
   "The agent didn't respond. It may be disconnected, or an older version that can't count",
+  "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version",
   'The list is already being downloaded',
   "Couldn't download the list. This computer may have no internet access",
   "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school",

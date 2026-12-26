@@ -100,6 +100,11 @@ pub enum AgentEvent {
     },
     /// Answers `ToAgent::CountNeighbors`.
     Neighbors { request_id: String, known: Known },
+    /// Answers `ToAgent::PublicAddress`.
+    PublicAddress {
+        request_id: String,
+        address: Option<std::net::IpAddr>,
+    },
 }
 
 /// How many devices a computer already knows on its network, or why it can't tell.
@@ -286,8 +291,8 @@ struct DState {
     agents: HashMap<String, AgentNet>,
     scans: Vec<Scan>,
     seq: u64,
-    /// Who waits for a count, by (agent, request).
-    counting: HashMap<(String, String), oneshot::Sender<Known>>,
+    /// Who waits for an answer to a question, by (agent, request).
+    asking: HashMap<(String, String), oneshot::Sender<AgentEvent>>,
     flaws: Arc<flaws::FlawList>,
 }
 
@@ -322,7 +327,7 @@ impl Discovery {
                 agents: HashMap::new(),
                 scans: vec![],
                 seq: 0,
-                counting: HashMap::new(),
+                asking: HashMap::new(),
                 flaws: Arc::new(list),
             }),
             file,
@@ -421,9 +426,11 @@ impl Discovery {
                     s.last_event = Some(Instant::now());
                 }
             }
-            AgentEvent::Neighbors { request_id, known } => {
-                if let Some(tx) = st.counting.remove(&(agent_id.to_string(), request_id)) {
-                    let _ = tx.send(known);
+            AgentEvent::Neighbors { ref request_id, .. }
+            | AgentEvent::PublicAddress { ref request_id, .. } => {
+                let key = (agent_id.to_string(), request_id.clone());
+                if let Some(tx) = st.asking.remove(&key) {
+                    let _ = tx.send(ev);
                 }
             }
             AgentEvent::Done {
@@ -737,6 +744,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/discovery/settings", put(put_settings))
         .route("/api/discovery/plan", post(post_plan))
         .route("/api/discovery/neighbors", post(count_neighbors))
+        .route("/api/discovery/public-address", post(public_address))
         .route("/api/discovery/flaws/update", post(update_flaws))
         .route("/api/discovery/scans", post(post_scan))
         .route("/api/discovery/scans/{id}", get(get_scan))
@@ -778,54 +786,71 @@ async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) 
 }
 
 #[derive(Deserialize)]
-struct CountBody {
+struct AskBody {
     agent_id: String,
 }
 
-/// How many devices an agent's computer already knows. Sends nothing to the network, so it
-/// needs no confirmation, and nothing about it is kept.
-async fn count_neighbors(State(app): State<Arc<App>>, Json(b): Json<CountBody>) -> Response {
+/// Asks one agent a question and waits for its answer. `None`: it didn't answer in time.
+/// Nothing about the answer is kept.
+async fn ask(
+    app: &App,
+    agent_id: String,
+    question: impl FnOnce(String) -> ToAgent,
+) -> Result<Option<AgentEvent>, String> {
     let (tx, rx) = oneshot::channel();
     let key = {
         let mut st = app.discovery.lock();
         if !st.enabled {
-            return bad(StatusCode::BAD_REQUEST, "Nearby server scan is off. Turn it on first under [Find nearby servers] on the Agents page");
+            return Err("Nearby server scan is off. Turn it on first under [Find nearby servers] on the Agents page".into());
         }
-        match st.agents.get(&b.agent_id) {
-            None => {
-                return bad(
-                    StatusCode::BAD_REQUEST,
-                    format!("No such agent: {}", b.agent_id),
-                )
-            }
+        match st.agents.get(&agent_id) {
+            None => return Err(format!("No such agent: {agent_id}")),
             Some(n) if !n.allowed => {
-                return bad(
-                    StatusCode::BAD_REQUEST,
-                    "This agent was started with --no-discovery and refuses scans",
-                )
+                return Err("This agent was started with --no-discovery and refuses scans".into())
             }
             Some(_) => {}
         }
         st.seq += 1;
-        let key = (b.agent_id.clone(), format!("count-{}", st.seq));
-        st.counting.insert(key.clone(), tx);
+        let key = (agent_id, format!("ask-{}", st.seq));
+        st.asking.insert(key.clone(), tx);
         key
     };
-    let request = ToAgent::CountNeighbors {
-        request_id: key.1.clone(),
-    };
-    let known = if app.send_to_agent(&key.0, request) {
+    let answer = if app.send_to_agent(&key.0, question(key.1.clone())) {
         let answer = tokio::time::timeout(Duration::from_secs(8), rx).await;
         answer.ok().and_then(Result::ok)
     } else {
         None
     };
-    app.discovery.lock().counting.remove(&key);
-    match known {
-        Some(k) => Json(k).into_response(),
-        None => bad(
+    app.discovery.lock().asking.remove(&key);
+    Ok(answer)
+}
+
+/// How many devices an agent's computer already knows. Sends nothing to the network, so it
+/// needs no confirmation.
+async fn count_neighbors(State(app): State<Arc<App>>, Json(b): Json<AskBody>) -> Response {
+    let question = |request_id| ToAgent::CountNeighbors { request_id };
+    match ask(&app, b.agent_id, question).await {
+        Err(e) => bad(StatusCode::BAD_REQUEST, e),
+        Ok(Some(AgentEvent::Neighbors { known, .. })) => Json(known).into_response(),
+        Ok(_) => bad(
             StatusCode::BAD_GATEWAY,
             "The agent didn't respond. It may be disconnected, or an older version that can't count",
+        ),
+    }
+}
+
+/// The address an agent's network shows to the internet. The agent asks an outside service,
+/// so this only runs when a person presses the button that names it. Not logged or stored.
+async fn public_address(State(app): State<Arc<App>>, Json(b): Json<AskBody>) -> Response {
+    let question = |request_id| ToAgent::PublicAddress { request_id };
+    match ask(&app, b.agent_id, question).await {
+        Err(e) => bad(StatusCode::BAD_REQUEST, e),
+        Ok(Some(AgentEvent::PublicAddress {
+            address: Some(a), ..
+        })) => Json(json!({ "address": a })).into_response(),
+        Ok(_) => bad(
+            StatusCode::BAD_GATEWAY,
+            "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version",
         ),
     }
 }
@@ -1022,7 +1047,7 @@ mod tests {
         let count = |id: &str| {
             count_neighbors(
                 State(app.clone()),
-                Json(CountBody {
+                Json(AskBody {
                     agent_id: id.into(),
                 }),
             )
@@ -1038,7 +1063,28 @@ mod tests {
         app.discovery.set_enabled(true).unwrap();
         assert_eq!(count("a1").await.status(), StatusCode::OK);
         assert_eq!(count("nobody").await.status(), StatusCode::BAD_REQUEST);
-        assert!(app.discovery.lock().counting.is_empty());
+        assert!(app.discovery.lock().asking.is_empty());
+        // Answers of an agent reach only the question they belong to.
+        let (tx, mut rx) = oneshot::channel();
+        let key = ("a1".to_string(), "ask-x".to_string());
+        app.discovery.lock().asking.insert(key, tx);
+        let says = |agent: &str| {
+            let event = AgentEvent::PublicAddress {
+                request_id: "ask-x".into(),
+                address: Some("203.0.113.7".parse().unwrap()),
+            };
+            app.discovery.on_event(agent, event);
+        };
+        says("a2");
+        assert!(rx.try_recv().is_err());
+        says("a1");
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AgentEvent::PublicAddress {
+                address: Some(_),
+                ..
+            })
+        ));
         let scan = start(&app, &input).await.unwrap();
         let mut done = None;
         for _ in 0..200 {

@@ -170,6 +170,7 @@ export const server: ServerMessages = {
   "the agent's computer + {range}": 'el equipo del agente + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': 'Hasta 17 peticiones GET pequeñas por puerto web abierto, como máximo 10 por segundo a un mismo equipo. De los puertos de bases de datos solo se comprueba si están abiertos',
   "The agent didn't respond. It may be disconnected, or an older version that can't count": 'El agente no respondió. Puede estar desconectado o ser una versión antigua que no sabe contar',
+  "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version": 'No se pudo averiguar la IP pública. Puede que esta red bloquee checkip.amazonaws.com o que el agente sea una versión antigua',
   'The list is already being downloaded': 'La lista ya se está descargando',
   "Couldn't download the list. This computer may have no internet access": 'No se pudo descargar la lista. Puede que este equipo no tenga acceso a internet',
   "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": 'Si la red no es tuya, esto también mira los dispositivos de otras personas. Apruébalo solo en una red que administres o que te hayan permitido revisar, nunca en una wifi pública como la de una biblioteca, cafetería o escuela',

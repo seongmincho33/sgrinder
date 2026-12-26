@@ -150,6 +150,11 @@ pub enum ToAgent {
     CountNeighbors {
         request_id: String,
     },
+    /// Ask an outside service which address this computer's network shows to the internet.
+    /// Only sent when a person pressed the button for it.
+    PublicAddress {
+        request_id: String,
+    },
 }
 
 fn yes() -> bool {

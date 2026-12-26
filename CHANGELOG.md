@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+### Added
+
+- "Seen from outside" on the nearby-servers page: a drawing of your network as the internet sees it, with public and private, static and dynamic addresses explained in plain words. A button finds out your public IP by asking checkip.amazonaws.com. Agents need this version for the button.
+
 ## 0.2.0 - 2026-12-26
 
 Nothing in this release breaks an existing setup. Agents from 0.1.0 still connect, but they can't count devices until they are upgraded.

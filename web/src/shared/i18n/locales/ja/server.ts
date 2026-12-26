@@ -170,6 +170,7 @@ export const server: ServerMessages = {
   "the agent's computer + {range}": 'エージェントのコンピューター + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': '開いているWebポートごとに小さなGETリクエストを最大17回、1台あたり毎秒最大10回。データベースのポートは開いているかどうかだけを確認します',
   "The agent didn't respond. It may be disconnected, or an older version that can't count": 'エージェントが応答しません。切断されているか、数える機能のない古いバージョンの可能性があります',
+  "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version": 'グローバルIPを調べられませんでした。このネットワークが checkip.amazonaws.com をブロックしているか、エージェントが古いバージョンの可能性があります',
   'The list is already being downloaded': 'すでにダウンロード中です',
   "Couldn't download the list. This computer may have no internet access": '一覧をダウンロードできませんでした。このコンピューターがインターネットに接続されていない可能性があります',
   "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": '自分のネットワークでない場合、ほかの人の機器まで調べることになります。自分が管理しているか許可を得たネットワークのときだけ承認し、図書館、カフェ、学校などの公共Wi-Fiでは承認しないでください',

@@ -333,6 +333,21 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                     });
                 });
             }
+            ToAgent::PublicAddress { request_id } => {
+                if !cfg.allow_discovery {
+                    continue;
+                }
+                let tx = out_tx.clone();
+                tokio::spawn(async move {
+                    let address = crate::discovery::net::public_address().await;
+                    let _ = tx.send(ToController::Discovery {
+                        event: AgentEvent::PublicAddress {
+                            request_id,
+                            address,
+                        },
+                    });
+                });
+            }
             ToAgent::CancelDiscover { scan_id } => {
                 if let Some((id, c)) = &scanning {
                     if *id == scan_id {
