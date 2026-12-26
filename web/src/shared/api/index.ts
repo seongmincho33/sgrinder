@@ -19,7 +19,7 @@ export type {
   ChatEvent,
   ChatRequest,
   ConfirmItem,
-  PageContext,
+  PageContext, ScreenCall, ScreenResult,
 } from './assistant'
 export { mcpApi } from './mcp'
 export type { McpApproval, McpSettings } from './mcp'

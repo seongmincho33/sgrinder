@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import { tx } from '@/shared/i18n'
+import { registerChart } from '@/shared/screen'
 
 export interface ChartSeries {
   label: string
@@ -27,6 +28,8 @@ export interface TimeSeriesChartProps {
   yMin?: number
   /** 개수처럼 정수만 의미 있는 값이면 눈금도 정수로 */
   integer?: boolean
+  /** AI 도우미가 구간을 짚을 때 쓰는 이름 (shared/screen) */
+  'data-ui'?: string
 }
 
 const INT_INCRS = Array.from({ length: 30 }, (_, i) => [1, 2, 5].map((m) => m * 10 ** Math.floor(i / 3)))
@@ -53,6 +56,7 @@ export function TimeSeriesChart({
   syncKey,
   yMin = 0,
   integer,
+  'data-ui': ui,
 }: TimeSeriesChartProps) {
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
@@ -128,6 +132,26 @@ export function TimeSeriesChart({
       plot.current = u
     }
     build()
+    registerChart(el, {
+      series: series.map((s) => s.label),
+      data: () => latest.current.data,
+      formatX: (v) => latest.current.formatX(v),
+      formatY: (v) => latest.current.formatY(v),
+      reveal: (from, to) => {
+        const { min, max } = u!.scales.x
+        const xs = latest.current.data[0]
+        if (min != null && max != null && (from < min || to > max)) u!.setScale('x', { min: xs[0], max: xs[xs.length - 1] })
+      },
+      rect: (from, to) => {
+        if (!u) return null
+        const o = u.over.getBoundingClientRect()
+        const at = (v: number) => Math.max(0, Math.min(o.width, u!.valToPos(v, 'x')))
+        const [a, b] = [at(from), at(to)]
+        // 한 점이면 눈에 보일 만큼은 넓게
+        const pad = Math.max(0, (12 - (b - a)) / 2)
+        return { left: o.left + a - pad, top: o.top, width: b - a + pad * 2, height: o.height }
+      },
+    })
 
     const ro = new ResizeObserver(() => {
       if (u && el.clientWidth > 0 && Math.abs(u.width - el.clientWidth) > 1) {
@@ -162,5 +186,5 @@ export function TimeSeriesChart({
     return () => cancelAnimationFrame(raf.current)
   }, [version, data])
 
-  return <div ref={host} className="chart" />
+  return <div ref={host} className="chart" data-ui={ui} />
 }

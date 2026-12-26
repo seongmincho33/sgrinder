@@ -67,14 +67,14 @@ export function TestConfigForm({
             <legend className="field__label"><Term id="load-model">{tx('configureTest.howToSetTheLoad')}</Term></legend>
             <div className="model-pick">
               <label className={`model-pick__opt${!rate ? ' is-on' : ''}`}>
-                <input type="radio" name="load-model" checked={!rate} onChange={() => setModel('vusers')} />
+                <input type="radio" data-ui="load-model-vusers" name="load-model" checked={!rate} onChange={() => setModel('vusers')} />
                 <span>
                   <strong>{tx('configureTest.concurrentUsers')}</strong>
                   <span>{tx('configureTest.nVusersIterateWithoutPausing')}</span>
                 </span>
               </label>
               <label className={`model-pick__opt${rate ? ' is-on' : ''}`}>
-                <input type="radio" name="load-model" checked={rate} onChange={() => setModel('rate')} />
+                <input type="radio" data-ui="load-model-rate" name="load-model" checked={rate} onChange={() => setModel('rate')} />
                 <span>
                   <strong>{tx('configureTest.requestsPerSecond')}</strong>
                   <span>{tx('configureTest.startsNEverySecondEven')}</span>
@@ -85,7 +85,8 @@ export function TestConfigForm({
           <div className="form-grid">
           {rate && (
               <Field
-                label={<>{tr('configureTest.toStartPerSecondTotal', { term: <Term id="arrival-rate">{tx('configureTest.iterations')}</Term> })}</>}
+                data-ui="load-rate"
+              label={<>{tr('configureTest.toStartPerSecondTotal', { term: <Term id="arrival-rate">{tx('configureTest.iterations')}</Term> })}</>}
                 type="number"
                 min={1}
                 suffix={tx('configureTest.perSecond')}
@@ -96,6 +97,7 @@ export function TestConfigForm({
               />
             )}
             <Field
+              data-ui="test-agents"
               label={<Term id="agent">{tx('common.agents')}</Term>}
               type="number"
               min={1}
@@ -106,6 +108,7 @@ export function TestConfigForm({
               hint={agents.data ? tx('configureTest.agentsAvailableNow', { n: free }) : undefined}
             />
             <Field
+              data-ui="test-vusers"
               label={rate ? <>{tr('configureTest.maximumPerAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</> : <>{tr('configureTest.perAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</>}
               type="number"
               min={1}
@@ -117,7 +120,7 @@ export function TestConfigForm({
             />
             {regions.length > 1 && (
               <Labeled label={<Term id="region">{tx('common.region')}</Term>} hint={tx('configureTest.useOnlyAgentsInThis')}>
-                <select className="input" value={c.region ?? ''} onChange={(e) => set('region', e.target.value || null)}>
+                <select className="input" data-ui="test-region" value={c.region ?? ''} onChange={(e) => set('region', e.target.value || null)}>
                   <option value="">{tx('common.all')}</option>
                   {regions.map((r) => (
                     <option key={r}>{r}</option>
@@ -134,11 +137,12 @@ export function TestConfigForm({
                 {rate ? (
                   <span className="field__hint" style={{ margin: 0 }}>{tx('configureTest.forASetTimeThe')}</span>
                 ) : (
-                  <label className="checkbox">{tr('configureTest.inputTime', { input: <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} /> })}</label>
+                  <label className="checkbox">{tr('configureTest.inputTime', { input: <input type="radio" data-ui="stop-by-duration" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} /> })}</label>
                 )}
                 <input
                   className="input"
-                  value={c.duration}
+                  data-ui="test-duration"
+              value={c.duration}
                   disabled={c.threshold !== 'duration'}
                   aria-label={tx('common.testDuration')}
                   aria-invalid={!!errors.duration}
@@ -148,12 +152,13 @@ export function TestConfigForm({
                 {errors.duration && <span className="field__error">{errors.duration}</span>}
               </div>
               {!rate && <div style={{ display: 'grid', gap: 6 }}>
-                <label className="checkbox">{tr('configureTest.iterationsPerVuser', { input: <input type="radio" name="threshold" checked={c.threshold === 'iterations'} onChange={() => set('threshold', 'iterations')} /> })}</label>
+                <label className="checkbox">{tr('configureTest.iterationsPerVuser', { input: <input type="radio" data-ui="stop-by-iterations" name="threshold" checked={c.threshold === 'iterations'} onChange={() => set('threshold', 'iterations')} /> })}</label>
                 <input
                   className="input"
                   type="number"
                   min={1}
-                  value={c.iterations ?? ''}
+                  data-ui="test-iterations"
+              value={c.iterations ?? ''}
                   disabled={c.threshold !== 'iterations'}
                   aria-label={tx('common.iterations')}
                   aria-invalid={!!errors.iterations}
@@ -167,13 +172,15 @@ export function TestConfigForm({
           {rate ? (
             <div className="ramp">
               <Checkbox
-                label={<>{tr('configureTest.raiseTheIterationRateGradually', { term: <Term id="ramp-up">{tx('common.rampUp')}</Term> })}</>}
+                data-ui="ramp-enabled"
+              label={<>{tr('configureTest.raiseTheIterationRateGradually', { term: <Term id="ramp-up">{tx('common.rampUp')}</Term> })}</>}
                 checked={c.ramp_up.enabled}
                 onChange={(v) => setRamp({ enabled: v, initial: 0, step: Math.max(1, c.vusers_per_agent), initial_sleep: '0s' })}
               />
               {c.ramp_up.enabled ? (
                 <Field
-                  label={tx('configureTest.timeToReachTheTarget')}
+                  data-ui="ramp-time"
+              label={tx('configureTest.timeToReachTheTarget')}
                   value={c.ramp_up.interval}
                   onChange={(e) => setRamp({ interval: e.target.value })}
                   error={errors.rampInterval}
@@ -186,6 +193,7 @@ export function TestConfigForm({
           ) : (
           <div className="ramp">
             <Checkbox
+              data-ui="ramp-enabled"
               label={<>{tr('configureTest.useAddVusersInSteps', { term: <Term id="ramp-up">{tx('common.rampUp')}</Term> })}</>}
               checked={c.ramp_up.enabled}
               onChange={(v) => setRamp({ enabled: v })}
@@ -193,7 +201,8 @@ export function TestConfigForm({
             {c.ramp_up.enabled ? (
               <div className="form-grid">
                 <Field
-                  label={tx('configureTest.initialVusersPerAgent')}
+                  data-ui="ramp-initial"
+              label={tx('configureTest.initialVusersPerAgent')}
                   type="number"
                   min={0}
                   value={c.ramp_up.initial}
@@ -201,15 +210,16 @@ export function TestConfigForm({
                   error={errors.rampInitial}
                 />
                 <Field
-                  label={tx('configureTest.vusersToAddPerStep')}
+                  data-ui="ramp-step"
+              label={tx('configureTest.vusersToAddPerStep')}
                   type="number"
                   min={1}
                   value={c.ramp_up.step}
                   onChange={(e) => setRamp({ step: int(e.target.value) })}
                   error={errors.rampStep}
                 />
-                <Field label={tx('common.stepInterval')} value={c.ramp_up.interval} onChange={(e) => setRamp({ interval: e.target.value })} error={errors.rampInterval} />
-                <Field label={tx('common.initialWait')} value={c.ramp_up.initial_sleep} onChange={(e) => setRamp({ initial_sleep: e.target.value })} error={errors.rampSleep} />
+                <Field data-ui="ramp-interval" label={tx('common.stepInterval')} value={c.ramp_up.interval} onChange={(e) => setRamp({ interval: e.target.value })} error={errors.rampInterval} />
+                <Field data-ui="ramp-wait" label={tx('common.initialWait')} value={c.ramp_up.initial_sleep} onChange={(e) => setRamp({ initial_sleep: e.target.value })} error={errors.rampSleep} />
               </div>
             ) : (
               <p className="field__hint" style={{ margin: 0 }}>{tx('configureTest.ifOffAllVusersStart', { n: fmtInt(c.agents * c.vusers_per_agent) })}</p>
@@ -222,7 +232,8 @@ export function TestConfigForm({
       <Card title={<>{tr('configureTest.termPassCriteria', { term: <Term id="slo">{tx('common.goals2')}</Term> })}</>} sub={tx('configureTest.theTopOfTheReport')}>
         <div className="form-grid">
           <Field
-            label={<>{tr('configureTest.maximumTerm', { term: <Term id="error-rate">{tx('configureTest.errorRate')}</Term> })}</>}
+            data-ui="goal-error-rate"
+              label={<>{tr('configureTest.maximumTerm', { term: <Term id="error-rate">{tx('configureTest.errorRate')}</Term> })}</>}
             type="number"
             min={0}
             step="0.1"
@@ -232,7 +243,8 @@ export function TestConfigForm({
             error={errors.sloErr}
           />
           <Field
-            label={<>{tr('configureTest.maximumResponseTime', { term: <Term id="p95">p95</Term> })}</>}
+            data-ui="goal-p95"
+              label={<>{tr('configureTest.maximumResponseTime', { term: <Term id="p95">p95</Term> })}</>}
             type="number"
             min={0}
             suffix="ms"
@@ -242,7 +254,8 @@ export function TestConfigForm({
             placeholder={tx('configureTest.forExample300')}
           />
           <Field
-            label={<>{tr('configureTest.minimumAverage', { term: <Term id="tps">TPS</Term> })}</>}
+            data-ui="goal-tps"
+              label={<>{tr('configureTest.minimumAverage', { term: <Term id="tps">TPS</Term> })}</>}
             type="number"
             min={0}
             value={slo.min_tps ?? ''}
@@ -253,7 +266,8 @@ export function TestConfigForm({
         </div>
         <div className="auto-stop">
           <Checkbox
-            label={<>{tr('configureTest.stopAutomaticallyWhenAGoal', { hint: <span className="field__hint">{tr('configureTest.basedOnErrorRateAnd', { term: <Term id="auto-stop">{tx('configureTest.whatIsAutoStop')}</Term> })}</span> })}</>}
+            data-ui="auto-stop"
+              label={<>{tr('configureTest.stopAutomaticallyWhenAGoal', { hint: <span className="field__hint">{tr('configureTest.basedOnErrorRateAnd', { term: <Term id="auto-stop">{tx('configureTest.whatIsAutoStop')}</Term> })}</span> })}</>}
             checked={!!slo.abort_on_breach}
             onChange={(v) => setSlo({ abort_on_breach: v, abort_window_secs: slo.abort_window_secs ?? 10 })}
           />
@@ -267,7 +281,8 @@ export function TestConfigForm({
                       type="number"
                       min={3}
                       max={120}
-                      aria-label={tx('configureTest.evaluationWindowSeconds')}
+                      data-ui="auto-stop-window"
+              aria-label={tx('configureTest.evaluationWindowSeconds')}
                       aria-invalid={!!errors.abortWindow}
                       value={slo.abort_window_secs ?? 10}
                       onChange={(e) => setSlo({ abort_window_secs: int(e.target.value) })}
@@ -289,14 +304,15 @@ export function TestConfigForm({
           <summary>{tx('configureTest.advancedOptionsSamplingTimeoutsTls')}</summary>
             <div className="form-grid">
               <Labeled label={<Term id="sampling-interval">{tx('common.samplingInterval')}</Term>} hint={tx('configureTest.howOftenStatsAndMonitoring')} error={errors.sampling}>
-                <select className="input" value={c.sampling_interval} onChange={(e) => set('sampling_interval', Number(e.target.value))}>
+                <select className="input" data-ui="adv-sampling" value={c.sampling_interval} onChange={(e) => set('sampling_interval', Number(e.target.value))}>
                   {SAMPLING.map((s) => (
                     <option key={s} value={s}>{tx('common.nS', { n: s })}</option>
                   ))}
                 </select>
               </Labeled>
               <Field
-                label={<Term id="ignore-samples">{tx('configureTest.samplesToIgnore')}</Term>}
+                data-ui="adv-ignore-samples"
+              label={<Term id="ignore-samples">{tx('configureTest.samplesToIgnore')}</Term>}
                 type="number"
                 min={0}
                 value={c.ignore_samples}
@@ -304,9 +320,10 @@ export function TestConfigForm({
                 hint={tx('configureTest.leavesTheWarmUpPeriod')}
                 error={errors.ignore}
               />
-              <Field label={<Term id="timeout">{tx('common.requestTimeout')}</Term>} value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
+              <Field data-ui="adv-timeout" label={<Term id="timeout">{tx('common.requestTimeout')}</Term>} value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
               <Field
-                label={<Term id="graceful-stop">graceful stop</Term>}
+                data-ui="adv-graceful-stop"
+              label={<Term id="graceful-stop">graceful stop</Term>}
                 value={c.graceful_stop}
                 onChange={(e) => set('graceful_stop', e.target.value)}
                 hint={tx('configureTest.howLongToWaitFor')}
@@ -315,18 +332,21 @@ export function TestConfigForm({
             </div>
             <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
               <Checkbox
-                label={<Term id="safe-distribution">{tx('configureTest.startAgentsOneAtA')}</Term>}
+                data-ui="adv-stagger-agents"
+              label={<Term id="safe-distribution">{tx('configureTest.startAgentsOneAtA')}</Term>}
                 checked={c.safe_distribution}
                 onChange={(v) => set('safe_distribution', v)}
               />
               <Checkbox
-                label={<Term id="too-many-errors">{tx('configureTest.dontStopTheTestWhen')}</Term>}
+                data-ui="adv-ignore-errors"
+              label={<Term id="too-many-errors">{tx('configureTest.dontStopTheTestWhen')}</Term>}
                 checked={c.ignore_too_many_errors}
                 onChange={(v) => set('ignore_too_many_errors', v)}
               />
-              <Checkbox label={<Term id="insecure">{tx('configureTest.skipTlsCertificateVerificationSelf')}</Term>} checked={c.insecure} onChange={(v) => set('insecure', v)} />
+              <Checkbox data-ui="adv-insecure" label={<Term id="insecure">{tx('configureTest.skipTlsCertificateVerificationSelf')}</Term>} checked={c.insecure} onChange={(v) => set('insecure', v)} />
               <Field
-                label={<Term id="param">param</Term>}
+                data-ui="adv-param"
+              label={<Term id="param">param</Term>}
                 value={c.param}
                 onChange={(e) => set('param', e.target.value)}
                 hint={tx('configureTest.aStringTheScriptReads')}
@@ -349,7 +369,8 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
         <Labeled label={<Term id="script">{tx('common.script')}</Term>} error={error}>
           <select
             className="input"
-            value={c.script_path}
+            data-ui="test-script"
+              value={c.script_path}
             aria-invalid={!!error}
             onChange={(e) => onChange({ ...c, script_path: e.target.value, script_revision: null })}
           >
@@ -364,7 +385,8 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
         <Labeled label={<Term id="revision">{tx('common.revision')}</Term>}>
           <select
             className="input"
-            value={c.script_revision ?? ''}
+            data-ui="test-revision"
+              value={c.script_revision ?? ''}
             disabled={!c.script_path}
             onChange={(e) => onChange({ ...c, script_revision: e.target.value ? Number(e.target.value) : null })}
           >
@@ -396,8 +418,8 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
       <span className="field__hint">{tx('configureTest.recordsCpuMemoryAndNetwork')}</span>
       {hosts.map((h, i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>
-          <input className="input" style={{ flex: 2 }} placeholder={tx('configureTest.domainForExampleApiExample')} value={h.domain} aria-label={tx('configureTest.domain')} onChange={(e) => upd(i, { domain: e.target.value })} />
-          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipOptional')} value={h.ip ?? ''} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
+          <input className="input" style={{ flex: 2 }} placeholder={tx('configureTest.domainForExampleApiExample')} value={h.domain} data-ui={`target-host-${i + 1}`} aria-label={tx('configureTest.domain')} onChange={(e) => upd(i, { domain: e.target.value })} />
+          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipOptional')} value={h.ip ?? ''} data-ui={`target-host-ip-${i + 1}`} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
           <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onChange(hosts.filter((_, j) => j !== i))}>
             ✕
           </Button>
@@ -405,7 +427,7 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
       ))}
       {error && <span className="field__error">{error}</span>}
       <div>
-        <Button size="sm" onClick={() => onChange([...hosts, { domain: '', ip: null }])}>{tx('configureTest.addHost')}</Button>
+        <Button size="sm" data-ui="target-host-add" data-ui-press onClick={() => onChange([...hosts, { domain: '', ip: null }])}>{tx('configureTest.addHost')}</Button>
       </div>
     </div>
   )
@@ -461,8 +483,8 @@ function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): 
         )}
         {env.map((e, i) => (
           <div key={i} style={{ display: 'flex', gap: 6 }}>
-            <input className="input mono" style={{ flex: 1 }} placeholder="BASE_URL" aria-label={tx('configureTest.variableName')} value={e.name} onChange={(ev) => upd(i, { name: ev.target.value })} aria-invalid={!!error && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(e.name)} />
-            <input className="input mono" style={{ flex: 2 }} placeholder={tx('configureTest.valueForThisTest')} aria-label={tx('common.valueOf', { name: e.name || tx('common.variable') })} value={e.value} onChange={(ev) => upd(i, { value: ev.target.value })} />
+            <input className="input mono" style={{ flex: 1 }} placeholder="BASE_URL" data-ui={`env-name-${i + 1}`} aria-label={tx('configureTest.variableName')} value={e.name} onChange={(ev) => upd(i, { name: ev.target.value })} aria-invalid={!!error && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(e.name)} />
+            <input className="input mono" style={{ flex: 2 }} placeholder={tx('configureTest.valueForThisTest')} data-ui={`env-value-${i + 1}`} data-ui-secret aria-label={tx('common.valueOf', { name: e.name || tx('common.variable') })} value={e.value} onChange={(ev) => upd(i, { value: ev.target.value })} />
             <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onEnv(env.filter((_, j) => j !== i))}>
               ✕
             </Button>
@@ -473,7 +495,7 @@ function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): 
           <span className="field__hint">{tr('configureTest.variablesTheScriptReadsThat', { list: missing.map((m) => <code key={m}>{m} </code>) })}</span>
         )}
         <div className="toolbar">
-          <Button size="sm" onClick={() => onEnv([...env, { name: missing[0] ?? '', value: '' }])}>{tx('configureTest.valueForThisTestOnly')}</Button>
+          <Button size="sm" data-ui="env-add" data-ui-press onClick={() => onEnv([...env, { name: missing[0] ?? '', value: '' }])}>{tx('configureTest.valueForThisTestOnly')}</Button>
           <span className="field__hint">{tx('configureTest.overridesTheGlobalValueWith')}</span>
         </div>
       </div>

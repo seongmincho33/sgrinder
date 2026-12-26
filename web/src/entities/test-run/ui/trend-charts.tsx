@@ -33,11 +33,11 @@ export function TrendCharts({ runs, syncKey }: { runs: RunKpis[]; syncKey?: stri
     <div className="trend">
       <div>
         <p className="card__sub">{tx('testRun.p95ResponseTime')}</p>
-        <TimeSeriesChart data={p95} version={ordered.length} series={base ? P95 : P95.slice(0, 1)} formatX={fx} formatY={fmtMs} height={150} syncKey={syncKey} />
+        <TimeSeriesChart data-ui="chart-trend-p95" data={p95} version={ordered.length} series={base ? P95 : P95.slice(0, 1)} formatX={fx} formatY={fmtMs} height={150} syncKey={syncKey} />
       </div>
       <div>
         <p className="card__sub">{tx('testRun.averageTps')}</p>
-        <TimeSeriesChart data={tps} version={ordered.length} series={base ? TPS : TPS.slice(0, 1)} formatX={fx} formatY={fmtCompact} height={150} syncKey={syncKey} />
+        <TimeSeriesChart data-ui="chart-trend-tps" data={tps} version={ordered.length} series={base ? TPS : TPS.slice(0, 1)} formatX={fx} formatY={fmtCompact} height={150} syncKey={syncKey} />
       </div>
     </div>
   )

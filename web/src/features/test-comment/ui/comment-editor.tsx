@@ -18,9 +18,10 @@ export function CommentEditor({ id, initial }: { id: string; initial: string }) 
     },
   })
   return (
-    <div style={{ display: 'grid', gap: 8 }}>
+    <div data-ui-form style={{ display: 'grid', gap: 8 }}>
       <textarea
         className="input"
+        data-ui="report-comment"
         rows={3}
         value={text}
         placeholder={tx('testComment.noteWhatTheResultsMean')}
@@ -30,7 +31,7 @@ export function CommentEditor({ id, initial }: { id: string; initial: string }) 
       <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
         {save.error && <span style={{ color: 'var(--critical-text)', fontSize: 13 }}>{save.error.message}</span>}
         {save.isSuccess && text === saved && <span className="card__sub">{tx('testComment.saved')}</span>}
-        <Button size="sm" disabled={text === saved || save.isPending} onClick={() => save.mutate()}>{tx('testComment.saveComment')}</Button>
+        <Button size="sm" data-ui="report-comment-save" data-ui-press disabled={text === saved || save.isPending} onClick={() => save.mutate()}>{tx('testComment.saveComment')}</Button>
       </div>
     </div>
   )

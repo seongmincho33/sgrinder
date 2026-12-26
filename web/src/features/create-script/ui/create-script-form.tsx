@@ -86,19 +86,19 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
   }
   return (
     <Card title={tx('common.newScript')} sub={tx('createScript.locationFolder', { folder: folder || '/' })}>
-      <div style={{ display: 'grid', gap: 14 }}>
+      <div data-ui-form style={{ display: 'grid', gap: 14 }}>
         <div className="toolbar" role="tablist" aria-label={tx('createScript.whereToStart')}>
           {([
             ['url', tx('createScript.fromOneUrl')],
             ['curl', tx('createScript.pasteCurl')],
             ['har', tx('createScript.harFileBrowserRecording')],
           ] as const).map(([m, label]) => (
-            <button key={m} type="button" role="tab" className="chip" aria-selected={mode === m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+            <button key={m} type="button" role="tab" data-ui={`new-script-from-${m}`} data-ui-press className="chip" aria-selected={mode === m} aria-pressed={mode === m} onClick={() => setMode(m)}>
               {label}
             </button>
           ))}
         </div>
-        <Field label={tx('createScript.fileName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || 'checkout'} suffix={<span className="card__sub">.lua</span>} hint={!name.trim() && suggested ? tx('createScript.leaveEmptyToSaveAs', { name: suggested }) : undefined} autoFocus />
+        <Field data-ui="new-script-name" label={tx('createScript.fileName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || 'checkout'} suffix={<span className="card__sub">.lua</span>} hint={!name.trim() && suggested ? tx('createScript.leaveEmptyToSaveAs', { name: suggested }) : undefined} autoFocus />
 
         {mode === 'curl' && (
           <Labeled
@@ -108,6 +108,8 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
           >
             <textarea
               className="input mono"
+              data-ui="new-script-curl"
+              data-ui-secret
               rows={7}
               value={curl}
               onChange={(e) => setCurl(e.target.value)}
@@ -171,14 +173,14 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
         <>
         <div className="form-grid">
           <Labeled label={tx('createScript.method')}>
-            <select className="input" value={t.method} onChange={(e) => setT({ ...t, method: e.target.value as ScriptTemplateInput['method'] })}>
+            <select className="input" data-ui="new-script-method" value={t.method} onChange={(e) => setT({ ...t, method: e.target.value as ScriptTemplateInput['method'] })}>
               {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
           </Labeled>
         </div>
-        <Field label={tx('createScript.urlToTest')} value={t.url} onChange={(e) => setT({ ...t, url: e.target.value })} placeholder="https://api.example.com/orders" />
+        <Field data-ui="new-script-url" label={tx('createScript.urlToTest')} value={t.url} onChange={(e) => setT({ ...t, url: e.target.value })} placeholder="https://api.example.com/orders" />
         <details className="advanced">
           <summary>{tx('createScript.headersCookiesParametersBody')}</summary>
           <div style={{ display: 'grid', gap: 14 }}>
@@ -194,8 +196,8 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
         )}
         {save.error && <Alert tone="critical">{save.error.message}</Alert>}
         <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="ghost" onClick={onCancel}>{tx('common.cancel')}</Button>
-          <Button variant="primary" disabled={!file || !content || save.isPending} onClick={submit}>{tx('createScript.createAndEdit')}</Button>
+          <Button variant="ghost" data-ui="new-script-cancel" data-ui-press onClick={onCancel}>{tx('common.cancel')}</Button>
+          <Button variant="primary" data-ui="new-script-create" disabled={!file || !content || save.isPending} onClick={submit}>{tx('createScript.createAndEdit')}</Button>
         </div>
       </div>
     </Card>

@@ -32,9 +32,9 @@ export function SettingsPage() {
           <span className="field__hint">{tx('settings.languageHint')}</span>
         </div>
       </Card>
-      <h2 id="env" className="section-head">{tx('settings.variablesAndSecrets')}</h2>
+      <h2 id="env" data-ui="settings-variables" className="section-head">{tx('settings.variablesAndSecrets')}</h2>
       <EnvEditor />
-      <h2 id="assistant" className="section-head">{tx('common.aiAssistant')}</h2>
+      <h2 id="assistant" data-ui="settings-assistant" className="section-head">{tx('common.aiAssistant')}</h2>
       <AssistantSettingsForm />
       <Card title={tx('settings.whatTheAiAssistantDoes')}>
         <ul className="settings-list">
@@ -52,7 +52,7 @@ export function SettingsPage() {
           <li>{tr('settings.aLoadTestWithoutPermission', { strong: <strong>{tx('common.onlyLoadTestServersYou')}</strong> })}</li>
         </ul>
       </Card>
-      <h2 id="mcp" className="section-head">{tx('common.externalAiMcp')}</h2>
+      <h2 id="mcp" data-ui="settings-mcp" className="section-head">{tx('common.externalAiMcp')}</h2>
       <McpConnectCard />
     </main>
   )

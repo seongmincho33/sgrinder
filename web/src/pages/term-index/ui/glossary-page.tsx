@@ -27,6 +27,7 @@ export function GlossaryPage() {
         <input
           className="input"
           type="search"
+          data-ui="glossary-search"
           style={{ width: '100%' }}
           placeholder={tx('termIndex.searchTermsForExampleResponse')}
           aria-label={tx('termIndex.searchTerms')}

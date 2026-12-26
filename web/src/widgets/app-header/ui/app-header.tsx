@@ -42,6 +42,7 @@ function HelpMenu() {
       <button
         type="button"
         className={`icon-btn${pathname === '/glossary' ? ' active' : ''}`}
+        data-ui="help-menu"
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={tx('appHeader.help')}
@@ -108,7 +109,7 @@ export function AppHeader() {
         {PLACES.map((p) => {
           const active = p.match(pathname)
           return (
-            <Link key={p.to} to={p.to} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
+            <Link key={p.to} data-ui={`nav-${p.to.slice(1) || 'home'}`} to={p.to} className={active ? 'active' : undefined} aria-current={active ? 'page' : undefined}>
               {p.label}
             </Link>
           )
@@ -119,7 +120,7 @@ export function AppHeader() {
           <span className="app-header__mode" title={tx('appHeader.runWithViteApiHttp')}>{tx('appHeader.mockData')}</span>
         )}
         {!onNew && (
-          <Link to="/tests/new" className="btn btn--primary app-header__new" title={tx('appHeader.newTestShortcutN')} aria-label={tx('common.newTest')} aria-keyshortcuts="n">
+          <Link data-ui="nav-new-test" to="/tests/new" className="btn btn--primary app-header__new" title={tx('appHeader.newTestShortcutN')} aria-label={tx('common.newTest')} aria-keyshortcuts="n">
             <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
               <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
             </svg>
@@ -129,7 +130,7 @@ export function AppHeader() {
         )}
         <LanguageMenu />
         <HelpMenu />
-        <NavLink to="/settings" className="icon-btn" aria-label={tx('common.settings')} title={tx('common.settings')}>
+        <NavLink data-ui="nav-settings" to="/settings" className="icon-btn" aria-label={tx('common.settings')} title={tx('common.settings')}>
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
             <path

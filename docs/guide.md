@@ -138,6 +138,7 @@ The assistant at the bottom right of the web UI uses the Claude API. Add your Cl
 - It receives the screen and test you are looking at, so you can simply ask "What does this result mean?"
 - You choose the Claude model in Settings.
 - **It cannot send real traffic on its own.** Saving a script (which registers a target), validating a script and starting a test all need your approval. The approval card shows the target server and load size that the controller read from the script itself, and you must confirm that you are allowed to test that server.
+- It works on the page you have open. Ask "set the p95 goal to 300 ms" and the field changes in front of you, with an Undo button. Ask where a run got slow and it marks that part of the chart, together with the range the engine measured there. It can't press buttons that send load, save a script or delete anything. It shows you the button and you press it.
 - Your API key stays on the controller, encrypted with ChaCha20-Poly1305 in `data/assistant.json`. The browser only ever receives its last 4 characters.
 - The controller has no login yet. Anyone who can open the web UI can use the assistant with your key, so only expose it on a network you trust.
 

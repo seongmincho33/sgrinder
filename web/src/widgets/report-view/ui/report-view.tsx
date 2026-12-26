@@ -121,6 +121,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         </div>
       )}
 
+      <div data-ui="report-kpis">
       <KpiStrip
         main={[
           { label: <>{tr('reportView.averageTerm', { term: <Term id="tps">TPS</Term> })}</>, value: fmtCompact(r.rps), hint: tx('common.peakValue', { tps: fmtCompact(t.peak_rps) }) },
@@ -137,9 +138,11 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         ]}
       />
 
+      </div>
+
       <div className="report__sections" role="tablist" aria-label={tx('reportView.viewReport')}>
         {sections.map(([k, label, n]) => (
-          <button key={k} type="button" role="tab" className="chip" aria-selected={section === k} aria-pressed={section === k} onClick={() => setSection(k)}>
+          <button key={k} type="button" role="tab" className="chip" data-ui={`report-tab-${k}`} data-ui-press aria-selected={section === k} aria-pressed={section === k} onClick={() => setSection(k)}>
             {label}
             {n ? <span className="report__count">{n}</span> : null}
           </button>
@@ -155,6 +158,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
 
       <div className={sec('history')}>
         <Card
+          data-ui="report-compare"
           title={<>{tx('reportView.compareWithOtherRuns')}</>}
           sub={<>{tx('reportView.finishedRunsOfTheSame', { script: c.script_path })}</>}
           actions={<BaselineToggle id={test.id} baseline={!!test.baseline} />}
@@ -163,14 +167,14 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
             <p className="card__sub">{tx('reportView.noOtherFinishedRunsOf')}</p>
           ) : (
             <div style={{ display: 'grid', gap: 10 }}>
-              <label className="toolbar" style={{ fontSize: 13 }}>{tr('reportView.compareWith', { select: <select className="input" value={ref?.id ?? ''} onChange={(e) => setRefId(e.target.value)}>
+              <label className="toolbar" style={{ fontSize: 13 }}>{tr('reportView.compareWith', { select: <select className="input" data-ui="report-compare-with" value={ref?.id ?? ''} onChange={(e) => setRefId(e.target.value)}>
                   {others.map((o) => (
                     <option key={o.id} value={o.id}>
                       {o.baseline ? '★ ' : ''}
                       {o.name} · {fmtDateTime(o.at)}
                     </option>
                   ))}
-                </select>, link: ref && <Link to={`/compare?ids=${ref.id},${test.id}`}>{tx('reportView.overlayCharts')}</Link> })}</label>
+                </select>, link: ref && <Link data-ui="report-overlay" to={`/compare?ids=${ref.id},${test.id}`}>{tx('reportView.overlayCharts')}</Link> })}</label>
               {!sameShape && ref && (
                 <Alert tone="warning">{tx('reportView.theLoadSettingsDifferThe', { other: ref.shape, current: current.shape })}</Alert>
               )}
@@ -189,7 +193,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       </div>
 
       <div className={sec('requests')}>
-      <Card title={<>{tr('common.statsBy', { term: <Term id="request">{tx('common.request')}</Term> })}</>} sub={<>{tr('reportView.areComputedByMergingEach', { term: <Term id="percentile">{tx('reportView.percentiles')}</Term>, histogram: <Term id="hdr-histogram">{tx('reportView.hdrHistogram')}</Term> })}</>}>
+      <Card data-ui="stats-by-request" title={<>{tr('common.statsBy', { term: <Term id="request">{tx('common.request')}</Term> })}</>} sub={<>{tr('reportView.areComputedByMergingEach', { term: <Term id="percentile">{tx('reportView.percentiles')}</Term>, histogram: <Term id="hdr-histogram">{tx('reportView.hdrHistogram')}</Term> })}</>}>
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -214,7 +218,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
             </thead>
             <tbody>
               {requests.map(([name, m]) => (
-                <Row key={name} name={name} m={m} secs={counted} />
+                <Row key={name} ui={`request:${name}`} name={name} m={m} secs={counted} />
               ))}
               <Row name={tx('reportView.total')} m={t} secs={counted} strong />
             </tbody>
@@ -226,20 +230,20 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       </div>
 
       <div className={sec('responses')}>
-      <Card title={<Term id="error-sample">{tx('common.failedRequests')}</Term>} sub={tx('reportView.theLastFewRealRequests')}>
+      <Card data-ui="failed-requests" title={<Term id="error-sample">{tx('common.failedRequests')}</Term>} sub={tx('reportView.theLastFewRealRequests')}>
         <ErrorSampleList samples={samples} empty={t.errors ? tx('reportView.noSamplesWereKeptThe') : tx('common.noFailedRequests')} />
       </Card>
       <div className="report__grid">
-        <Card title={tx('reportView.httpStatusCodes')}>
+        <Card data-ui="status-codes" title={tx('reportView.httpStatusCodes')}>
           <CountTable rows={Object.entries(t.statuses)} total={t.count} empty={tx('reportView.noResponse')} />
         </Card>
-        <Card title={<Term id="error-kinds">{tx('reportView.errorTypes')}</Term>}>
+        <Card data-ui="error-types" title={<Term id="error-kinds">{tx('reportView.errorTypes')}</Term>}>
           <CountTable rows={Object.entries(t.error_kinds)} total={t.count} empty={tx('reportView.noErrors')} critical />
         </Card>
       </div>
 
       {checks.length > 0 && (
-        <Card title={<Term id="check">Check</Term>}>
+        <Card data-ui="checks" title={<Term id="check">Check</Term>}>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -271,7 +275,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       )}
 
       {scriptErrors.length > 0 && (
-        <Card title={<Term id="script-error">{tx('common.scriptErrors')}</Term>}>
+        <Card data-ui="script-errors" title={<Term id="script-error">{tx('common.scriptErrors')}</Term>}>
           <table className="table">
             <tbody>
               {scriptErrors.map(([msg, n]) => (
@@ -296,7 +300,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
           title={<Term id="monitoring">{tx('common.monitoring')}</Term>}
           sub={tx('reportView.cpuMemoryAndNetworkOf')}
           actions={
-            <select className="input" aria-label={tx('reportView.monitoredMachine')} value={mon} onChange={(e) => setMon(Number(e.target.value))}>
+            <select className="input" data-ui="monitor-pick" aria-label={tx('reportView.monitoredMachine')} value={mon} onChange={(e) => setMon(Number(e.target.value))}>
               {monitors.map((m, i) => (
                 <option key={m.kind + m.name} value={i}>
                   {m.kind === 'agent' ? tx('common.agent') : tx('common.targetServer')}: {m.name}
@@ -314,10 +318,10 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
   )
 }
 
-function Row({ name, m, secs, strong }: { name: string; m: LatencySummary; secs: number; strong?: boolean }) {
+function Row({ name, m, secs, strong, ui }: { ui?: string; name: string; m: LatencySummary; secs: number; strong?: boolean }) {
   const e = ratio(m.errors, m.count)
   return (
-    <tr style={strong ? { fontWeight: 600 } : undefined}>
+    <tr data-ui={ui} style={strong ? { fontWeight: 600 } : undefined}>
       <td>{name}</td>
       <td className="num">{fmtInt(m.count - m.errors)}</td>
       <td className="num">{fmtInt(m.errors)}</td>
