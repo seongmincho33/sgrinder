@@ -1,9 +1,17 @@
 # Pushing a tag such as v0.1.0 builds the archives and the container image. The release
-# stays a draft until a person publishes it.
+# stays a draft until a person publishes it. Pull requests that touch packaging build and
+# try out every archive too, but publish nothing.
 name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/**
+      - install.sh
+      - install.ps1
+      - crates/cli/src/start.rs
 permissions:
   contents: read
 jobs:
@@ -12,30 +20,76 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The tag must match the version in Cargo.toml
+        if: github.event_name == 'push'
         run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
   archive:
     needs: version
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-22.04 }
-          - { name: linux-arm64, os: ubuntu-22.04-arm }
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
           - { name: macos-arm64, os: macos-15 }
           - { name: macos-x64, os: macos-15-intel }
+          - { name: windows-x64, os: windows-2022 }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The installers download from the folder that was just built.
+      SGRINDER_BASE_URL: http://127.0.0.1:7790
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Linker for old Linux versions
+        if: runner.os == 'Linux'
+        run: |
+          pipx install cargo-zigbuild==0.25.1
+          pipx inject cargo-zigbuild ziglang==0.17.1
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
       - run: scripts/package.sh ${{ matrix.name }}
+      - name: Install it with the public installer (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m http.server 7790 --bind 127.0.0.1 --directory dist & server=$!
+          sleep 2
+          sh install.sh
+          sh install.sh  # updating over an existing install must work too
+          kill $server
+          scripts/smoke.sh "$HOME/.local/bin/sgrinder"
+      - name: Install it with the public installer (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process python -ArgumentList "-m http.server 7790 --bind 127.0.0.1 --directory dist" -PassThru
+          Start-Sleep 3
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Stop-Process $server.Id
+          sgrinder --version
+      - name: Use it as a new user would (Windows)
+        if: runner.os == 'Windows'
+        run: scripts/smoke.sh "$LOCALAPPDATA/Programs/sgrinder/sgrinder.exe"
+      - name: Runs on old Linux versions
+        if: runner.os == 'Linux'
+        run: |
+          for image in centos:7 debian:10; do
+            docker run --rm -v "$PWD/dist/sgrinder-${{ matrix.name }}:/s:ro" "$image" /s/sgrinder check /s/examples/basic.lua
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: archive-${{ matrix.name }}
-          path: dist/*.tar.gz*
+          path: |
+            dist/*.tar.gz*
+            dist/*.zip*
   image:
     needs: version
+    if: github.event_name == 'push'
     strategy:
       matrix:
         include:
@@ -54,11 +108,13 @@ jobs:
           docker push "$image"
   publish:
     needs: [archive, image]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: archive-*
@@ -73,4 +129,4 @@ jobs:
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "sgrinder $GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" dist/* install.sh install.ps1 --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "sgrinder $GITHUB_REF_NAME"

@@ -26,6 +26,16 @@ pub struct AgentConfig {
     pub allow_discovery: bool,
 }
 
+/// Name of an agent that was not given one: the host name.
+pub fn default_name() -> String {
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| sysinfo::System::host_name().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "agent".into())
+}
+
 /// Runs forever, reconnecting as needed. Returns only on a shutdown request.
 pub async fn run_agent(cfg: AgentConfig) -> Result<()> {
     let url = ws_url(&cfg.controller)?;

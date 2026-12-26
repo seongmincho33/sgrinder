@@ -4,6 +4,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod goals;
+mod start;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -23,6 +24,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Start everything on this machine: web UI, controller and one agent.
+    Start(start::StartArgs),
     /// Run a Lua test script.
     Run(RunArgs),
     /// Check a script for errors without generating load.
@@ -156,6 +159,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
             Ok(0)
         }
         Cmd::Run(a) => cmd_run(a).await,
+        Cmd::Start(a) => start::start(a).await,
         Cmd::Serve {
             listen,
             web_dir,
@@ -177,15 +181,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
             region,
             no_discovery,
         } => {
-            let name = name
-                .or_else(|| std::env::var("HOSTNAME").ok())
-                .or_else(|| {
-                    std::fs::read_to_string("/etc/hostname")
-                        .ok()
-                        .map(|s| s.trim().to_string())
-                })
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "agent".into());
+            let name = name.unwrap_or_else(sgrinder_controller::agent::default_name);
             let agent =
                 sgrinder_controller::agent::run_agent(sgrinder_controller::agent::AgentConfig {
                     controller,
@@ -204,8 +200,14 @@ async fn real_main(cli: Cli) -> Result<i32> {
 
 /// Release archives ship the web UI in `web/` beside the program.
 fn bundled_web_dir() -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.join("web");
-    dir.join("index.html").is_file().then_some(dir)
+    let exe = std::env::current_exe().ok()?;
+    // The program may be started through a link, such as ~/.local/bin/sgrinder.
+    let real = exe.canonicalize().ok();
+    [Some(exe), real]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some(p.parent()?.join("web")))
+        .find(|dir| dir.join("index.html").is_file())
 }
 
 fn load(path: &PathBuf) -> Result<(String, String)> {

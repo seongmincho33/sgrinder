@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# One image for every role: `serve` (controller + web UI), `agent`, `target`, `run`.
+# One image for every role: `start` (all in one), `serve` (controller + web UI), `agent`,
+# `target`, `run`.
 #   docker build -t sgrinder:local .
 #
 # Stages: web UI (Node) → Rust binary (glibc, release) → distroless runtime (~35 MB).
@@ -32,8 +33,11 @@ COPY --from=build /sgrinder /usr/local/bin/sgrinder
 COPY --from=web /web/dist /app/web
 COPY --from=build --chown=65532:65532 /data /data
 COPY examples /app/examples
+# Links the published image to the repository on GitHub.
+LABEL org.opencontainers.image.source=https://github.com/seongmincho33/sgrinder
 ENV SGRINDER_WEB_DIR=/app/web \
-    SGRINDER_DATA_DIR=/data
+    SGRINDER_DATA_DIR=/data \
+    SGRINDER_LISTEN=0.0.0.0:7777
 EXPOSE 7777
 ENTRYPOINT ["/usr/local/bin/sgrinder"]
-CMD ["serve", "--listen", "0.0.0.0:7777"]
+CMD ["serve"]

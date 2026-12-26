@@ -44,7 +44,15 @@ An agent's region lets you pick agents by location when you create a test. To na
 
 ### Without Docker
 
-Build the web UI once with `cd web && npm ci && VITE_API=http npm run build`, then:
+```bash
+sgrinder start
+```
+
+This runs the controller, the web UI and one agent on your machine and opens the browser. Scripts and results are kept in `.sgrinder` in your home folder (change it with `--data-dir`). Only your own machine can reach it, unless you pass `--listen 0.0.0.0:7777`. Agents on other machines can then join too.
+
+The release archives include the web UI. If you build from source, build it once with `cd web && npm ci && VITE_API=http npm run build` and add `--web-dir web/dist`.
+
+To run the parts separately:
 
 ```bash
 sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
@@ -53,9 +61,9 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 
 | Environment variable | Command | Meaning |
 |---|---|---|
-| `SGRINDER_LISTEN` | serve | Address to listen on (default `127.0.0.1:7777`; the image uses `0.0.0.0:7777`) |
-| `SGRINDER_WEB_DIR` | serve | Folder with the built web UI. Without it, only the API is served |
-| `SGRINDER_DATA_DIR` | serve | Where scripts and finished tests are stored. Without it, they are kept in memory only |
+| `SGRINDER_LISTEN` | start, serve | Address to listen on (default `127.0.0.1:7777`; the image uses `0.0.0.0:7777`) |
+| `SGRINDER_WEB_DIR` | start, serve | Folder with the built web UI. Without it, only the API is served |
+| `SGRINDER_DATA_DIR` | start, serve | Where scripts and finished tests are stored. Without it, they are kept in memory only |
 | `SGRINDER_REQUIRE_APPROVAL` | serve | New agents need approval |
 | `SGRINDER_SECRET_KEY` | serve | Key that encrypts the stored Claude API key. Without it, `data/secret.key` is generated |
 | `SGRINDER_CONTROLLER` | agent | Controller address |
