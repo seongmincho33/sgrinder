@@ -28,7 +28,7 @@ pub const SITE_LIMIT: Duration = Duration::from_secs(60);
 pub struct Site {
     /// `scheme://host[:port]`
     pub origin: String,
-    /// A page the test itself read, for servers without a home page.
+    /// A page to read if the server has no home page.
     #[serde(default)]
     pub path: Option<String>,
 }
@@ -69,9 +69,8 @@ pub struct WebFacts {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SiteFacts {
     pub origin: String,
-    pub address: Option<String>,
-    pub place: Option<Place>,
-    pub error: Option<String>,
+    pub address: IpAddr,
+    pub place: Place,
     /// Open ones of [`DOORS`]. `None`: not looked at.
     pub doors: Option<Vec<u16>>,
     /// The site was reached over HTTPS, directly or because HTTP sends visitors there.
@@ -81,40 +80,19 @@ pub struct SiteFacts {
     pub service: Option<Service>,
 }
 
-impl SiteFacts {
-    fn new(origin: &str) -> Self {
-        Self {
-            origin: origin.into(),
-            address: None,
-            place: None,
-            error: None,
-            doors: None,
-            https: false,
-            tls: None,
-            web: None,
-            service: None,
-        }
+impl Site {
+    /// Lower case, without a final dot.
+    pub fn host(&self) -> String {
+        let u = Url::parse(&self.origin).ok();
+        let h = u.as_ref().and_then(|u| u.host_str()).unwrap_or_default();
+        h.trim_end_matches('.').to_ascii_lowercase()
     }
 }
 
-pub async fn run(req: CheckRequest, from: Vantage) -> Vec<SiteFacts> {
-    let mut out = vec![];
-    for site in &req.sites {
-        let look = look(site, &req.hosts, &from);
-        out.push(match tokio::time::timeout(SITE_LIMIT, look).await {
-            Ok(Ok(f)) => f,
-            Ok(Err(why)) => failed(site, why),
-            Err(_) => failed(site, "The server answered too slowly".into()),
-        });
-    }
-    out
-}
-
-fn failed(site: &Site, why: String) -> SiteFacts {
-    SiteFacts {
-        error: Some(why),
-        ..SiteFacts::new(&site.origin)
-    }
+pub async fn run(req: CheckRequest, from: Vantage) -> Result<SiteFacts, String> {
+    tokio::time::timeout(SITE_LIMIT, look(&req.site, req.ip, &from))
+        .await
+        .unwrap_or_else(|_| Err("The server answered too slowly".into()))
 }
 
 /// `None`: an address that is no server of one's own, such as a cloud's metadata service.
@@ -155,14 +133,10 @@ fn place(ip: IpAddr, from: &Vantage) -> Option<Place> {
     }
 }
 
-async fn resolve(host: &str, pins: &[(String, IpAddr)]) -> Result<IpAddr, String> {
+async fn resolve(host: &str) -> Result<IpAddr, String> {
     let host = host.trim_matches(['[', ']']);
     if let Ok(ip) = host.parse() {
         return Ok(ip);
-    }
-    let name = host.trim_end_matches('.').to_ascii_lowercase();
-    if let Some((_, ip)) = pins.iter().find(|(n, _)| *n == name) {
-        return Ok(*ip);
     }
     let found: Vec<SocketAddr> = tokio::net::lookup_host((host, 0))
         .await
@@ -176,14 +150,24 @@ async fn resolve(host: &str, pins: &[(String, IpAddr)]) -> Result<IpAddr, String
         .ok_or_else(|| "The agent can't find the address of this name".into())
 }
 
-async fn look(site: &Site, pins: &[(String, IpAddr)], from: &Vantage) -> Result<SiteFacts, String> {
+async fn look(site: &Site, ip: Option<IpAddr>, from: &Vantage) -> Result<SiteFacts, String> {
     let mut url = Url::parse(&site.origin).map_err(|e| e.to_string())?;
     let host = url.host_str().unwrap_or_default().to_string();
-    let ip = resolve(&host, pins).await?;
+    let ip = match ip {
+        Some(ip) => ip,
+        None => resolve(&host).await?,
+    };
     let place = place(ip, from).ok_or("This address is not checked")?;
-    let mut f = SiteFacts::new(&site.origin);
-    f.address = Some(ip.to_string());
-    f.place = Some(place);
+    let mut f = SiteFacts {
+        origin: site.origin.clone(),
+        address: ip,
+        place,
+        doors: None,
+        https: false,
+        tls: None,
+        web: None,
+        service: None,
+    };
 
     // Every request goes to the address judged above, whatever the name says later.
     let client = reqwest::Client::builder()
@@ -369,7 +353,7 @@ mod tests {
         assert!(!serde_json::to_string(&c).unwrap().contains("secret-value"));
     }
 
-    /// A server without a home page is read through a page the test used. Loopback gets
+    /// A server without a home page is read through the page that was named. Loopback gets
     /// no port check.
     #[tokio::test]
     async fn looks_at_a_local_server() {
@@ -380,24 +364,22 @@ mod tests {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-        let req = CheckRequest {
+        let ask = |origin: String, path: &str, ip: Option<&str>| CheckRequest {
             check_id: "c".into(),
-            sites: vec![
-                Site {
-                    origin: format!("http://shop.test:{port}"),
-                    path: Some("/items".into()),
-                },
-                Site {
-                    origin: "http://169.254.169.254".into(),
-                    path: None,
-                },
-            ],
-            hosts: vec![("shop.test".into(), "127.0.0.1".parse().unwrap())],
+            site: Site {
+                origin,
+                path: Some(path.into()),
+            },
+            ip: ip.map(|s| s.parse().unwrap()),
         };
-        let out = run(req, Vantage::default()).await;
-        let f = &out[0];
-        assert_eq!(f.error, None);
-        assert_eq!(f.place, Some(Place::SameComputer));
+        let from = Vantage::default;
+        let shop = ask(
+            format!("http://shop.test:{port}"),
+            "/items",
+            Some("127.0.0.1"),
+        );
+        let f = run(shop, from()).await.unwrap();
+        assert_eq!(f.place, Place::SameComputer);
         assert!(f.doors.is_none() && f.tls.is_none());
         let web = f.web.as_ref().unwrap();
         assert_eq!((web.status, web.cookies.len()), (200, 1));
@@ -405,6 +387,13 @@ mod tests {
             f.service.as_ref().unwrap().software,
             flaws::from_header("nginx/1.18.0")
         );
-        assert!(out[1].error.is_some());
+        // A cloud's metadata service, by address or behind a pinned name.
+        let meta = "169.254.169.254";
+        for r in [
+            ask(format!("http://{meta}"), "/", None),
+            ask("http://shop.test".into(), "/", Some(meta)),
+        ] {
+            assert!(run(r, from()).await.is_err());
+        }
     }
 }

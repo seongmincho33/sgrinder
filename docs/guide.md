@@ -227,13 +227,13 @@ From the Agents screen, an agent can look for servers on the computer it runs on
 - An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
 - An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (set in the compose files), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
 
-## Check the security of a tested server
+## Security check
 
-An agent usually sits next to the tested server, so it sees what someone who got into that network would see. sgrinder can look at the servers of a test and point out settings worth checking.
+An agent usually sits next to your servers, so it can see what someone who got into that network would see. On the **Security** page an agent looks at one server and shows settings worth checking, with how to fix them. It is separate from load tests: it has its own start, results and history.
 
-- **Start it:** tick the box under **Check security after the test** on the test form, or open the **Security** tab of a finished test. Either way you confirm that you manage the servers or have permission. The AI assistant and MCP clients can read the result, but they can't start a check.
-- **Never together with load:** it runs after the test has ended normally, not while any test is running, and it stops when a test starts. Your measurements stay as they are.
-- **Which servers:** up to 3, taken from the requests of the test, the addresses in the script and the variables it reads. Secret variables are left out because the addresses are shown. The practice server is left out too.
+- **Start it:** enter the server's address, confirm that you manage it or have permission, and press **Check security**. Servers you load tested recently are one click away, and a finished test has a **Check security** button that fills in its server. The AI assistant and MCP clients can read the results but can't start a check.
+- **More settings:** choose the agent, or connect to a particular IP to look at one server behind a name.
+- **Never beside a load test:** it doesn't start while a load test runs, and stops if one starts, so your measurements stay as they are.
 
 | Part | What it looks at |
 |---|---|

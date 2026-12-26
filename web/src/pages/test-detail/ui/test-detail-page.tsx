@@ -3,16 +3,16 @@ import { Link, useParams } from 'react-router'
 import { isActive } from '@/shared/api'
 import { ConfigSummary, LogList, StatusBadge, useLiveTest } from '@/entities/test-run'
 import { StopTestButton } from '@/features/stop-test'
+import { useSecurityOptions } from '@/entities/security'
 import { ExportButtons } from '@/features/export-report'
 import { LiveDashboard } from '@/widgets/live-dashboard'
 import { ReportView } from '@/widgets/report-view'
-import { SecurityLine, SecurityPanel } from '@/widgets/security-report'
 import { tx } from '@/shared/i18n'
 import { Alert, Card, CodeEditor, Empty, Tabs } from '@/shared/ui'
 import { FailurePanel, ReadyPanel, ScheduledPanel } from './state-panels'
 import './test-detail.css'
 
-type Tab = 'result' | 'security' | 'config' | 'logs' | 'script'
+type Tab = 'result' | 'config' | 'logs' | 'script'
 
 export function TestDetailPage() {
   const { id = '' } = useParams()
@@ -61,6 +61,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
         <div className="page__actions">
           {status === 'scheduled' && <StopTestButton id={test.id} scheduled />}
           {report && <ExportButtons test={full} />}
+          {report && !isActive(status) && <CheckSecurityLink testId={test.id} />}
           {status === 'ready' ? (
             <Link data-ui="test-edit" to={`/tests/${test.id}/edit`} className="btn">{tx('common.editSettings')}</Link>
           ) : (
@@ -77,16 +78,13 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
             value: 'result',
             label: report ? tx('testDetail.report') : isActive(status) ? tx('testDetail.live') : status === 'scheduled' || status === 'ready' ? tx('testDetail.overview') : tx('testDetail.results'),
           },
-          ...(report ? [{ value: 'security' as const, label: tx('security.tab') }] : []),
           { value: 'config', label: tx('common.settings') },
           { value: 'logs', label: tx('testDetail.logN', { n: live.logs.length }) },
           { value: 'script', label: tx('common.script') },
         ]}
       />
 
-      {tab === 'security' && report ? (
-        <SecurityPanel testId={test.id} />
-      ) : tab === 'config' ? (
+      {tab === 'config' ? (
         <Card data-ui="test-settings" title={tx('testDetail.testSettings')}>
           <ConfigSummary config={test.config} revision={test.script_revision} />
         </Card>
@@ -107,10 +105,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       ) : status === 'scheduled' ? (
         <ScheduledPanel test={test} />
       ) : report ? (
-        <>
-          <SecurityLine testId={test.id} onOpen={() => setTab('security')} />
-          <ReportView test={full} report={report} />
-        </>
+        <ReportView test={full} report={report} />
       ) : (
         <LiveDashboard
           live={live}
@@ -122,4 +117,10 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       )}
     </main>
   )
+}
+
+/** To the security check of the server this test was aimed at. Nothing for the practice server */
+function CheckSecurityLink({ testId }: { testId: string }) {
+  if (!useSecurityOptions(testId).data?.servers.length) return null
+  return <Link data-ui="check-security" to={`/security?test=${testId}`} className="btn">{tx('security.start')}</Link>
 }

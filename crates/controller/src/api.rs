@@ -303,10 +303,6 @@ pub struct TestConfig {
     pub rate: Option<f64>,
     #[serde(default)]
     pub env: Vec<EnvVar>,
-    /// Check the security of the tested servers once the load has ended. Setting it says
-    /// that the person manages them or has permission.
-    #[serde(default)]
-    pub security_check: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -332,8 +328,6 @@ pub struct TestRun {
     pub baseline: bool,
     #[serde(default)]
     pub data_files: Vec<DataFileRef>,
-    #[serde(default)]
-    pub security: Option<crate::security::SecurityCheck>,
 }
 
 #[derive(Serialize, Clone, Debug)]

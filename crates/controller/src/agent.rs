@@ -386,8 +386,9 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                     tokio::select! {
                         // Dropping the check ends its connections at once.
                         _ = cancel.cancelled() => {}
-                        sites = crate::security::look::run(request, from) => {
-                            let _ = tx.send(ToController::Security { check_id, result: Ok(sites) });
+                        result = crate::security::look::run(request, from) => {
+                            let result = result.map(Box::new);
+                            let _ = tx.send(ToController::Security { check_id, result });
                         }
                     }
                 });

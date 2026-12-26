@@ -30,7 +30,7 @@ pub enum HintId {
     ApiDocsVisible,
     VersionVisible,
     OldVersion,
-    // Only from a security check of a tested server (`crate::security`).
+    // Only from a security check (`crate::security`).
     RemoteOpen,
     AdminOpen,
     PlainHttp,

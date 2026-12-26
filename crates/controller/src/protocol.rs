@@ -102,7 +102,7 @@ pub enum ToController {
     /// Answers `ToAgent::CheckSecurity`: what was seen, or why nothing was looked at.
     Security {
         check_id: String,
-        result: Result<Vec<crate::security::SiteFacts>, String>,
+        result: Result<Box<crate::security::SiteFacts>, String>,
     },
 }
 
@@ -151,7 +151,7 @@ pub enum ToAgent {
     CancelDiscover {
         scan_id: String,
     },
-    /// Look at the security settings of the servers of a test that has ended.
+    /// Look at the security settings of a server. Never during a load test.
     CheckSecurity {
         request: crate::security::CheckRequest,
     },

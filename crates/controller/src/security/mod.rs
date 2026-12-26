@@ -1,15 +1,16 @@
-//! Security check of the servers a load test was aimed at.
+//! Security check of a server.
 //!
-//! An agent usually sits right next to the tested server, so it sees what someone who got
-//! into that network would see. After the test it looks at the settings that are visible
-//! from there: open ports that neighbours rarely need, encryption, response headers, and
-//! the versions the server tells. Safety rails:
-//! - a person starts it, for servers of their own test, and says that they manage them or
-//!   have permission. The AI assistant and MCP clients can only read the result;
-//! - it never runs while any load test does, and gives way when one starts, so it can't
+//! An agent usually sits right next to the servers it tests, so it sees what someone who
+//! got into that network would see. A check has nothing to do with a load test: a person
+//! names one server, and an agent looks at the settings that are visible from there: open
+//! ports that neighbours rarely need, encryption, response headers, and the versions the
+//! server tells. Safety rails:
+//! - a person starts it, one server at a time, and says that they manage it or have
+//!   permission. The AI assistant and MCP clients can only read the results;
+//! - it never runs while a load test does, and gives way when one starts, so it can't
 //!   change a measurement;
 //! - it only looks: no passwords, no exploits, nothing but GET. Ports other than the
-//!   tested one are only checked for being open, and only on private addresses;
+//!   named one are only checked for being open, and only on private addresses;
 //! - findings are things worth checking. Finding nothing is never called safe.
 
 mod findings;
@@ -19,36 +20,36 @@ mod tls;
 
 pub use look::{Place, Site, SiteFacts};
 
-use crate::api::{EnvVar, TestStatus};
-use crate::discovery::{flaws, hints::Hint};
+use crate::api::{AgentState, TestRun};
+use crate::assistant::store::write_private;
+use crate::discovery::{flaws, hints::Hint, hints::Level};
 use crate::now_ms;
 use crate::protocol::ToAgent;
 use crate::server::App;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-/// Servers of one test that are checked.
-const MAX_SITES: usize = 3;
-/// The server gets a moment to finish what the load left behind.
-const SETTLE: Duration = Duration::from_secs(3);
+/// Tests whose servers are suggested, newest first.
+const RECENT_TESTS: usize = 30;
+const MAX_SUGGESTIONS: usize = 6;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct CheckRequest {
     pub check_id: String,
-    pub sites: Vec<Site>,
-    /// Host names the test pinned to an address.
-    pub hosts: Vec<(String, IpAddr)>,
+    pub site: Site,
+    /// Connect to this address instead of looking up the name.
+    pub ip: Option<IpAddr>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,18 +60,19 @@ pub enum CheckStatus {
     Failed,
 }
 
-/// Kept with the test.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SecurityCheck {
+    /// Time and a counter, so that ids sort from old to new.
+    pub id: String,
+    pub site: Site,
+    pub ip: Option<IpAddr>,
     pub status: CheckStatus,
     pub started_at_unix_ms: u64,
     pub finished_at_unix_ms: Option<u64>,
-    /// Name of the agent that looked.
-    pub agent: Option<String>,
+    /// Name of the agent that looks.
+    pub agent: String,
     pub error: Option<String>,
-    pub sites: Vec<SiteResult>,
-    /// Date of the list of known flaws that was used.
-    pub flaws_date: Option<String>,
+    pub result: Option<SiteResult>,
 }
 
 /// Which parts could be checked. What is `false` was not looked at.
@@ -84,315 +86,436 @@ pub struct Checked {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SiteResult {
-    /// `https://api.example.com`, as in the script.
-    pub origin: String,
-    pub address: Option<String>,
-    pub place: Option<Place>,
-    pub error: Option<String>,
+    pub address: String,
+    pub place: Place,
     pub checked: Checked,
     pub findings: Vec<Hint>,
     pub flaws: Vec<flaws::Report>,
 }
 
 impl SecurityCheck {
-    pub fn running() -> Self {
-        Self {
-            status: CheckStatus::Running,
-            started_at_unix_ms: now_ms(),
-            finished_at_unix_ms: None,
-            agent: None,
-            error: None,
-            sites: vec![],
-            flaws_date: None,
-        }
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.status == CheckStatus::Running
-    }
-
-    pub fn fail(&mut self, why: impl Into<String>) {
+    fn fail(&mut self, why: impl Into<String>) {
         self.status = CheckStatus::Failed;
         self.error = Some(why.into());
         self.finished_at_unix_ms = Some(now_ms());
     }
+
+    fn summary(&self) -> Value {
+        let found = self.result.iter().flat_map(|r| &r.findings);
+        json!({
+            "id": self.id, "origin": self.site.origin, "status": self.status,
+            "started_at_unix_ms": self.started_at_unix_ms, "agent": self.agent, "error": self.error,
+            "to_check": found.clone().filter(|h| h.level == Level::Check).count(),
+            "found": found.count(),
+        })
+    }
 }
 
-type Answer = Result<Vec<SiteFacts>, String>;
+type Answer = Result<Box<SiteFacts>, String>;
 
 struct Waiting {
+    check_id: String,
     agent_id: String,
     answer: oneshot::Sender<Answer>,
 }
 
-/// Checks that agents are working on.
 #[derive(Default)]
+struct Inner {
+    checks: BTreeMap<String, SecurityCheck>,
+    /// The check an agent is working on. One at a time is enough and gentle.
+    waiting: Option<Waiting>,
+    seq: u64,
+}
+
+/// All checks, kept in `security/` of the data folder.
 pub struct Checks {
-    waiting: Mutex<HashMap<String, Waiting>>,
-    seq: AtomicU64,
+    inner: Mutex<Inner>,
+    dir: Option<PathBuf>,
 }
 
 impl Checks {
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Waiting>> {
-        self.waiting.lock().unwrap_or_else(|p| p.into_inner())
+    pub(crate) fn open(data_dir: Option<&std::path::Path>) -> Self {
+        let dir = data_dir.map(|d| d.join("security"));
+        if let Some(d) = &dir {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let out = Self {
+            inner: Mutex::default(),
+            dir,
+        };
+        let files = out.dir.iter().filter_map(|d| std::fs::read_dir(d).ok());
+        for f in files.flat_map(|d| d.flatten()) {
+            if f.path().extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let read = std::fs::read(f.path()).ok();
+            match read.and_then(|b| serde_json::from_slice::<SecurityCheck>(&b).ok()) {
+                Some(mut c) => {
+                    if c.status == CheckStatus::Running {
+                        c.fail("Interrupted because the controller restarted");
+                        out.save(&c);
+                    }
+                    out.lock().checks.insert(c.id.clone(), c);
+                }
+                None => eprintln!("cannot read {}", f.path().display()),
+            }
+        }
+        out
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn save(&self, c: &SecurityCheck) {
+        let Some(dir) = &self.dir else { return };
+        let path = dir.join(format!("{}.json", c.id));
+        let res = serde_json::to_vec(c)
+            .map_err(anyhow::Error::from)
+            .and_then(|b| write_private(&path, &b));
+        if let Err(e) = res {
+            eprintln!("cannot save {}: {e}", path.display());
+        }
+    }
+
+    /// Takes the check that is waiting, if it is the one meant.
+    fn take(&self, which: impl Fn(&Waiting) -> bool) -> Option<Waiting> {
+        self.lock().waiting.take_if(|w| which(w))
     }
 
     pub(crate) fn answer(&self, agent_id: &str, check_id: &str, result: Answer) {
-        let mut w = self.lock();
-        if w.get(check_id).is_some_and(|x| x.agent_id == agent_id) {
-            if let Some(x) = w.remove(check_id) {
-                let _ = x.answer.send(result);
-            }
+        if let Some(w) = self.take(|w| w.check_id == check_id && w.agent_id == agent_id) {
+            let _ = w.answer.send(result);
         }
     }
 
     pub(crate) fn agent_gone(&self, agent_id: &str) {
-        let mut w = self.lock();
-        let ids: Vec<String> = w
-            .iter()
-            .filter(|(_, x)| x.agent_id == agent_id)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for x in ids.iter().filter_map(|id| w.remove(id)) {
-            let _ = x.answer.send(Err("The agent disconnected".into()));
+        if let Some(w) = self.take(|w| w.agent_id == agent_id) {
+            let _ = w.answer.send(Err("The agent disconnected".into()));
         }
     }
 }
 
-/// Ends every check because a load test starts.
+/// Ends a running check because a load test starts.
 pub(crate) fn make_way(app: &App) {
-    let all: Vec<(String, Waiting)> = app.security.lock().drain().collect();
-    for (check_id, x) in all {
-        app.send_to_agent(&x.agent_id, ToAgent::CancelSecurity { check_id });
-        let _ = x.answer.send(Err(
+    if let Some(w) = app.security.take(|_| true) {
+        app.send_to_agent(
+            &w.agent_id,
+            ToAgent::CancelSecurity {
+                check_id: w.check_id,
+            },
+        );
+        let _ = w.answer.send(Err(
             "Stopped so that it doesn't disturb a load test that started. Check again later".into(),
         ));
     }
 }
 
-/// The check that was asked for together with the test.
-pub(crate) async fn after_test(app: Arc<App>, id: String, agents: Vec<String>) {
-    let wanted = app.with_test(&id, |t, _| {
-        t.security.as_ref().is_some_and(SecurityCheck::is_running)
-    });
-    if wanted == Some(true) {
-        tokio::time::sleep(SETTLE).await;
-        run(app, id, agents).await;
-    }
-}
-
-/// Runs the check of a test whose `security` already says "running".
-async fn run(app: Arc<App>, id: String, prefer: Vec<String>) {
-    let res = ask_agent(&app, &id, &prefer).await;
-    let list = app.discovery.flaws();
-    app.with_test(&id, |t, _| {
-        let Some(c) = &mut t.security else { return };
-        match res {
-            Ok((agent, sites)) => {
-                c.status = CheckStatus::Done;
-                c.finished_at_unix_ms = Some(now_ms());
-                c.agent = Some(agent);
-                c.flaws_date = Some(list.date.clone());
-                c.sites = sites
-                    .iter()
-                    .map(|s| findings::judge(s, &list, now_ms() / 1000))
-                    .collect();
-            }
-            Err(why) => c.fail(why),
+/// Waits for the agent's answer and writes down what it means.
+async fn finish(app: Arc<App>, id: String, agent_id: String, rx: oneshot::Receiver<Answer>) {
+    let limit = look::SITE_LIMIT + Duration::from_secs(10);
+    let answer = match tokio::time::timeout(limit, rx).await {
+        Ok(Ok(a)) => a,
+        _ => {
+            app.security.take(|w| w.check_id == id);
+            app.send_to_agent(
+                &agent_id,
+                ToAgent::CancelSecurity {
+                    check_id: id.clone(),
+                },
+            );
+            Err("The agent didn't respond in time".into())
         }
-    });
-    app.save_test(&id);
+    };
+    let result = answer.map(|f| findings::judge(&f, &app.discovery.flaws(), now_ms() / 1000));
+    let mut st = app.security.lock();
+    let Some(c) = st.checks.get_mut(&id) else {
+        return;
+    };
+    match result {
+        Ok(r) => {
+            c.status = CheckStatus::Done;
+            c.finished_at_unix_ms = Some(now_ms());
+            c.result = Some(r);
+        }
+        Err(why) => c.fail(why),
+    }
+    app.security.save(c);
 }
 
-async fn ask_agent(
-    app: &Arc<App>,
-    id: &str,
-    prefer: &[String],
-) -> Result<(String, Vec<SiteFacts>), String> {
-    let gone = "Test not found";
-    let (sites, hosts) = app
-        .with_test(id, |t, _| {
-            let env = app.env.public();
-            (
-                targets::of_test(t, &env),
-                crate::server::pinned_hosts(&t.config.target_hosts),
-            )
-        })
-        .ok_or(gone)?;
-    if sites.is_empty() {
-        return Err("No server address that can be checked was found in the script".into());
-    }
-    let hosts = hosts.map_err(|e| format!("{e:#}"))?;
-    let mut agents: Vec<_> = crate::server::list_agents(State(app.clone()))
+/// A server that a load test was aimed at, as a starting point for a check.
+#[derive(Serialize, Clone, Debug)]
+struct Suggestion {
+    /// Origin and page, as it goes into the address field.
+    address: String,
+    /// The address the test pinned the name to.
+    ip: Option<IpAddr>,
+    test_id: String,
+    test_name: String,
+    #[serde(skip)]
+    origin: String,
+    #[serde(skip)]
+    agents: Vec<String>,
+}
+
+fn suggestions(app: &App, test: Option<&str>) -> Vec<Suggestion> {
+    let env = app.env.public();
+    app.recent_tests(|all| {
+        let mut out: Vec<Suggestion> = vec![];
+        let run = |t: &&TestRun| t.report.is_some() && test.is_none_or(|id| t.id == id);
+        for t in all.filter(run).take(RECENT_TESTS) {
+            let pins = crate::server::pinned_hosts(&t.config.target_hosts).unwrap_or_default();
+            for site in targets::of_test(t, &env) {
+                if out.iter().any(|s| s.origin == site.origin) {
+                    continue;
+                }
+                let host = site.host();
+                let used = t.report.iter().flat_map(|r| &r.monitors);
+                out.push(Suggestion {
+                    address: format!("{}{}", site.origin, site.path.as_deref().unwrap_or("")),
+                    ip: pins.iter().find(|(n, _)| *n == host).map(|(_, ip)| *ip),
+                    test_id: t.id.clone(),
+                    test_name: t.name.clone(),
+                    agents: used.map(|m| m.name.clone()).collect(),
+                    origin: site.origin,
+                });
+            }
+        }
+        out.truncate(MAX_SUGGESTIONS);
+        out
+    })
+}
+
+/// Agents that can check right now: id and name.
+async fn ready_agents(app: &Arc<App>) -> Vec<(String, String)> {
+    crate::server::list_agents(State(app.clone()))
         .await
         .0
         .into_iter()
-        .filter(|a| a.approved && a.state == crate::api::AgentState::Ready)
+        .filter(|a| a.approved && a.state == AgentState::Ready)
         .filter(|a| app.discovery.can_check(&a.id))
-        .collect();
-    // One that ran the test: it surely reaches the server.
-    agents.sort_by_key(|a| !prefer.contains(&a.id));
-    let agent = agents.first().ok_or(
-        "No agent can check security right now (it must be connected, idle, up to date and not started with --no-discovery)",
-    )?;
-
-    let check_id = format!(
-        "check-{}-{}",
-        now_ms(),
-        app.security.seq.fetch_add(1, Ordering::Relaxed)
-    );
-    let limit = look::SITE_LIMIT * sites.len() as u32 + Duration::from_secs(10);
-    let (tx, rx) = oneshot::channel();
-    // Together with the look at the tests, so that a test starting right now either is
-    // seen here or finds this check and ends it.
-    let free = app
-        .with_test(id, |_, active| {
-            if !active {
-                app.security.lock().insert(
-                    check_id.clone(),
-                    Waiting {
-                        agent_id: agent.id.clone(),
-                        answer: tx,
-                    },
-                );
-            }
-            !active
-        })
-        .ok_or(gone)?;
-    if !free {
-        return Err(BUSY.into());
-    }
-    let sent = app.send_to_agent(
-        &agent.id,
-        ToAgent::CheckSecurity {
-            request: CheckRequest {
-                check_id: check_id.clone(),
-                sites,
-                hosts,
-            },
-        },
-    );
-    let answer = if sent {
-        tokio::time::timeout(limit, rx).await.ok()
-    } else {
-        None
-    };
-    app.security.lock().remove(&check_id);
-    match answer.and_then(Result::ok) {
-        Some(r) => r.map(|sites| (agent.name.clone(), sites)),
-        None => {
-            app.send_to_agent(&agent.id, ToAgent::CancelSecurity { check_id });
-            Err("The agent didn't respond in time".into())
-        }
-    }
+        .map(|a| (a.id, a.name))
+        .collect()
 }
 
 const BUSY: &str =
     "A load test is running. Check security after it ends so the measurements aren't disturbed";
 
-/// Compact result for the AI tools.
-pub fn for_tool(c: &SecurityCheck) -> Value {
-    json!({
-        "status": c.status, "error": c.error,
-        "servers": c.sites.iter().map(|s| json!({
-            "server": s.origin, "place": s.place, "error": s.error,
-            "parts_checked": s.checked,
-            "worth_checking": s.findings.iter().map(|h| json!({
-                "level": h.level, "about": h.about(), "detail": h.detail,
-            })).collect::<Vec<_>>(),
-            "known_flaws": s.flaws.iter().map(|r| json!({
-                "program": r.name, "version": r.version, "distribution": r.distro, "total": r.total,
-                "used_in_real_attacks": r.exploited, "worst": r.worst, "fixed_in_version": r.fixed_in,
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-        "note": "Settings that were visible from the agent. Not a security audit: no finding doesn't mean safe",
-    })
+/// For the AI tools, which can only read: one check, or the latest ones.
+pub fn for_tool(app: &App, id: Option<&str>) -> Result<Value, String> {
+    let st = app.security.lock();
+    let Some(id) = id else {
+        let list = st.checks.values().rev().take(20);
+        return Ok(json!(list.map(SecurityCheck::summary).collect::<Vec<_>>()));
+    };
+    let c = st.checks.get(id).ok_or("Security check not found")?;
+    let mut v = c.summary();
+    if let Some(r) = &c.result {
+        v["place"] = json!(r.place);
+        v["parts_checked"] = json!(r.checked);
+        v["worth_checking"] = r
+            .findings
+            .iter()
+            .map(|h| json!({ "level": h.level, "about": h.about(), "detail": h.detail }))
+            .collect();
+        v["known_flaws"] = r
+            .flaws
+            .iter()
+            .map(|r| {
+                json!({
+                    "program": r.name, "version": r.version, "distribution": r.distro, "total": r.total,
+                    "used_in_real_attacks": r.exploited, "worst": r.worst, "fixed_in_version": r.fixed_in,
+                })
+            })
+            .collect();
+        v["note"] = json!("Settings that were visible from the agent. Not a security audit: no finding doesn't mean safe");
+    }
+    Ok(v)
 }
 
 // ── HTTP API ───────────────────────────────────────────────────────────
 
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/api/tests/{id}/security", get(get_check).post(post_check))
-        .route("/api/security/targets", post(post_targets))
+        .route("/api/security", get(list_checks).post(post_check))
+        .route("/api/security/options", get(get_options))
+        .route("/api/security/{id}", get(get_check).delete(delete_check))
 }
 
 fn bad(status: StatusCode, msg: &str) -> Response {
     (status, Json(json!({ "error": msg }))).into_response()
 }
 
-fn view(app: &App, id: &str) -> Response {
-    let env = app.env.public();
-    match app.with_test(
-        id,
-        |t, _| json!({ "check": t.security, "targets": origins(&targets::of_test(t, &env)) }),
-    ) {
-        Some(v) => Json(v).into_response(),
-        None => bad(StatusCode::NOT_FOUND, "Test not found"),
-    }
-}
+const NOT_FOUND: &str = "Security check not found";
 
-fn origins(sites: &[Site]) -> Vec<&str> {
-    sites.iter().map(|s| s.origin.as_str()).collect()
+async fn list_checks(State(app): State<Arc<App>>) -> Json<Value> {
+    let st = app.security.lock();
+    let list = st.checks.values().rev().map(SecurityCheck::summary);
+    Json(list.collect())
 }
 
 async fn get_check(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
-    view(&app, &id)
+    match app.security.lock().checks.get(&id) {
+        Some(c) => Json(c).into_response(),
+        None => bad(StatusCode::NOT_FOUND, NOT_FOUND),
+    }
+}
+
+async fn delete_check(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
+    let mut st = app.security.lock();
+    match st.checks.get(&id) {
+        None => bad(StatusCode::NOT_FOUND, NOT_FOUND),
+        Some(c) if c.status == CheckStatus::Running => {
+            bad(StatusCode::CONFLICT, "Wait until the check has ended")
+        }
+        Some(_) => {
+            st.checks.remove(&id);
+            if let Some(d) = &app.security.dir {
+                let _ = std::fs::remove_file(d.join(format!("{id}.json")));
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct OptionsQuery {
+    /// Only the servers of this test.
+    test: Option<String>,
+}
+
+/// What the form offers: servers of recent tests, and who can check right now.
+async fn get_options(State(app): State<Arc<App>>, Query(q): Query<OptionsQuery>) -> Json<Value> {
+    let agents = ready_agents(&app).await;
+    Json(json!({
+        "servers": suggestions(&app, q.test.as_deref()),
+        "agents": agents.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+        "load_test_running": app.idle(|idle| !idle),
+    }))
 }
 
 #[derive(Deserialize)]
 struct CheckBody {
-    /// The person manages these servers or has permission to check them.
+    address: String,
+    /// Connect to this IP instead of looking up the name.
+    #[serde(default)]
+    ip: Option<String>,
+    /// `None`: one that tested this server before, or any.
+    #[serde(default)]
+    agent_id: Option<String>,
+    /// The person manages this server or has permission to check it.
     confirmed: bool,
 }
 
-async fn post_check(
-    State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-    Json(b): Json<CheckBody>,
-) -> Response {
+async fn post_check(State(app): State<Arc<App>>, Json(b): Json<CheckBody>) -> Response {
     if !b.confirmed {
         return bad(
             StatusCode::BAD_REQUEST,
             "Confirm that you manage the server or have permission to check it",
         );
     }
-    let started = app.with_test(&id, |t, active| {
-        if active {
+    let site = match targets::typed(&b.address) {
+        Ok(s) => s,
+        Err(why) => return bad(StatusCode::BAD_REQUEST, why),
+    };
+    let ip = match b.ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => match s.parse::<IpAddr>() {
+            Ok(ip) => Some(ip),
+            Err(_) => return bad(StatusCode::BAD_REQUEST, "The IP address is not valid"),
+        },
+    };
+    let agents = ready_agents(&app).await;
+    let agent = match b.agent_id.filter(|a| !a.is_empty()) {
+        Some(id) => agents.into_iter().find(|a| a.0 == id),
+        None => {
+            // One that tested this server surely reaches it.
+            let known: Vec<String> = suggestions(&app, None)
+                .into_iter()
+                .filter(|s| s.origin == site.origin)
+                .flat_map(|s| s.agents)
+                .collect();
+            agents.into_iter().min_by_key(|a| !known.contains(&a.1))
+        }
+    };
+
+    let (tx, rx) = oneshot::channel();
+    // Together with the look at the tests, so that a test starting right now either is seen
+    // here or finds this check and ends it.
+    let made = app.idle(|idle| {
+        if !idle {
             return Err(BUSY);
         }
-        if t.security.as_ref().is_some_and(SecurityCheck::is_running) {
+        let (agent_id, agent) = agent.ok_or(
+            "No agent can check security right now (it must be connected, idle, up to date and not started with --no-discovery)",
+        )?;
+        let mut st = app.security.lock();
+        if st.checks.values().any(|c| c.status == CheckStatus::Running) {
             return Err("A security check is already running");
         }
-        if !matches!(
-            t.status,
-            TestStatus::Finished | TestStatus::Stopped | TestStatus::Failed
-        ) {
-            return Err("Run the test first");
-        }
-        t.security = Some(SecurityCheck::running());
-        let used = t.report.iter().flat_map(|r| &r.monitors);
-        Ok(used.map(|m| m.name.clone()).collect::<Vec<_>>())
+        st.seq += 1;
+        let c = SecurityCheck {
+            id: format!("{}-{}", now_ms(), st.seq),
+            site,
+            ip,
+            status: CheckStatus::Running,
+            started_at_unix_ms: now_ms(),
+            finished_at_unix_ms: None,
+            agent,
+            error: None,
+            result: None,
+        };
+        st.waiting = Some(Waiting {
+            check_id: c.id.clone(),
+            agent_id: agent_id.clone(),
+            answer: tx,
+        });
+        st.checks.insert(c.id.clone(), c.clone());
+        app.security.save(&c);
+        Ok((agent_id, c))
     });
-    match started {
-        None => bad(StatusCode::NOT_FOUND, "Test not found"),
-        Some(Err(why)) => bad(StatusCode::CONFLICT, why),
-        Some(Ok(agents)) => {
-            tokio::spawn(run(app.clone(), id.clone(), agents));
-            view(&app, &id)
-        }
+    let (agent_id, c) = match made {
+        Ok(x) => x,
+        Err(why) => return bad(StatusCode::CONFLICT, why),
+    };
+    let request = CheckRequest {
+        check_id: c.id.clone(),
+        site: c.site.clone(),
+        ip: c.ip,
+    };
+    if !app.send_to_agent(&agent_id, ToAgent::CheckSecurity { request }) {
+        app.security.agent_gone(&agent_id);
     }
+    tokio::spawn(finish(app.clone(), c.id.clone(), agent_id, rx));
+    Json(c).into_response()
 }
 
-#[derive(Deserialize)]
-struct TargetsBody {
-    content: String,
-    #[serde(default)]
-    env: Vec<EnvVar>,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Which servers a check after a test with this script would look at.
-async fn post_targets(State(app): State<Arc<App>>, Json(b): Json<TargetsBody>) -> Json<Value> {
-    let sites = targets::of_script(&b.content, &b.env, &app.env.public());
-    Json(json!({ "targets": origins(&sites) }))
+    /// Checks outlive a restart, and one that was running then has failed.
+    #[test]
+    fn a_restart_ends_a_running_check() {
+        let dir = std::env::temp_dir().join(format!("sgrinder-security-{}", std::process::id()));
+        let c = SecurityCheck {
+            id: "1-1".into(),
+            site: targets::typed("https://shop.test").unwrap(),
+            ip: None,
+            status: CheckStatus::Running,
+            started_at_unix_ms: 1,
+            finished_at_unix_ms: None,
+            agent: "a".into(),
+            error: None,
+            result: None,
+        };
+        Checks::open(Some(&dir)).save(&c);
+        for _ in 0..2 {
+            let again = Checks::open(Some(&dir));
+            let c = again.lock().checks["1-1"].clone();
+            assert_eq!(c.status, CheckStatus::Failed);
+            assert_eq!(c.site.origin, "https://shop.test");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

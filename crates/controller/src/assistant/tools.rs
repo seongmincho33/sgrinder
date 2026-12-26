@@ -71,6 +71,14 @@ pub fn definitions() -> Value {
             }
         },
         {
+            "name": "get_security_checks",
+            "description": "Reads security checks, which are separate from load tests: open ports, encryption, web settings and old versions of a server. Without check_id it lists the latest 20, with it it returns what was found. Only a person can start a check, on the Security page.",
+            "input_schema": {
+                "type": "object",
+                "properties": { "check_id": {"type": "string"} }
+            }
+        },
+        {
             "name": "stop_test",
             "description": "Stops a running test or cancels a scheduled one. It only reduces load, so it runs right away without confirmation. Use it when the user asks to stop or the target server looks at risk.",
             "input_schema": {
@@ -333,8 +341,6 @@ fn create_config(c: &CreateIn, script_options: Option<&TestOptions>) -> TestConf
         load_model: LoadModel::Vusers,
         rate: None,
         env: vec![],
-        // Only a person can say that the server may be checked.
-        security_check: false,
     }
 }
 
@@ -569,6 +575,14 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                 .0;
             Ok(test_view(&t, i.include_timeline, i.include_script))
         }
+        "get_security_checks" => {
+            #[derive(Deserialize)]
+            struct In {
+                check_id: Option<String>,
+            }
+            let i: In = parse(input)?;
+            crate::security::for_tool(app, i.check_id.as_deref())
+        }
         "get_live_stats" => {
             let i: TestIdIn = parse(input)?;
             let n = i.last_seconds.unwrap_or(15).clamp(1, 120);
@@ -743,9 +757,6 @@ fn test_view(t: &TestRun, timeline: bool, script: bool) -> Value {
                 v["timeline_note"] = json!(format!("Reduced to {step}-second intervals"));
             }
         }
-    }
-    if let Some(c) = &t.security {
-        v["security_check"] = crate::security::for_tool(c);
     }
     if script {
         v["script"] = json!(t.script);

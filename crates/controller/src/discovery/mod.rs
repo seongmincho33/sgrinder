@@ -78,7 +78,7 @@ pub enum AgentEvent {
         /// Addresses of the computer the agent runs on. `None`: an agent too old to scan it.
         #[serde(default)]
         computer: Option<Vec<String>>,
-        /// Can check the security of a tested server.
+        /// Can check the security of a server.
         #[serde(default)]
         can_check: bool,
     },
@@ -380,7 +380,7 @@ impl Discovery {
         st
     }
 
-    /// Whether an agent can check the security of a tested server, and agreed to.
+    /// Whether an agent can check the security of a server, and agreed to.
     pub(crate) fn can_check(&self, agent_id: &str) -> bool {
         let st = self.lock();
         st.agents

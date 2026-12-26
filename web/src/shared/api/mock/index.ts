@@ -15,8 +15,9 @@ import type {
 } from '../types'
 import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
 import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
+import { isActive } from '../types'
 import { Simulator } from './simulator'
-import { securityState, startCheck, targetsOf } from './security'
+import { securityDelete, securityGet, securityList, securityOptions, securityStart } from './security'
 
 interface Entry {
   run: TestRun
@@ -152,7 +153,6 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     e.run.report = e.sim.report()
     if (e.sim.endReason === 'slo_breach') e.run.logs.push({ at_unix_ms: Date.now(), level: 'warn', source: 'controller', message: `Stopping automatically because a goal was missed: ${e.sim.abortReason}` })
     setStatus(e, e.sim.endReason === 'duration' || e.sim.endReason === 'iterations' ? 'finished' : 'stopped')
-    if (e.run.config.security_check && e.run.status === 'finished') startCheck(e.run)
     emit(e, { type: 'report', report: e.run.report })
   }
 
@@ -494,18 +494,24 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
       }
     },
+    async listSecurity() {
+      await delay()
+      return securityList()
+    },
     async getSecurity(id) {
       await delay()
-      return securityState(get(id).run)
+      return securityGet(id)
     },
-    async checkSecurity(id) {
+    async securityOptions(test) {
+      const runs = [...tests.values()].map((e) => e.run).filter((r) => r.report && (!test || r.id === test))
+      return securityOptions(runs, [...tests.values()].some((e) => isActive(e.run.status)))
+    },
+    async startSecurity(r) {
       await delay()
-      const { run } = get(id)
-      startCheck(run)
-      return securityState(run)
+      return securityStart(r)
     },
-    async securityTargets(content) {
-      return targetsOf(content)
+    async deleteSecurity(id) {
+      securityDelete(id)
     },
     subscribe(id, h) {
       let closed = false

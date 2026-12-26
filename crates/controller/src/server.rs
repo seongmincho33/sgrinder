@@ -304,7 +304,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         own_url: OnceLock::new(),
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
-        security: Default::default(),
+        security: crate::security::Checks::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
         agent_key,
@@ -395,10 +395,6 @@ fn load_tests(dir: Option<&PathBuf>) -> (BTreeMap<String, TestEntry>, Vec<(Strin
                 if let Some(why) = missed {
                     run.status = TestStatus::Failed;
                     run.error = Some(why.into());
-                    save(dir, &run);
-                }
-                if let Some(c) = run.security.as_mut().filter(|c| c.is_running()) {
-                    c.fail("Interrupted because the controller restarted");
                     save(dir, &run);
                 }
                 let timeline = run.report.as_ref().map(|r| r.timeline.clone());
@@ -714,7 +710,6 @@ pub(crate) async fn create_test(
         logs: vec![],
         baseline: false,
         data_files,
-        security: None,
     };
     let cancel = CancelToken::new();
     st.tests.insert(
@@ -1346,7 +1341,6 @@ async fn drive(
     }
 
     finish(&app, &id, &opts);
-    crate::security::after_test(app, id, agent_ids).await;
 }
 
 /// Turns everything agents sent since the last sample into one tick.
@@ -1682,11 +1676,6 @@ fn finish(app: &App, id: &str, opts: &Options) {
     } else {
         (TestStatus::Finished, None)
     };
-    // Only after a normal end: a server that broke down, or that someone wanted left alone,
-    // doesn't get more requests.
-    if e.run.config.security_check && status == TestStatus::Finished {
-        e.run.security = Some(crate::security::SecurityCheck::running());
-    }
     set_status(e, status, err);
     emit(
         e,
@@ -2310,25 +2299,24 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
 // ── read access for the assistant ──────────────────────────────────────
 
 impl App {
-    /// Sends a message to a connected agent. False if it is not connected.
-    /// A test, and whether any test is running, seen at the same moment.
-    pub(crate) fn with_test<T>(
-        &self,
-        id: &str,
-        f: impl FnOnce(&mut TestRun, bool) -> T,
-    ) -> Option<T> {
-        let mut st = self.lock();
-        let active = st.tests.values().any(|e| e.run.status.is_active());
-        st.tests.get_mut(id).map(|e| f(&mut e.run, active))
-    }
-
-    pub(crate) fn save_test(&self, id: &str) {
+    /// Runs `f`, told whether no test is active, while no test can start.
+    pub(crate) fn idle<T>(&self, f: impl FnOnce(bool) -> T) -> T {
         let st = self.lock();
-        if let Some(e) = st.tests.get(id) {
-            persist(self, &e.run);
-        }
+        f(!st.tests.values().any(|e| e.run.status.is_active()))
     }
 
+    /// Newest first.
+    pub(crate) fn recent_tests<T>(
+        &self,
+        f: impl FnOnce(&mut dyn Iterator<Item = &TestRun>) -> T,
+    ) -> T {
+        let st = self.lock();
+        let mut all: Vec<&TestRun> = st.tests.values().map(|e| &e.run).collect();
+        all.sort_by_key(|r| std::cmp::Reverse(r.created_at_unix_ms));
+        f(&mut all.into_iter())
+    }
+
+    /// Sends a message to a connected agent. False if it is not connected.
     pub(crate) fn send_to_agent(&self, id: &str, m: ToAgent) -> bool {
         let st = self.lock();
         st.agents

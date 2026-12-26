@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { SecuritySite } from '@/shared/api'
+import type { SecurityResult } from '@/shared/api'
 import { partState } from './parts'
 
-const site = (over: Partial<SecuritySite>): SecuritySite => ({
-  origin: 'http://a.test', address: '10.0.1.7', place: 'private', error: null, findings: [], flaws: [],
+const site = (over: Partial<SecurityResult>): SecurityResult => ({
+  address: '10.0.1.7', place: 'private', findings: [], flaws: [],
   checked: { doors: true, encryption: true, web: true, version: true }, ...over,
 })
 

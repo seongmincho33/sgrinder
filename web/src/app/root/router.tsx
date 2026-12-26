@@ -8,6 +8,7 @@ import { ScriptEditPage } from '@/pages/script-edit'
 import { AgentsPage } from '@/pages/agents'
 import { AgentDetailPage } from '@/pages/agent-detail'
 import { DiscoverPage } from '@/pages/discover'
+import { SecurityCheckPage, SecurityPage } from '@/pages/security'
 import { GlossaryPage } from '@/pages/term-index'
 import { SettingsPage } from '@/pages/settings'
 import { ComparePage } from '@/pages/compare'
@@ -23,6 +24,8 @@ export const router = createBrowserRouter([
       { path: '/tests/:id', element: <TestDetailPage /> },
       { path: '/tests/:id/edit', element: <EditTestPage /> },
       { path: '/compare', element: <ComparePage /> },
+      { path: '/security', element: <SecurityPage /> },
+      { path: '/security/:id', element: <SecurityCheckPage /> },
       { path: '/scripts', element: <ScriptsPage /> },
       { path: '/scripts/edit', element: <ScriptEditPage /> },
       { path: '/agents', element: <AgentsPage /> },

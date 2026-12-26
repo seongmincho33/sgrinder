@@ -1,5 +1,3 @@
-import type { SecurityCheck } from './security'
-
 // Follows the structures and field names that the engine (crates/engine) produces.
 // Defined in the engine: Tick, Report in runner.rs / LatencySummary in stats.rs / Options in options.rs.
 
@@ -273,8 +271,6 @@ export interface TestConfig {
   /** Iterations started per second by all agents together (load_model = 'rate') */
   rate?: number | null
   env?: EnvVar[]
-  /** Check the security of the tested servers after the load. Only a person sets it: it says that they manage them or have permission */
-  security_check?: boolean
 }
 
 /** One test managed by the control API. */
@@ -304,7 +300,6 @@ export interface TestRun {
   /** The baseline run that other runs of the same script are compared with */
   baseline?: boolean
   data_files?: DataFileRef[]
-  security?: SecurityCheck | null
 }
 
 /** Summary for the list, so that the whole report (with its timeline) is not downloaded every time. */

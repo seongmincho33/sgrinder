@@ -42,12 +42,12 @@ fn is_login(c: &CookieFacts) -> bool {
 pub fn judge(f: &SiteFacts, list: &FlawList, now: u64) -> SiteResult {
     let mut out: Vec<Hint> = vec![];
     let mut add = |id, level, detail: Option<String>| out.push(Hint { id, level, detail });
-    let public = f.place == Some(Place::Public);
+    let public = f.place == Place::Public;
     let check_if = |yes: bool| if yes { Level::Check } else { Level::Note };
 
     // Between containers these are normal, and on one's own computer a firewall may be in
     // the way for everyone else.
-    let level = check_if(f.place == Some(Place::Private));
+    let level = check_if(f.place == Place::Private);
     let mut doors: Vec<(HintId, Vec<String>)> = vec![];
     for (id, name) in f.doors.iter().flatten().map(|p| {
         let (id, name) = door(*p);
@@ -157,10 +157,8 @@ pub fn judge(f: &SiteFacts, list: &FlawList, now: u64) -> SiteResult {
     }
     out.sort_by_key(|h| h.level != Level::Check);
     SiteResult {
-        origin: f.origin.clone(),
-        address: f.address.clone(),
+        address: f.address.to_string(),
         place: f.place,
-        error: f.error.clone(),
         checked: Checked {
             doors: f.doors.is_some(),
             encryption: f.tls.is_some() || f.web.is_some(),
@@ -182,7 +180,7 @@ mod tests {
     fn found(over: serde_json::Value) -> Vec<(HintId, Level, String)> {
         let mut v = json!({
             "origin": "https://shop.test", "address": "10.0.1.7", "place": "private",
-            "error": null, "doors": [], "https": true, "service": null,
+            "doors": [], "https": true, "service": null,
             "tls": { "version": "TLSv1.3", "old": [], "valid": [NOW as i64 - 60 * DAY, NOW as i64 + 300 * DAY], "trust": "ok" },
             "web": { "status": 200, "html": true, "hsts": true, "nosniff": true, "csp": true, "framing": true, "cookies": [] },
         });

@@ -1,7 +1,7 @@
-import type { HintId, SecurityCheck, SecuritySite } from '@/shared/api'
-import type { MessageKey } from '@/shared/i18n'
+import type { HintId, SecurityResult } from '@/shared/api'
+import { tx, type MessageKey } from '@/shared/i18n'
 
-export type Part = keyof SecuritySite['checked']
+export type Part = keyof SecurityResult['checked']
 
 export const PARTS: [Part, MessageKey][] = [
   ['doors', 'security.partDoors'],
@@ -35,7 +35,7 @@ const PART_OF: Record<HintId, Part> = {
 export type PartState = { state: 'check' | 'note'; n: number } | { state: 'none' } | { state: 'skipped'; why: MessageKey }
 
 /** What to say about one part. "Nothing noticed" only when it was really looked at */
-export function partState(s: SecuritySite, part: Part): PartState {
+export function partState(s: SecurityResult, part: Part): PartState {
   const found = s.findings.filter((f) => PART_OF[f.id] === part)
   if (found.length) return { state: found.some((f) => f.level === 'check') ? 'check' : 'note', n: found.length }
   if (s.checked[part]) return { state: 'none' }
@@ -43,5 +43,14 @@ export function partState(s: SecuritySite, part: Part): PartState {
   return { state: 'skipped', why: part === 'version' ? 'security.versionUnknown' : part === 'web' ? 'security.webSkipped' : 'security.noAnswer' }
 }
 
-export const countFindings = (c: SecurityCheck) => c.sites.reduce((n, s) => n + s.findings.length, 0)
-export const nothingLookedAt = (c: SecurityCheck) => c.sites.every((s) => !!s.error)
+/** "5 to check · 3 good to know". Empty without findings */
+export const countText = (check: number, note: number) =>
+  [check > 0 && tx('security.toCheck', { n: check }), note > 0 && tx('security.toKnow', { n: note })].filter(Boolean).join(' · ')
+
+/** Name and explanation of each part, for people who never ran a check */
+export const ABOUT: [MessageKey, MessageKey][] = [
+  ['security.partDoors', 'security.aboutDoors'],
+  ['security.partEncryption', 'security.aboutEncryption'],
+  ['security.partWeb', 'security.aboutWeb'],
+  ['security.partVersion', 'security.aboutVersion'],
+]
