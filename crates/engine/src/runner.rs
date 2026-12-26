@@ -282,6 +282,7 @@ pub async fn run_with_intervals(
     };
 
     // Step 1: graceful stop.
+    shared.stopping.store(true, Ordering::Relaxed);
     stop.cancel();
     let graceful = tokio::time::timeout(opts.graceful_stop, async {
         while vusers.join_next().await.is_some() {}
@@ -376,7 +377,7 @@ async fn vuser_loop(
     }
     init_gate.succeeded();
     let mut it: u64 = 0;
-    while !stop.is_cancelled() {
+    while !shared.stopping.load(Ordering::Relaxed) {
         if iterations.is_some_and(|n| it >= n) {
             break;
         }

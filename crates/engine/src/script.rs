@@ -15,10 +15,11 @@
 //! end
 //! ```
 
-use crate::http::{parse_method, Call, Client, Reply, Session};
+use crate::http::{parse_method, Call, Client, Failure, Reply, Session};
 use crate::options::{parse_duration, Options};
 use crate::stats::{ErrorSample, Recorder, Sample, BODY_LIMIT};
 use anyhow::{anyhow, Context, Result};
+use bstr::BStr;
 use bytes::Bytes;
 use hyper::Method;
 use mlua::{
@@ -92,6 +93,9 @@ pub struct Shared {
     pub recorder: Arc<Recorder>,
     pub client: Client,
     pub default_timeout: Duration,
+    /// Set when no new iterations may start. Vusers check this before every iteration, so
+    /// it is not a `CancellationToken`, whose check takes a lock shared by all of them.
+    pub stopping: AtomicBool,
     /// Set when the graceful-stop window is over; running Lua code is interrupted.
     pub hard_stop: AtomicBool,
     pub senv: ScriptEnv,
@@ -108,6 +112,7 @@ impl Shared {
             recorder,
             client: Client::new(opts)?,
             default_timeout: opts.timeout,
+            stopping: AtomicBool::new(false),
             hard_stop: AtomicBool::new(false),
             senv,
             datasets: Mutex::new(HashMap::new()),
@@ -268,7 +273,7 @@ struct Vuser {
     id: u64,
     shared: Arc<Shared>,
     http: Session,
-    /// The operation the script is waiting for, see [`Vm::call`].
+    /// The operation the script is waiting for, see [`Vm::drive`].
     waiting: Mutex<Option<Wait>>,
 }
 
@@ -291,16 +296,9 @@ struct HttpRequest {
     discard_body: bool,
 }
 
-/// What an HTTP call hands back to the script, in the order `respond` in [`API`] takes it:
+/// What an HTTP call hands back to the script, in the order `send` in [`API`] takes it:
 /// duration_ms, status, headers, body, size, error.
-type HttpResult = (
-    f64,
-    u16,
-    Table,
-    Option<mlua::LuaString>,
-    usize,
-    Option<String>,
-);
+type HttpResult<'a> = (f64, u16, Table, Option<&'a BStr>, usize, Option<String>);
 
 /// Reads the `options` table from a script without running any vuser code.
 pub fn read_options(source: &str, chunk_name: &str) -> Result<Options> {
@@ -499,11 +497,12 @@ pub struct Vm {
     coroutine: Option<mlua::Thread>,
 }
 
-/// What a coroutine yields when an iteration is over. Only its address matters; scripts
-/// cannot create this value, so they cannot fake it.
-fn done() -> LightUserData {
-    static DONE: u8 = 0;
-    LightUserData(std::ptr::from_ref(&DONE).cast_mut().cast())
+/// What a coroutine yields when it has something to wait for, and when an iteration is
+/// over. Only the addresses matter; scripts cannot create these values, so they cannot
+/// fake them.
+fn signals() -> [LightUserData; 2] {
+    static SIGNALS: [u8; 2] = [0; 2];
+    [0, 1].map(|i| LightUserData(std::ptr::from_ref(&SIGNALS[i]).cast_mut().cast()))
 }
 
 impl Vm {
@@ -540,19 +539,20 @@ impl Vm {
     /// only when there is something for the script to do, not on every wake-up of the
     /// task.
     async fn drive(&self, co: &mlua::Thread, args: impl IntoLuaMulti) -> mlua::Result<()> {
+        let [_, done] = signals();
         self.vuser.take_wait();
         let mut yielded: Value = co.resume(args)?;
         loop {
             yielded = match self.vuser.take_wait() {
                 Some(Wait::Http(req)) => {
-                    let result = self.vuser.http(&self.lua, req).await?;
-                    co.resume(result)?
+                    let (elapsed, outcome) = self.vuser.send(&req).await;
+                    co.resume(self.vuser.finish(&self.lua, &req, elapsed, &outcome)?)?
                 }
                 Some(Wait::Sleep(d)) => {
                     tokio::time::sleep(d).await;
                     co.resume(())?
                 }
-                None if matches!(yielded, Value::LightUserData(p) if p == done()) => {
+                None if matches!(yielded, Value::LightUserData(p) if p == done) => {
                     return Ok(());
                 }
                 // The script itself called `coroutine.yield()` outside of any coroutine
@@ -568,23 +568,15 @@ impl Vm {
 
 /// The Lua side of the API functions that wait. They run in the script's coroutine:
 /// `http_start` and `sleep_start` check the arguments and note what to wait for, then
-/// `yield` hands control to [`Vm::call`].
+/// `yield` hands control to [`Vm::drive`].
 ///
 /// A script may call these functions inside a coroutine of its own. The yield then
 /// arrives at the script's `coroutine.resume`, so `resume` and `wrap` are replaced with
 /// versions that pass it on to the vuser's coroutine.
 const API: &str = r#"
-local http_start, sleep_start, DONE = ...
-local WAIT = {}
+local http_start, sleep_start, WAIT, DONE = ...
 local yield, resume, create = coroutine.yield, coroutine.resume, coroutine.create
 local error, type, pack, unpack = error, type, table.pack, table.unpack
-
-local function respond(url, method, name, ms, status, headers, body, size, err)
-  return {
-    status = status, ok = status ~= 0 and status < 400, body = body, headers = headers,
-    duration_ms = ms, size = size, error = err, name = name, method = method, url = url,
-  }
-end
 
 local function send(method, url, body, opts)
   local name
@@ -597,7 +589,11 @@ local function send(method, url, body, opts)
   else
     error("http: options must be a table, got " .. type(opts), 3)
   end
-  return respond(url, method, name, yield(WAIT))
+  local ms, status, headers, body, size, err = yield(WAIT)
+  return {
+    status = status, ok = status ~= 0 and status < 400, body = body, headers = headers,
+    duration_ms = ms, size = size, error = err, name = name, method = method, url = url,
+  }
 end
 
 http = {
@@ -748,10 +744,11 @@ fn install_api(lua: &Lua, vuser: Arc<Vuser>) -> mlua::Result<mlua::Function> {
         )));
         Ok(())
     })?;
-    let iterate = lua
-        .load(API)
-        .set_name("=sgrinder")
-        .call((http_start, sleep_start, done()))?;
+    let [wait, done] = signals();
+    let iterate =
+        lua.load(API)
+            .set_name("=sgrinder")
+            .call((http_start, sleep_start, wait, done))?;
 
     // check(condition, name, res?) -> condition as boolean. When it fails and the
     // response is given, the response is kept as an error sample.
@@ -904,17 +901,26 @@ impl Vuser {
         *self.waiting.lock().unwrap_or_else(|p| p.into_inner()) = Some(w);
     }
 
-    /// Sends the request, records the outcome and prepares the result for the script.
-    async fn http(&self, lua: &Lua, req: HttpRequest) -> mlua::Result<HttpResult> {
-        let sh = &*self.shared;
+    async fn send(&self, req: &HttpRequest) -> (Duration, Result<Reply, Failure>) {
         let call = Call {
-            method: req.verb,
+            method: req.verb.clone(),
             url: &req.url,
             headers: &req.headers,
             body: req.body.clone(),
             timeout: req.timeout,
         };
-        let (elapsed, outcome) = sh.client.send(&self.http, call).await;
+        self.shared.client.send(&self.http, call).await
+    }
+
+    /// Records the outcome and prepares the result for the script.
+    fn finish<'a>(
+        &self,
+        lua: &Lua,
+        req: &HttpRequest,
+        elapsed: Duration,
+        outcome: &'a Result<Reply, Failure>,
+    ) -> mlua::Result<HttpResult<'a>> {
+        let sh = &*self.shared;
         let latency_us = elapsed.as_micros() as u64;
         let duration_ms = elapsed.as_secs_f64() * 1000.0;
         // Everything an error sample needs except what the response adds.
@@ -943,7 +949,7 @@ impl Vuser {
                 let error = (status >= 400).then(|| format!("HTTP {status}"));
                 if let Some(error) = &error {
                     sh.recorder.error_sample(&req.name, error, || ErrorSample {
-                        response_headers: mask_headers(&sh.senv, &header_pairs(&reply)),
+                        response_headers: mask_headers(&sh.senv, &header_pairs(reply)),
                         response_body: clip_body(&sh.senv, body),
                         response_bytes: body.len() as u64,
                         ..sample(status, error)
@@ -964,11 +970,7 @@ impl Vuser {
                         .headers()
                         .map(|(k, v)| (k, String::from_utf8_lossy(v))),
                 )?;
-                let text = if req.discard_body {
-                    None
-                } else {
-                    Some(lua.create_string(body)?)
-                };
+                let text = (!req.discard_body).then(|| BStr::new(body));
                 Ok((duration_ms, status, headers, text, body.len(), None))
             }
             Err(e) => {
@@ -987,8 +989,8 @@ impl Vuser {
                     },
                 );
                 let error = format!("{}: {}", e.kind, e.detail);
-                let (headers, body) = (lua.create_table()?, lua.create_string("")?);
-                Ok((duration_ms, 0, headers, Some(body), 0, Some(error)))
+                let body = Some(BStr::new(""));
+                Ok((duration_ms, 0, lua.create_table()?, body, 0, Some(error)))
             }
         }
     }

@@ -26,6 +26,7 @@ hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "client-pr
 tower-service = "0.3"
 http-body-util = "0.1"
 bytes = "1"
+bstr = "1"
 
 [profile.release]
 lto = "fat"
