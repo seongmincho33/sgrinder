@@ -6,7 +6,15 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
-Nothing has been released yet. The first release will be 0.1.0. What sgrinder can do today is in the [README](README.md).
+## 0.1.0 - 2026-12-26
+
+The first release. What sgrinder can do is in the [README](README.md). The lists below matter only if you built sgrinder from source before this release.
+
+### Known limits
+
+- The web UI has no login. By default only your own machine can open it.
+- Finding hidden devices on the network map has not been tested on real macOS and Windows machines.
+- The programs are not signed. If you download an archive with a browser instead of the installer, macOS or Windows may warn you.
 
 ### Security
 

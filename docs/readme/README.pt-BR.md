@@ -37,7 +37,27 @@ Estes números são do commit `2d35631` do sgrinder, compilado da mesma forma qu
 
 ## Início rápido
 
-### Interface web com Docker
+### Instale e comece
+
+Linux ou macOS:
+
+```bash
+curl -fsSL https://github.com/seongmincho33/sgrinder/releases/latest/download/install.sh | sh
+sgrinder start
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/seongmincho33/sgrinder/releases/latest/download/install.ps1 | iex
+sgrinder start
+```
+
+A interface web abre em <http://localhost:7777> com um agente pronto para uso. Só o seu próprio computador tem acesso. A instalação não exige permissão de administrador. Se `sgrinder` não for encontrado, abra um novo terminal ou siga a dica exibida pelo instalador.
+
+É seu primeiro teste de carga? Clique em **Começar o tutorial** na página inicial. Ele guia você em cerca de 5 minutos e não precisa de chave de API.
+
+### Vários agentes com Docker
 
 Você precisa do Docker com Compose.
 
@@ -49,23 +69,26 @@ docker compose --profile demo up -d --build --scale agent=3
 
 Abra <http://localhost:7777>, crie um teste com o script `examples/basic.lua` e inicie. O perfil demo inclui um servidor de prática, então você pode experimentar tudo sem tocar em um sistema real.
 
-É seu primeiro teste de carga? Clique em **Começar o tutorial** na página inicial. Ele guia você em cerca de 5 minutos e não precisa de chave de API.
-
 O controlador ainda não tem login. Deixe a porta 7777 acessível apenas em uma rede confiável.
 
 ### Linha de comando
 
-Você precisa do [Rust](https://rustup.rs) e de um compilador C. Neste exemplo, o primeiro terminal inicia um servidor de prática e o segundo o testa com 200 usuários virtuais por um minuto.
+Instale o sgrinder como mostrado acima e salve isto como `first.lua`:
+
+```lua
+function run()
+  http.get("http://127.0.0.1:8080/")
+end
+```
+
+Depois, inicie um servidor de prática em um terminal e teste-o a partir de outro com 200 usuários virtuais por um minuto:
 
 ```bash
-cargo build --release
-
-# Terminal 1: a practice server
-./target/release/sgrinder target
-
-# Terminal 2: 200 virtual users for one minute
-./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+sgrinder target                                  # terminal 1
+sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
+
+Para compilar a partir do código-fonte, você precisa do [Rust](https://rustup.rs) e de um compilador C: `cargo build --release`.
 
 ## Escreva um teste
 
@@ -91,7 +114,7 @@ end
 ```
 
 ```bash
-./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+sgrinder run login.lua -e BASE_URL=https://staging.example.com
 ```
 
 Adicione `--rate 500` para iniciar 500 iterações por segundo, por mais lento que o servidor fique. Veja a [referência de scripts (em inglês)](../guide.md#scripts-lua-54).
