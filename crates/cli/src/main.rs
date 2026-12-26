@@ -36,7 +36,7 @@ enum Cmd {
     Serve {
         #[arg(long, env = "SGRINDER_LISTEN", default_value = "127.0.0.1:7777")]
         listen: SocketAddr,
-        /// Built web UI to serve (web/dist).
+        /// Built web UI to serve (default: the `web` folder next to this program, if any).
         #[arg(long, env = "SGRINDER_WEB_DIR")]
         web_dir: Option<PathBuf>,
         /// Directory for scripts and test results. Without it nothing survives a restart.
@@ -164,7 +164,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
         } => {
             sgrinder_controller::server::serve(sgrinder_controller::server::ServeConfig {
                 listen,
-                web_dir,
+                web_dir: web_dir.or_else(bundled_web_dir),
                 data_dir,
                 require_approval,
             })
@@ -200,6 +200,12 @@ async fn real_main(cli: Cli) -> Result<i32> {
             Ok(0)
         }
     }
+}
+
+/// Release archives ship the web UI in `web/` beside the program.
+fn bundled_web_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("web");
+    dir.join("index.html").is_file().then_some(dir)
 }
 
 fn load(path: &PathBuf) -> Result<(String, String)> {
