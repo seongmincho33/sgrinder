@@ -39,7 +39,7 @@ npm run dev:engine   # 실제 엔진 컨트롤 API(기본 127.0.0.1:7777)에 붙
 | `/scripts/edit` 편집 | Lua 편집기, 커밋 메시지와 저장(리비전 증가), 리비전 보기·되돌리기, 검증(vuser 1명으로 한 번 실행한 로그), 이 스크립트로 테스트 |
 | `/agents` 에이전트 | 상태, IP·포트, 리전, 버전(업데이트 필요 표시), CPU·메모리·네트워크, 실행 중인 테스트, 승인, 중지, 새로고침 간격 |
 | `/settings` 설정 | 스크립트 변수·비밀값(`env.NAME`), Claude API 키(확인 후 컨트롤러에 암호화 저장, 끝 4자리만 표시)·모델(Sonnet 5.5 기본, 목록에서 고르거나 모델 ID 직접 입력), AI 도우미 안전 장치 설명 |
-| 모든 화면 | 오른쪽 아래 AI 도우미: 현재 화면·테스트를 함께 보내는 채팅, 화면별 추천 질문, 도구 실행 표시, 트래픽을 보내는 작업의 승인 카드(대상 서버, 규모, 허가 확인 체크) |
+| 모든 화면 | 오른쪽 아래 AI 도우미: 현재 화면·테스트를 함께 보내는 채팅, 화면별 추천 질문, 도구 실행 표시, 트래픽을 보내는 작업의 승인 카드(대상 서버, 규모, 허가 확인 체크), 화면의 입력칸 바꾸기와 되돌리기, 화면 요소와 차트 구간 짚기 |
 | 모든 화면 (튜토리얼) | `/?tutorial=1` 로 시작하는 8단계 안내 카드(`features/tutorial`). 단계에 맞는 화면으로 옮기고, `data-ui` 이름이 붙은 요소에 테두리를 두르고, 사용자가 직접 누른 결과를 보고 설명을 바꿈. 진행 상태는 localStorage `sgrinder.tutorial.v1`. API 키 불필요 |
 | `/agents/:id` | 에이전트 정보와 최근 5분 CPU·메모리·네트워크 차트 |
 
@@ -157,9 +157,11 @@ src/
 
 대화(`messages`, Claude Messages API 형식)는 브라우저가 들고 있다가 매번 통째로 보냅니다. 컨트롤러는 대화 상태를 갖지 않고, 키를 붙여 Claude 에 스트리밍으로 묻고, 도구를 자기 API 로 실행해서 결과를 이어 붙입니다. `context` 는 지금 화면(`path`, `title`, `test_id`, `script_path`, `agent_id`)으로, 사용자 메시지 앞에 `<page_context>` 로 붙습니다.
 
-스트림의 줄마다 JSON 하나: `text`·`thinking`(조각), `tool_start`(`id`, `name`, `input`), `tool_end`(`id`, `name`, `ok`, `summary`), `confirm`(`items`), `notice`, `error`, 마지막에 `done`(`messages`, `pending`, `model`).
+스트림의 줄마다 JSON 하나: `text`·`thinking`(조각), `tool_start`(`id`, `name`, `input`), `tool_end`(`id`, `name`, `ok`, `summary`), `confirm`(`items`), `screen`(`calls`), `notice`, `error`, 마지막에 `done`(`messages`, `pending`, `model`).
 
 트래픽을 보내는 도구(`save_script`, `validate_script`, `create_test`)를 Claude 가 부르면 실행하지 않고 `confirm` 으로 승인 카드(`title`, `details`, 스크립트에서 읽은 `targets`·`new_targets`, `warnings`, `script`)를 보낸 뒤 `pending: true` 로 끝냅니다. 사용자가 고르면 `decisions: [{ id, approved }]` 로 다시 보내고, 승인된 것만 실행됩니다. 결정 없이 새 메시지를 보내면 그 작업은 실행되지 않은 것으로 Claude 에 알립니다. 조회 도구와 `stop_test` 는 바로 실행합니다.
+
+화면을 다루는 도구(`read_screen`, `open_page`, `set_fields`, `press`, `point_at`, `undo_changes`)는 브라우저가 실행합니다. 컨트롤러는 `screen` 이벤트로 `calls: [{ id, name, input }]` 를 보내고 `pending: true` 로 끝내며, 브라우저는 실행한 뒤 `screen_results: [{ id, ok, content }]` 를 붙여 다시 요청합니다. 외부 AI(MCP)에는 내보내지 않습니다.
 
 ### WebSocket 메시지
 
@@ -194,6 +196,17 @@ src/
 - 내용: 글은 `src/shared/i18n/locales/<언어>/terms.ts`, 분류와 "함께 보기"는 `src/shared/glossary/terms.ts`. 본문에서 `[[id]]` 나 `[[id|표시 문구]]` 로 다른 용어를 링크합니다. 링크가 모두 실제 용어를 가리키는지 테스트가 확인합니다.
 - 사용: `<Term id="tps">TPS</Term>` (`@/shared/ui`).
 - `/glossary` 에서 전체 목록과 검색, 헤더의 "용어 도움말" 버튼으로 켜고 끕니다(localStorage `sgrinder.hints`).
+
+## AI 가 다루는 화면 요소 (`shared/screen`)
+
+요소에 `data-ui="이름"`(kebab-case)을 달면 AI 도우미가 읽고, 짚고, 입력칸이면 값을 바꿀 수 있습니다.
+
+- 버튼은 `data-ui-press` 가 있어야 AI 가 누를 수 있습니다. 부하를 쏘거나, 스크립트를 저장하거나, 지우거나, 승인하는 버튼에는 달지 않습니다. 허용 목록은 `screen.test.ts` 가 확인합니다.
+- `data-ui-secret` 이 있거나 password 칸이면 값이 AI 로 가지 않습니다.
+- `data-ui-form` 안에 저장하지 않은 입력이 있으면 AI 가 마음대로 다른 화면으로 옮기지 못합니다.
+- 코드에서 직접 짚기: `pointAt([{ target: 'goal-p95', note: '설명' }])`, 차트 구간은 `from_secs`·`to_secs`, 지우기는 `clearPointers()`. API 키가 없어도 됩니다.
+
+말풍선의 "측정값"은 차트에 그려진 엔진 값에서 가장 작은 값과 큰 값을 고른 것입니다. AI 가 쓴 숫자가 아닙니다.
 
 ## 다국어
 

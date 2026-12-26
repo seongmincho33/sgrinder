@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { ChatItems, ConfirmCard, toChatItems, useAssistantChat } from '@/features/assistant-chat'
+import { ChatItems, ConfirmCard, isAssistantRunning, toChatItems, useAssistantChat } from '@/features/assistant-chat'
 import { useAssistantSettings } from '@/features/assistant-settings'
 import { TutorialCard, useTutorial, type Tutorial } from '@/features/tutorial'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
+import { usePointers } from '@/shared/screen'
 import { Alert, Button } from '@/shared/ui'
 import { pageInfo } from '../model/page-context'
 import './assistant-panel.css'
@@ -20,6 +21,8 @@ export function AssistantPanel() {
   const canChat = API_MODE === 'http' && settings.data?.configured === true
   // 연 화면의 경로. 겹쳐 띄운(좁은 화면) 상태에서 다른 화면으로 가면 닫힌 것으로 봐서 새 화면을 가리지 않음
   const [openedAt, setOpenedAt] = useState<string | null>(null)
+  // AI 가 답하는 중에 화면을 옮기면 따라감. 닫히면 대화가 끊김
+  if (openedAt !== null && openedAt !== loc.pathname && isAssistantRunning()) setOpenedAt(loc.pathname)
   const open = openedAt !== null && (openedAt === loc.pathname || innerWidth >= DOCK_MIN)
   const setOpen = (v: boolean) => setOpenedAt(v ? loc.pathname : null)
   useEffect(() => {
@@ -58,13 +61,22 @@ function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
   const [decisions, setDecisions] = useState<Record<string, boolean>>({})
   const scroller = useRef<HTMLDivElement>(null)
 
-  const items = useMemo(() => toChatItems(chat.messages, chat.confirm.length > 0), [chat.messages, chat.confirm.length])
+  const waiting = chat.confirm.length > 0 || (chat.busy && 'running')
+  // 실행 중인 화면 도구는 live 에 있으므로 기록 쪽은 빼고 그림
+  const items = useMemo(() => {
+    const shown = new Set(chat.live.map((l) => l.kind === 'tool' && l.id))
+    return toChatItems(chat.messages, waiting, chat.screen).filter((i) => i.kind !== 'tool' || !shown.has(i.id))
+  }, [chat.messages, chat.live, chat.screen, waiting])
+  // 짚은 곳을 가리지 않도록 아래쪽으로 줄임. 넓은 화면에서는 본문과 나란하므로 그대로
+  const pointers = usePointers()
+  const [expanded, setExpanded] = useState<unknown>(null)
+  const compact = pointers.length > 0 && expanded !== pointers
   const ready = API_MODE === 'http' && settings.data?.configured === true
 
   useEffect(() => {
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [items, chat.live, chat.confirm, chat.error])
+  }, [items, chat.live, chat.confirm, chat.error, compact])
 
   // 도구 호출 ID 는 매번 새로 생기므로 이전 카드의 결정과 섞이지 않습니다.
   const decide = (id: string, approved: boolean) => {
@@ -85,7 +97,7 @@ function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
   const model = settings.data?.models.find((m) => m.id === settings.data?.model)
 
   return (
-    <aside className="assistant-panel" aria-label={tx('common.aiAssistant')}>
+    <aside className={`assistant-panel${compact ? ' assistant-panel--compact' : ''}`} aria-label={tx('common.aiAssistant')}>
       <header className="assistant-panel__head">
         <Sparkle />
         <div className="assistant-panel__title">
@@ -93,6 +105,9 @@ function Panel({ tutorial, onClose }: { tutorial: Tutorial; onClose(): void }) {
           <span>{tx('assistantPanel.modelTitlePage', { model: model ? model.label.replace(/ \(.*\)$/, '') : (settings.data?.model ?? 'Claude'), title: info.context.title ?? '' })}</span>
         </div>
         <Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.messages.length === 0 && chat.live.length === 0}>{tx('assistantPanel.newChat')}</Button>
+        {compact && (
+          <Button size="sm" variant="ghost" className="assistant-panel__expand" onClick={() => setExpanded(pointers)}>{tx('screen.expand')}</Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onClose} aria-label={tx('common.close')}>
           ✕
         </Button>

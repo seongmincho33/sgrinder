@@ -68,7 +68,7 @@ export function DeleteTestsButton({
   return (
     <span className="toolbar">
       {del.error && <span style={{ color: 'var(--critical-text)', fontSize: 13 }}>{del.error.message}</span>}
-      <Button size="sm" variant={armed ? 'danger' : 'default'} disabled={!ids.length || del.isPending || !!pending} onClick={() => (armed ? schedule() : setArmed(true))}>
+      <Button size="sm" data-ui="list-delete" variant={armed ? 'danger' : 'default'} disabled={!ids.length || del.isPending || !!pending} onClick={() => (armed ? schedule() : setArmed(true))}>
         {armed ? tx('common.reallyDelete', { n: ids.length }) : tx('common.deleteSelected', { n: ids.length ? ` (${ids.length})` : '' })}
       </Button>
       {pending && (

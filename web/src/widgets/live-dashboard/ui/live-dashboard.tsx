@@ -129,12 +129,13 @@ export function LiveDashboard({
       />
 
       <Card
+        data-ui="stats-by-request"
         title={<>{tr('common.statsBy', { term: <Term id="request">{tx('common.request')}</Term> })}</>}
         sub={mode === 'latest' ? tx('liveDashboard.theMostRecentSamplingInterval') : tx('liveDashboard.fromTheStartUntilNow')}
         actions={
           <span className="toolbar">
-            <button type="button" className="chip" aria-pressed={mode === 'latest'} onClick={() => setMode('latest')}>{tx('liveDashboard.latestInterval')}</button>
-            <button type="button" className="chip" aria-pressed={mode === 'accum'} onClick={() => setMode('accum')}>{tx('liveDashboard.cumulative')}</button>
+            <button type="button" className="chip" data-ui="stats-latest" data-ui-press aria-pressed={mode === 'latest'} onClick={() => setMode('latest')}>{tx('liveDashboard.latestInterval')}</button>
+            <button type="button" className="chip" data-ui="stats-cumulative" data-ui-press aria-pressed={mode === 'accum'} onClick={() => setMode('accum')}>{tx('liveDashboard.cumulative')}</button>
           </span>
         }
       >
@@ -142,7 +143,7 @@ export function LiveDashboard({
       </Card>
 
       {live.scriptErrors.length > 0 && (
-        <Card title={<Term id="script-error">{tx('common.scriptErrors')}</Term>} sub={tx('liveDashboard.errorsSeenForTheFirst')}>
+        <Card data-ui="script-errors" title={<Term id="script-error">{tx('common.scriptErrors')}</Term>} sub={tx('liveDashboard.errorsSeenForTheFirst')}>
           <ul className="live-errors">
             {live.scriptErrors.map((e, i) => (
               <li key={i}>
@@ -155,7 +156,7 @@ export function LiveDashboard({
       )}
 
       {(live.errorSamples.length > 0 || tt.errors > 0) && (
-        <Card title={<Term id="error-sample">{tx('common.failedRequests')}</Term>} sub={tx('liveDashboard.theLastFewRealRequests')}>
+        <Card data-ui="failed-requests" title={<Term id="error-sample">{tx('common.failedRequests')}</Term>} sub={tx('liveDashboard.theLastFewRealRequests')}>
           <ErrorSampleList samples={live.errorSamples} empty={tx('liveDashboard.collectingSamples')} />
         </Card>
       )}
@@ -164,10 +165,10 @@ export function LiveDashboard({
       <RequestCharts perRequest={perRequest} version={live.version} syncKey={syncKey} />
 
       <div className="grid-2">
-        <Card title={<>{tr('liveDashboard.termStatus', { term: <Term id="agent">{tx('common.agent')}</Term> })}</>}>
+        <Card data-ui="agent-status" title={<>{tr('liveDashboard.termStatus', { term: <Term id="agent">{tx('common.agent')}</Term> })}</>}>
           <MonitorTable monitors={agents} empty={tx('liveDashboard.waitingForAgentData')} />
         </Card>
-        <Card title={<>{tr('liveDashboard.termStatus', { term: <Term id="target-host">{tx('common.targetServer')}</Term> })}</>}>
+        <Card data-ui="target-status" title={<>{tr('liveDashboard.termStatus', { term: <Term id="target-host">{tx('common.targetServer')}</Term> })}</>}>
           <MonitorTable monitors={targets} empty={tx('liveDashboard.noTargetHostsAreSet')} />
         </Card>
       </div>
@@ -177,7 +178,7 @@ export function LiveDashboard({
         </Card>
       ))}
 
-      <Card title={tx('common.progressLog')}>
+      <Card data-ui="test-log" title={tx('common.progressLog')}>
         <LogList logs={live.logs} follow />
       </Card>
     </div>

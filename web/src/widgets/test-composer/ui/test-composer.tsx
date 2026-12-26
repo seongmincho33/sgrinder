@@ -150,17 +150,17 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
   ].filter(Boolean)
 
   return (
-    <div className="composer">
+    <div className="composer" data-ui-form>
       <div className="composer__main" ref={form}>
         <Card>
           <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-            <Field label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />
-            <Field label={tx('common.tags')} value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tx('testComposer.separatedByCommasOrderPeak')} />
+            <Field data-ui="test-name" label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />
+            <Field data-ui="test-tags" label={tx('common.tags')} value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tx('testComposer.separatedByCommasOrderPeak')} />
           </div>
           <details className="advanced" style={{ marginTop: 8 }} open={!!description || undefined}>
             <summary>{tx('testComposer.addDescription')}</summary>
             <Labeled label={tx('testComposer.description')}>
-              <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <textarea className="input" data-ui="test-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </Labeled>
           </details>
         </Card>
@@ -173,6 +173,7 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
           actions={
             <Button
               size="sm"
+              data-ui="test-validate"
               disabled={!file.data || validate.isPending}
               onClick={() =>
                 file.data &&
@@ -194,7 +195,7 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
       </div>
 
       <aside className="composer__side" aria-label={tx('testComposer.summaryAndSave')}>
-        <Card title={tx('common.summary')}>
+        <Card data-ui="test-summary" title={tx('common.summary')}>
           <dl className="composer__summary">
             <div>
               <dt>{tx('testComposer.load')}</dt>
@@ -253,10 +254,10 @@ export function TestComposer({ from, edit, script, preset }: { from?: TestRun; e
             )) })}</Alert>
         )}
 
-        <Button variant="primary" className="composer__cta" onClick={() => save(false)} disabled={pending}>
+        <Button variant="primary" className="composer__cta" data-ui="test-save" data-ui-press onClick={() => save(false)} disabled={pending}>
           {pending ? tx('common.saving') : edit ? tx('testComposer.saveChanges') : tx('common.save')}
         </Button>
-        <Button data-ui="test-save-run" className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
+        <Button className="composer__cta composer__cta--run" data-ui="test-save-run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
         <p className="composer__hint">{tx('testComposer.afterSavingYouCanReview')}</p>
         <p className="composer__legal">{tx('common.onlyLoadTestServersYou')}</p>
       </aside>

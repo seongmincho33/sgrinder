@@ -21,15 +21,18 @@ export function Card({
   actions,
   children,
   className,
+  'data-ui': ui,
 }: {
   title?: ReactNode
   sub?: ReactNode
   actions?: ReactNode
   children: ReactNode
   className?: string
+  /** AI 도우미가 짚을 때 쓰는 이름 (shared/screen) */
+  'data-ui'?: string
 }) {
   return (
-    <section className={['card', className].filter(Boolean).join(' ')}>
+    <section className={['card', className].filter(Boolean).join(' ')} data-ui={ui}>
       {(title || actions) && (
         <header className="card__head">
           <div>
@@ -97,10 +100,10 @@ export function Labeled({ label, hint, error, children }: { label: ReactNode; hi
   )
 }
 
-export function Checkbox({ label, checked, onChange, disabled }: { label: ReactNode; checked: boolean; onChange(v: boolean): void; disabled?: boolean }) {
+export function Checkbox({ label, checked, onChange, disabled, 'data-ui': ui }: { label: ReactNode; checked: boolean; onChange(v: boolean): void; disabled?: boolean; 'data-ui'?: string }) {
   return (
     <label className="checkbox">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" data-ui={ui} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   )
@@ -110,10 +113,13 @@ export function Tabs<T extends string>({
   value,
   onChange,
   items,
+  ui = 'tab',
 }: {
   value: T
   onChange(v: T): void
   items: { value: T; label: ReactNode }[]
+  /** 각 탭의 data-ui 이름 앞부분 */
+  ui?: string
 }) {
   return (
     <div className="tabs" role="tablist">
@@ -122,6 +128,8 @@ export function Tabs<T extends string>({
           key={it.value}
           type="button"
           role="tab"
+          data-ui={`${ui}-${it.value}`}
+          data-ui-press
           className="tab"
           aria-selected={it.value === value}
           onClick={() => onChange(it.value)}

@@ -29,13 +29,13 @@ export function AgentTable() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="toolbar">
-        <select className="input" aria-label={tx('common.region')} value={region} onChange={(e) => setRegion(e.target.value)}>
+        <select className="input" data-ui="agent-region" aria-label={tx('common.region')} value={region} onChange={(e) => setRegion(e.target.value)}>
           <option value="">{tx('agentTable.allRegions')}</option>
           {regions.map((r) => (
             <option key={r}>{r}</option>
           ))}
         </select>
-        <label className="toolbar card__sub">{tr('agentTable.refreshSelect', { select: <select className="input" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))}>
+        <label className="toolbar card__sub">{tr('agentTable.refreshSelect', { select: <select className="input" data-ui="agent-refresh" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))}>
             {REFRESH.map((s) => (
               <option key={s} value={s}>{tx('common.nS', { n: s })}</option>
             ))}
@@ -70,7 +70,7 @@ export function AgentTable() {
             </thead>
             <tbody>
               {rows.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} data-ui={`agent-row:${a.id}`}>
                   <td>
                     <input type="checkbox" aria-label={tx('common.selectName', { name: a.name })} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
                   </td>
@@ -78,7 +78,7 @@ export function AgentTable() {
                     <AgentStateBadge state={a.state} />
                   </td>
                   <td>
-                    <Link to={`/agents/${a.id}`}>{a.name}</Link>
+                    <Link data-ui={`agent:${a.id}`} to={`/agents/${a.id}`}>{a.name}</Link>
                   </td>
                   <td className="mono">{a.host}</td>
                   <td className="num">{a.port}</td>

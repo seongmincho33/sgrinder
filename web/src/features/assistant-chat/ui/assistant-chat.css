@@ -41,3 +41,11 @@
 .confirm-card__script > summary { cursor: pointer; color: var(--accent); }
 .confirm-card__script pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-family: var(--mono); font-size: 11px; background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
 .confirm-card__actions { display: flex; gap: 8px; }
+
+.change-card { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; }
+.change-card dl { flex: 1 1 200px; margin: 0; display: grid; gap: 4px; min-width: 0; color: var(--text-1); }
+.change-card dt { color: var(--text-2); }
+.change-card dd { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.change-card s { color: var(--text-3); }
+.change-card .btn { flex: none; }
+.change-card__note { flex: 1 1 100%; color: var(--text-2); }

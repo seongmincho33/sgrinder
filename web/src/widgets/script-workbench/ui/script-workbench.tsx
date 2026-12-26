@@ -46,23 +46,25 @@ export function ScriptWorkbench({ path, line }: { path: string; line?: number })
   const isLua = path.endsWith('.lua')
 
   return (
-    <div className="workbench">
+    <div className="workbench" data-ui-form>
       <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
         {viewingOld && (
           <Alert>{tr('scriptWorkbench.youreViewingRSavingThis', { rev, button: <Button size="sm" variant="ghost" onClick={() => (setRev(undefined), setText(null))}>{tx('scriptWorkbench.goToLatest')}</Button> })}</Alert>
         )}
-        <CodeEditor value={content} onChange={setText} onSubmit={isLua ? runValidate : undefined} height="62vh" line={line} />
+        <CodeEditor value={content} onChange={setText} onSubmit={isLua ? runValidate : undefined} height="62vh" line={line} data-ui="script-editor" aria-label={path} />
         <div className="toolbar">
           <input
             className="input"
             style={{ flex: 1, minWidth: 200 }}
             placeholder={tx('scriptWorkbench.commitMessageForExampleAdjust')}
+            data-ui="script-message"
             aria-label={tx('scriptWorkbench.commitMessage')}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
           <Button
             variant="primary"
+            data-ui="script-save"
             disabled={(!dirty && !viewingOld) || save.isPending}
             onClick={() =>
               save.mutate(
@@ -90,6 +92,7 @@ export function ScriptWorkbench({ path, line }: { path: string; line?: number })
               className="input"
               style={{ width: '100%', marginBottom: 8 }}
               placeholder={tx('scriptWorkbench.targetHostsOptionalSeparatedBy')}
+              data-ui="script-hosts"
               aria-label={tx('scriptWorkbench.targetHostsToUseFor')}
               value={hosts}
               onChange={(e) => setHosts(e.target.value)}
@@ -101,9 +104,9 @@ export function ScriptWorkbench({ path, line }: { path: string; line?: number })
 
       <aside style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
         {isLua && (
-          <Link className="btn btn--primary" to={`/tests/new?script=${encodeURIComponent(path)}`}>{tx('scriptWorkbench.testWithThisScript')}</Link>
+          <Link className="btn btn--primary" data-ui="script-test" to={`/tests/new?script=${encodeURIComponent(path)}`}>{tx('scriptWorkbench.testWithThisScript')}</Link>
         )}
-        <Card title={<Term id="revision">{tx('scriptWorkbench.revisions')}</Term>}>
+        <Card data-ui="script-revisions" title={<Term id="revision">{tx('scriptWorkbench.revisions')}</Term>}>
           <ul className="rev-list">
             {(revs.data ?? []).map((r) => (
               <li key={r.revision}>

@@ -15,7 +15,7 @@ export function BaselineToggle({ id, baseline, size = 'sm' }: { id: string; base
     onSuccess: () => qc.invalidateQueries({ queryKey: testKeys.all }),
   })
   return (
-    <Button size={size} variant={baseline ? undefined : 'ghost'} disabled={m.isPending} aria-pressed={baseline} onClick={() => m.mutate(!baseline)}>
+    <Button size={size} data-ui="report-baseline" data-ui-press variant={baseline ? undefined : 'ghost'} disabled={m.isPending} aria-pressed={baseline} onClick={() => m.mutate(!baseline)}>
       {baseline ? <>{tr('setBaseline.termUnset', { term: <Term id="baseline">{tx('setBaseline.baselineRun')}</Term> })}</> : <>{tx('setBaseline.setAsBaselineRun')}</>}
     </Button>
   )

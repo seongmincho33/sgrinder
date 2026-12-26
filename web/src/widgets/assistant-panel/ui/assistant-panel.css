@@ -37,8 +37,15 @@
 .assistant-panel__form { display: flex; gap: 8px; align-items: flex-end; }
 .assistant-panel__form textarea { flex: 1; min-height: 44px; max-height: 160px; }
 
+/* AI 가 화면을 짚는 동안: 본문이 보이게 아래쪽만 씀 */
+@media (max-width: 1599px) {
+  .assistant-panel--compact { top: auto; height: min(260px, 40vh); }
+  body.pointers-left .assistant-panel--compact { right: auto; left: 16px; }
+}
+
 /* 넓을 때만 본문을 밀어 나란히. 좁으면 본문 위에 겹쳐 띄우고 Esc·✕로 닫음 */
 @media (min-width: 1600px) {
+  .assistant-panel__expand { display: none; }
   body.assistant-open { padding-right: 472px; }
 }
 .assistant-panel__examples { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--text-1); }
