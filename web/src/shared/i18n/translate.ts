@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from 'react'
+import { cloneElement, createElement, Fragment, isValidElement, type ReactNode } from 'react'
 import { splitMessage, type MessageArgs } from './format'
 import { currentLocale, languageCode } from './locale'
 import { SERVER_MESSAGES } from './locales/en/server'
@@ -16,9 +16,18 @@ export function tx(key: MessageKey, args: MessageArgs = {}): string {
   return splitMessage(currentLocale().messages[key], args, pluralRules()).join('')
 }
 
+/** 문구 맨 앞에 온 용어의 첫 글자를 대문자로 ("objectifs récents" → "Objectifs récents"). p95 같은 기호는 그대로 둡니다. */
+function capitalized(node: ReactNode): ReactNode {
+  if (!isValidElement<{ children?: ReactNode }>(node) || typeof node.type === 'string') return node
+  const text = node.props.children
+  if (typeof text !== 'string' || !/^\p{Ll}\p{L}{2}/u.test(text)) return node
+  return cloneElement(node, undefined, text[0].toLocaleUpperCase(languageCode()) + text.slice(1))
+}
+
 /** 문구 안에 용어·링크 같은 요소를 끼워 넣을 때. 어순은 번역문이 정합니다. */
 export function tr(key: MessageKey, args: Record<string, ReactNode>): ReactNode {
-  return createElement(Fragment, null, ...splitMessage<ReactNode>(currentLocale().messages[key], args, pluralRules()))
+  const [first, ...rest] = splitMessage<ReactNode>(currentLocale().messages[key], args, pluralRules())
+  return createElement(Fragment, null, capitalized(first), ...rest)
 }
 
 // ── 컨트롤러 문구 ─────────────────────────────────────────────────

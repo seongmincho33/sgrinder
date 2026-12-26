@@ -56,7 +56,7 @@ Si el p50 es mucho menor que la [[mtt|media]], unas pocas peticiones muy lentas 
     summary: 'El 95% de las peticiones terminó en este tiempo o menos',
     body: `El [[percentile|percentil]] 95. Una de cada 20 peticiones fue más lenta, así que muestra la lentitud con la que los usuarios reales se encuentran a menudo.
 
-Si el p95 sube mientras el [[p50]] se mantiene al aumentar la carga, suele ser que se está formando una cola en algún punto del servidor (pool de conexiones, bloqueos, hilos).`,
+Si el p95 sube mientras el [[p50|p50]] se mantiene al aumentar la carga, suele ser que se está formando una cola en algún punto del servidor (pool de conexiones, bloqueos, hilos).`,
   },
   p99: {
     title: 'p99',
@@ -98,7 +98,7 @@ Los [[script-error|errores del script]] vienen del script Lua y no del servidor,
   'script-error': {
     title: 'Error del script',
     summary: 'Un error al ejecutar el script Lua (errata, valor nil, etc.)',
-    body: `Un error en el código del [[script]], sin relación con lo que respondió el servidor. Por ejemplo, usar una variable que no existe o leer una respuesta vacía como [[json|JSON]].
+    body: `Un error en el código del [[script|script]], sin relación con lo que respondió el servidor. Por ejemplo, usar una variable que no existe o leer una respuesta vacía como [[json|JSON]].
 
 La prueba no se detiene por un error; solo se salta esa [[iteration|iteración]]. Los errores que aparecen por primera vez se muestran al momento. Una [[validation|validación]] antes de empezar detecta la mayoría.`,
   },
@@ -119,7 +119,7 @@ Sin nombre se usa «método + ruta». Si la ruta contiene un ID, como /users/123
   iteration: {
     title: 'Iteración',
     summary: 'Una ejecución completa de la función run() por un vuser',
-    body: `Cada [[vuser]] repite el run() del script hasta que termina la prueba. Cada vuelta es una iteración y puede contener varias [[request|peticiones]].
+    body: `Cada [[vuser|vuser]] repite el run() del script hasta que termina la prueba. Cada vuelta es una iteración y puede contener varias [[request|peticiones]].
 
 Si la [[threshold|condición de fin]] es un número de iteraciones, cada vuser hace esa cantidad y termina.`,
   },
@@ -184,7 +184,7 @@ Si falla algún [[check]], el resultado es «Aviso» aunque se cumplan todos los
     title: 'Condición de fin',
     summary: 'Si la prueba termina por tiempo o por número de iteraciones',
     body: `• Tiempo: termina tras el tiempo que fijes, como 10m o 1h30m. Es lo habitual.
-• Iteraciones por vuser: termina cuando cada [[vuser]] ha hecho esa cantidad de [[iteration|iteraciones]]. Va bien para un trabajo fijo, como «crear 10.000 pedidos».
+• Iteraciones por vuser: termina cuando cada [[vuser|vuser]] ha hecho esa cantidad de [[iteration|iteraciones]]. Va bien para un trabajo fijo, como «crear 10.000 pedidos».
 
 En ambos casos, las peticiones en curso al final solo se esperan durante el [[graceful-stop|graceful stop]].`,
   },
@@ -275,7 +275,7 @@ El informe avisa si se cortaron iteraciones. Significa que las cifras del últim
   param: {
     title: 'param',
     summary: 'Cadena que se pasa al script en cada prueba',
-    body: `Sirve para cambiar un valor en cada prueba sin editar el [[script]]. El script la lee de la variable global param. Por ejemplo, el nombre del entorno de destino o un rango de ID de producto.`,
+    body: `Sirve para cambiar un valor en cada prueba sin editar el [[script|script]]. El script la lee de la variable global param. Por ejemplo, el nombre del entorno de destino o un rango de ID de producto.`,
   },
   insecure: {
     title: 'Omitir verificación TLS',
@@ -297,7 +297,7 @@ Envía [[request|peticiones]] con http.get/post, comprueba las respuestas con [[
     summary: 'Lenguaje de scripts pequeño y rápido que usan los scripts de sgrinder',
     body: `Su sintaxis sencilla es fácil de aprender. Crea variables con local, cierra los bloques con end y une cadenas con .. .
 
-sgrinder da a cada [[vuser]] su propio entorno Lua, así que no se interfieren. Incluso un bucle infinito se detiene a la fuerza tras el [[graceful-stop|graceful stop]].`,
+sgrinder da a cada [[vuser|vuser]] su propio entorno Lua, así que no se interfieren. Incluso un bucle infinito se detiene a la fuerza tras el [[graceful-stop|graceful stop]].`,
   },
   json: {
     title: 'JSON',
@@ -307,7 +307,7 @@ sgrinder da a cada [[vuser]] su propio entorno Lua, así que no se interfieren. 
   validation: {
     title: 'Validación del script',
     summary: 'Una sola ejecución de prueba del script con 1 vuser',
-    body: `Ejecuta init y run una vez con 1 [[vuser]] antes de aplicar carga, y muestra las peticiones, los estados de respuesta, los resultados de [[check]] y la salida de print. Detecta pronto [[script-error|errores del script]] como erratas y URL equivocadas. Sí envía peticiones reales al servidor de destino.`,
+    body: `Ejecuta init y run una vez con 1 [[vuser|vuser]] antes de aplicar carga, y muestra las peticiones, los estados de respuesta, los resultados de [[check]] y la salida de print. Detecta pronto [[script-error|errores del script]] como erratas y URL equivocadas. Sí envía peticiones reales al servidor de destino.`,
   },
   revision: {
     title: 'Revisión',
@@ -317,7 +317,7 @@ sgrinder da a cada [[vuser]] su propio entorno Lua, así que no se interfieren. 
   resource: {
     title: 'Recurso',
     summary: 'Archivo que se usa junto a un script (como un CSV con cuentas)',
-    body: `Un archivo CSV, JSON u otro subido a la misma carpeta que el [[script]]. Por ejemplo, guarda cuentas de acceso en users.csv y haz que cada [[vuser]] use una distinta.`,
+    body: `Un archivo CSV, JSON u otro subido a la misma carpeta que el [[script|script]]. Por ejemplo, guarda cuentas de acceso en users.csv y haz que cada [[vuser|vuser]] use una distinta.`,
   },
   schedule: {
     title: 'Ejecución programada',
@@ -336,7 +336,7 @@ Arrastra para ampliar y haz doble clic para verlo todo. «Ver como tabla» muest
     summary: 'Valor que se guarda fuera del script y se lee como env.BASE_URL',
     body: `Un valor que se guarda en la página de ajustes y no en el script. El script lo lee como \`env.NOMBRE\`.
 
-Pon aquí lo que cambia entre preproducción y producción, como la dirección del servidor de destino (BASE_URL). Así el mismo [[script]] funciona contra otro servidor sin cambios. Cada prueba puede sustituirlo con el mismo nombre.
+Pon aquí lo que cambia entre preproducción y producción, como la dirección del servidor de destino (BASE_URL). Así el mismo [[script|script]] funciona contra otro servidor sin cambios. Cada prueba puede sustituirlo con el mismo nombre.
 
 Marca los tokens y contraseñas como [[secret|secreto]].`,
   },
@@ -377,7 +377,7 @@ Las iteraciones que no pudieron empezar porque todos estaban ocupados se cuentan
   'dropped-iterations': {
     title: 'Iteraciones descartadas',
     summary: 'Iteraciones que no pudieron empezar en una prueba de tasa de llegada porque no había vusers libres',
-    body: `Número de iteraciones de una prueba de [[arrival-rate|tasa de llegada]] que no pudieron empezar porque ningún [[vuser]] estaba libre en el momento previsto.
+    body: `Número de iteraciones de una prueba de [[arrival-rate|tasa de llegada]] que no pudieron empezar porque ningún [[vuser|vuser]] estaba libre en el momento previsto.
 
 Se descartan en lugar de ponerse en cola y enviarse tarde, porque el tiempo de respuesta de una petición tardía oculta lo que esperó de verdad ([[coordinated-omission|omisión coordinada]]).
 
@@ -400,7 +400,7 @@ Es una red de seguridad para no tumbar un servidor de producción por error y ah
   baseline: {
     title: 'Ejecución de referencia',
     summary: 'Ejecución con la que se comparan las demás del mismo script',
-    body: `Usa como referencia un resultado anterior a un ajuste o a una versión, y los informes de otras pruebas con el mismo [[script]] mostrarán el cambio respecto a él. Cada script puede tener una.
+    body: `Usa como referencia un resultado anterior a un ajuste o a una versión, y los informes de otras pruebas con el mismo [[script|script]] mostrarán el cambio respecto a él. Cada script puede tener una.
 
 Sin referencia, una ejecución se compara con la inmediatamente anterior. Para ver varias en paralelo, elige de 2 a 4 en la lista de pruebas y haz clic en «Comparar».`,
   },

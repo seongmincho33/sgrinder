@@ -84,7 +84,7 @@ export function LiveDashboard({
         </div>
         <dl className="run-bar__nums">
           <div>
-            <dt>{rateModel ? <>{tr('liveDashboard.workingTerm', { term: <Term id="vuser">vuser</Term> })}</> : <Term id="vuser">vuser</Term>}</dt>
+            <dt>{rateModel ? <>{tr('liveDashboard.workingTerm', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</> : <Term id="vuser">{tx('common.vusers')}</Term>}</dt>
             <dd>{t ? `${fmtInt(t.active_vusers)} / ${fmtInt(t.target_vusers)}` : '-'}</dd>
           </div>
           <div>
@@ -118,7 +118,7 @@ export function LiveDashboard({
       <KpiStrip
         main={[]}
         more={[
-          { label: <>Peak <Term id="tps">TPS</Term></>, value: fmtCompact(tt.peakRps) },
+          { label: <Term id="peak-tps">{tx('common.peakTps')}</Term>, value: fmtCompact(tt.peakRps) },
           { label: <Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>, value: t ? fmtMs(t.mean_ms) : '-' },
           { label: <Term id="mttfb">MTTFB</Term>, value: t ? fmtMs(t.mttfb_ms) : '-' },
           { label: <>{tr('liveDashboard.successfulTerm', { term: <Term id="request">{tx('liveDashboard.requests')}</Term> })}</>, value: `${fmtCompact(tt.requests - tt.errors)} / ${fmtCompact(tt.requests)}` },

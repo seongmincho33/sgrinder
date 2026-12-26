@@ -6,7 +6,7 @@ export const terms: TermTexts = {
     summary: '一秒内完成的请求数。衡量服务器处理能力的最基本指标',
     body: `Transactions Per Second：一秒内收到完整响应的[[request|请求]]数量。成功和失败都计算在内。
 
-如果增加 [[vuser]] 后 TPS 不再上升，只有[[mtt|响应时间]]变长，说明服务器接近[[saturation|饱和]]。
+如果增加 [[vuser|vuser]] 后 TPS 不再上升，只有[[mtt|响应时间]]变长，说明服务器接近[[saturation|饱和]]。
 
 TPS、vuser 和响应时间由[[littles-law|利特尔法则]]联系在一起。`,
   },
@@ -56,7 +56,7 @@ sgrinder 通过合并 [[hdr-histogram|HDR 直方图]]来计算百分位数，从
     summary: '95% 的请求在此时间内完成',
     body: `95% 的[[percentile|百分位数]]。每 20 个请求中有 1 个比它更慢，因此反映了真实用户经常遇到的慢体验。
 
-如果加大负载时 [[p50]] 不变而 p95 上升，往往说明服务器某处（连接池、锁、线程）开始排队。`,
+如果加大负载时 [[p50|p50]] 不变而 p95 上升，往往说明服务器某处（连接池、锁、线程）开始排队。`,
   },
   p99: {
     title: 'p99',
@@ -82,7 +82,7 @@ sgrinder 通过合并 [[hdr-histogram|HDR 直方图]]来计算百分位数，从
     summary: '失败请求占全部请求的比例',
     body: `失败的[[request|请求]] ÷ 全部请求。失败分为[[error-kinds|几种类型]]。
 
-在负载测试中，错误率不再为 0 的那一刻很重要。如果混有错误，再高的 [[tps|TPS]] 也没有意义。请结合[[timeline|时间线]]和 [[vuser]] 数量，查看错误从何时开始。`,
+在负载测试中，错误率不再为 0 的那一刻很重要。如果混有错误，再高的 [[tps|TPS]] 也没有意义。请结合[[timeline|时间线]]和 [[vuser|vuser]] 数量，查看错误从何时开始。`,
   },
   'error-kinds': {
     title: '错误类型',
@@ -119,7 +119,7 @@ HTTP 200 的内容也可能是错的。check 有自己的通过率，因此能�
   iteration: {
     title: '迭代',
     summary: 'vuser 完整执行一次 run() 函数',
-    body: `每个 [[vuser]] 会反复执行脚本的 run()，直到测试结束。执行一遍就是一次迭代，其中可以包含多个[[request|请求]]。
+    body: `每个 [[vuser|vuser]] 会反复执行脚本的 run()，直到测试结束。执行一遍就是一次迭代，其中可以包含多个[[request|请求]]。
 
 如果[[threshold|结束条件]]是迭代次数，每个 vuser 执行完相应次数后就结束。`,
   },
@@ -137,7 +137,7 @@ vuser 总数 = [[agent|代理]]数量 × 每个代理的 vuser。sgrinder 的 vu
     summary: '并发用户数 = TPS ×（响应时间 + 思考时间）',
     body: `排队论中的基本公式。在负载测试中可以这样理解：
 
-忙碌的 [[vuser]] ≈ [[tps|TPS]] ×（[[mtt|响应时间]] + [[think-time|思考时间]]）
+忙碌的 [[vuser|vuser]] ≈ [[tps|TPS]] ×（[[mtt|响应时间]] + [[think-time|思考时间]]）
 
 例如 100 个 vuser、响应 0.1 秒、思考时间 0.9 秒，大约是 100 TPS。如果有 TPS 目标，可以反过来算出需要多少 vuser。
 
@@ -148,19 +148,19 @@ vuser 总数 = [[agent|代理]]数量 × 每个代理的 vuser。sgrinder 的 vu
     summary: '请求之间有意加入的停顿，即脚本中的 sleep()',
     body: `真实用户看完页面再点下一个按钮需要时间。在脚本中用 sleep(秒数) 加入。
 
-没有思考时间时，vuser 会不停发送请求，所以很少的 [[vuser]] 也能产生很高的 [[tps|TPS]]。测量最大吞吐量时不要加，模拟“N 个真实用户”时要加。参见[[littles-law|利特尔法则]]。`,
+没有思考时间时，vuser 会不停发送请求，所以很少的 [[vuser|vuser]] 也能产生很高的 [[tps|TPS]]。测量最大吞吐量时不要加，模拟“N 个真实用户”时要加。参见[[littles-law|利特尔法则]]。`,
   },
   saturation: {
     title: '饱和',
     summary: '服务器无法再处理更多请求、开始排队的临界点',
-    body: `增加 [[vuser]] 后 [[tps|TPS]] 不再上升，只有[[mtt|响应时间]]和 [[p95]] 变长的临界点。服务器的真实极限就在附近。
+    body: `增加 [[vuser|vuser]] 后 [[tps|TPS]] 不再上升，只有[[mtt|响应时间]]和 [[p95]] 变长的临界点。服务器的真实极限就在附近。
 
 此时查看[[monitoring|目标服务器监控]]有助于找到瓶颈。CPU 达到 100% 说明瓶颈在计算。如果 CPU 有富余却仍然很慢，原因往往是等待：数据库、锁或连接池。`,
   },
   'ramp-up': {
     title: '逐步加压',
     summary: '分步增加 vuser，而不是一次全部启动',
-    body: `如果所有 [[vuser]] 同时到达，服务器的表现可能比实际更差，也难以判断问题从多大负载开始。逐步加压像台阶一样增加 vuser。
+    body: `如果所有 [[vuser|vuser]] 同时到达，服务器的表现可能比实际更差，也难以判断问题从多大负载开始。逐步加压像台阶一样增加 vuser。
 
 • 初始 vuser：从多少个开始（每个代理）
 • 每步增加的 vuser：一级台阶的高度
@@ -184,14 +184,14 @@ nGrinder 分别增加进程和线程。sgrinder 的 vuser 是轻量的异步任�
     title: '结束条件',
     summary: '测试按时间结束还是按迭代次数结束',
     body: `• 时间：到达设定的时长（如 10m 或 1h30m）后结束。通常选这个。
-• 每个 vuser 的迭代次数：每个 [[vuser]] 完成相应次数的[[iteration|迭代]]后结束。适合工作量固定的情况，例如“创建 10,000 个订单”。
+• 每个 vuser 的迭代次数：每个 [[vuser|vuser]] 完成相应次数的[[iteration|迭代]]后结束。适合工作量固定的情况，例如“创建 10,000 个订单”。
 
 无论哪种方式，结束时处理中的请求只会在 [[graceful-stop|graceful stop]] 时间内等待。`,
   },
   agent: {
     title: '代理',
     summary: '产生负载（运行 vuser）的机器',
-    body: `按照[[controller|控制器]]的指示启动 [[vuser]] 并发送请求的程序。一台不够时，可以把负载分散到多台。
+    body: `按照[[controller|控制器]]的指示启动 [[vuser|vuser]] 并发送请求的程序。一台不够时，可以把负载分散到多台。
 
 如果代理自身过载（CPU 100%、网络占满），瓶颈就变成了代理而不是服务器，结果会出错。测试期间请务必查看[[monitoring|代理监控]]。
 
@@ -286,7 +286,7 @@ nGrinder 分别增加进程和线程。sgrinder 的 vuser 是轻量的异步任�
     title: '脚本',
     summary: '描述 vuser 要做什么的 Lua 代码',
     body: `用 [[lua|Lua]] 5.4 编写。唯一必须有的是 run(vu) 函数。
-• options：默认的 [[vuser]] 数、时长等
+• options：默认的 [[vuser|vuser]] 数、时长等
 • init(vu)：每个 vuser 开始时执行一次（登录等）
 • run(vu)：每次[[iteration|迭代]]要重复的内容
 
@@ -297,7 +297,7 @@ nGrinder 分别增加进程和线程。sgrinder 的 vuser 是轻量的异步任�
     summary: 'sgrinder 脚本使用的小巧快速的脚本语言',
     body: `语法简单，容易上手。用 local 创建变量，用 end 结束代码块，用 .. 连接字符串。
 
-sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干扰。即使陷入死循环，也会在 [[graceful-stop|graceful stop]] 之后被强制停止。`,
+sgrinder 为每个 [[vuser|vuser]] 提供独立的小型 Lua 运行环境，互不干扰。即使陷入死循环，也会在 [[graceful-stop|graceful stop]] 之后被强制停止。`,
   },
   json: {
     title: 'JSON',
@@ -307,7 +307,7 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
   validation: {
     title: '脚本验证',
     summary: '用 1 个 vuser 试运行一次脚本',
-    body: `在施加负载之前，用 1 个 [[vuser]] 各执行一次 init 和 run，并显示请求、响应状态、[[check]] 结果和 print 输出。可以尽早发现拼写错误、URL 错误等[[script-error|脚本错误]]。它会向目标服务器发送真实请求。`,
+    body: `在施加负载之前，用 1 个 [[vuser|vuser]] 各执行一次 init 和 run，并显示请求、响应状态、[[check]] 结果和 print 输出。可以尽早发现拼写错误、URL 错误等[[script-error|脚本错误]]。它会向目标服务器发送真实请求。`,
   },
   revision: {
     title: '修订版本',
@@ -317,7 +317,7 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
   resource: {
     title: '资源',
     summary: '与脚本一起使用的文件（如账号列表 CSV）',
-    body: `上传到[[script|脚本]]所在文件夹的 CSV、JSON 或其他文件。例如把登录账号放在 users.csv 中，让每个 [[vuser]] 使用不同的账号。`,
+    body: `上传到[[script|脚本]]所在文件夹的 CSV、JSON 或其他文件。例如把登录账号放在 users.csv 中，让每个 [[vuser|vuser]] 使用不同的账号。`,
   },
   schedule: {
     title: '预约运行',
@@ -327,7 +327,7 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
   timeline: {
     title: '时间线图表',
     summary: '随时间变化的 TPS、响应时间、错误和 vuser',
-    body: `横轴是测试开始后的时间，一个点是一个[[sampling-interval|采样区间]]。所有图表的光标同步移动，因此可以比较同一时刻的 [[tps|TPS]]、[[p95]]、错误和 [[vuser]]。
+    body: `横轴是测试开始后的时间，一个点是一个[[sampling-interval|采样区间]]。所有图表的光标同步移动，因此可以比较同一时刻的 [[tps|TPS]]、[[p95]]、错误和 [[vuser|vuser]]。
 
 拖动可放大，双击可查看全部。“以表格查看”显示原始数值。`,
   },
@@ -361,7 +361,7 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
   'load-model': {
     title: '负载模型',
     summary: '固定并发用户数，还是固定每秒请求数',
-    body: `固定并发用户数（封闭模型）：N 个 [[vuser]] 在上一次[[iteration|迭代]]结束后立即开始下一次。服务器变慢时，发送量会自动减少。适合“1,000 人同时使用会怎样？”
+    body: `固定并发用户数（封闭模型）：N 个 [[vuser|vuser]] 在上一次[[iteration|迭代]]结束后立即开始下一次。服务器变慢时，发送量会自动减少。适合“1,000 人同时使用会怎样？”
 
 固定每秒请求数（[[arrival-rate|到达率]]，开放模型）：无论服务器多慢，每秒都启动设定数量的迭代。适合“能承受每秒 500 个吗？”这类吞吐量目标，并能避免因服务器变慢反而使结果看起来更好的错觉（[[coordinated-omission|协调遗漏]]）。`,
   },
@@ -370,14 +370,14 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
     summary: '不管服务器快慢，每秒启动多少次场景',
     body: `在[[load-model|负载模型]]的“每秒请求数”中设置的值。脚本中的一次 run() 是一次迭代，如果 run() 中有 2 个请求，实际请求数就是两倍。
 
-[[vuser]] 是执行这些迭代的（最大）工作单元数。可用[[littles-law|利特尔法则]]估算需要多少：每秒迭代数 × 每次迭代的秒数。每次 0.5 秒、每秒 200 次需要 100 个，留些余量约 150 个。
+[[vuser|vuser]] 是执行这些迭代的（最大）工作单元数。可用[[littles-law|利特尔法则]]估算需要多少：每秒迭代数 × 每次迭代的秒数。每次 0.5 秒、每秒 200 次需要 100 个，留些余量约 150 个。
 
 因所有工作单元都忙而无法启动的迭代，计为[[dropped-iterations|未能启动的迭代]]。`,
   },
   'dropped-iterations': {
     title: '未能启动的迭代',
     summary: '在到达率测试中，因没有空闲 vuser 而无法启动的迭代',
-    body: `在[[arrival-rate|到达率]]测试中，预定时刻没有空闲 [[vuser]] 而无法启动的迭代数量。
+    body: `在[[arrival-rate|到达率]]测试中，预定时刻没有空闲 [[vuser|vuser]] 而无法启动的迭代数量。
 
 它们会被丢弃，而不是排队后再发送，因为迟发请求的响应时间会掩盖实际等待的时间（[[coordinated-omission|协调遗漏]]）。
 
@@ -386,7 +386,7 @@ sgrinder 为每个 [[vuser]] 提供独立的小型 Lua 运行环境，互不干�
   'coordinated-omission': {
     title: '协调遗漏',
     summary: '服务器变慢时发送的请求也减少，导致慢的时间从统计中消失',
-    body: `在固定 [[vuser]] 数的测试中，如果服务器卡住一秒，vuser 在这一秒内也无法发送新请求。“本应发送”的请求的等待时间没有计入统计，因此 [[p99]] 等尾部延迟看起来比实际更好。
+    body: `在固定 [[vuser|vuser]] 数的测试中，如果服务器卡住一秒，vuser 在这一秒内也无法发送新请求。“本应发送”的请求的等待时间没有计入统计，因此 [[p99]] 等尾部延迟看起来比实际更好。
 
 如果想了解“每秒 N 个请求时”用户的体验，请使用[[arrival-rate|到达率]]模型。此时 sgrinder 不会让迟到的请求排队，而是计为[[dropped-iterations|未能启动的迭代]]。`,
   },
@@ -418,7 +418,7 @@ Authorization 和 Cookie 头以及[[secret|机密]]会被遮盖。使用“复�
     summary: '施压端的 CPU 达到上限，测量结果不可信',
     body: `当[[agent|代理]]的 CPU 超过 90% 时，它无法按时发送请求，记录响应也会延迟。即使不是服务器的问题，响应时间也会显得很长。
 
-请增加代理或减少每个代理的 [[vuser]]。实时页面和报告会显示警告。`,
+请增加代理或减少每个代理的 [[vuser|vuser]]。实时页面和报告会显示警告。`,
   },
   cidr: {
     title: '网段 (CIDR)',

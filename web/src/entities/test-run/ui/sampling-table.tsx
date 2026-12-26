@@ -17,7 +17,7 @@ export function SamplingTable({ rows }: { rows: SamplingRow[] }) {
             <th className="num"><Term id="error-kinds">{tx('common.errors')}</Term></th>
             <th className="num"><Term id="mtt">MTT</Term></th>
             <th className="num"><Term id="tps">TPS</Term></th>
-            <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+            <th className="num"><Term id="peak-tps">{tx('common.peakTps')}</Term></th>
             <th className="num"><Term id="mttfb">MTTFB</Term></th>
             <th className="num"><Term id="bandwidth">{tx('testRun.responseBytesS')}</Term></th>
           </tr>

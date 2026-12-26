@@ -106,7 +106,7 @@ export function TestConfigForm({
               hint={agents.data ? tx('configureTest.agentsAvailableNow', { n: free }) : undefined}
             />
             <Field
-              label={rate ? <>{tr('configureTest.maximumPerAgent', { term: <Term id="vuser">vuser</Term> })}</> : <>{tr('configureTest.perAgent', { term: <Term id="vuser">vuser</Term> })}</>}
+              label={rate ? <>{tr('configureTest.maximumPerAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</> : <>{tr('configureTest.perAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</>}
               type="number"
               min={1}
               value={c.vusers_per_agent}

@@ -18,7 +18,7 @@ describe('checkCidr', () => {
     expect(checkCidr('192.168.0.7')).toBeNull()
   })
   it('rejects public, wide or malformed ranges', () => {
-    expect(checkCidr('8.8.8.0/24')).toMatch('사설')
+    expect(checkCidr('8.8.8.0/24')).toMatch('private')
     expect(checkCidr('10.0.0.0/16')).toMatch('/22')
     expect(checkCidr('10.0.1')).toMatch('IPv4')
   })

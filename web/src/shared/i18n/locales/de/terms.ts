@@ -56,7 +56,7 @@ Ist p50 viel niedriger als der [[mtt|Mittelwert]], ziehen einige sehr langsame A
     summary: '95 % der Anfragen waren innerhalb dieser Zeit fertig',
     body: `Das 95-%-[[percentile|Perzentil]]. Eine von 20 Anfragen war langsamer. Es zeigt also, was echte Nutzer häufig als langsam erleben.
 
-Steigt p95 bei wachsender Last, während [[p50]] gleich bleibt, bildet sich oft irgendwo im Server eine Warteschlange (Verbindungspool, Sperren, Threads).`,
+Steigt p95 bei wachsender Last, während [[p50|p50]] gleich bleibt, bildet sich oft irgendwo im Server eine Warteschlange (Verbindungspool, Sperren, Threads).`,
   },
   p99: {
     title: 'p99',

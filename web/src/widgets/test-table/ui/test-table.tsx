@@ -122,9 +122,9 @@ export function TestTable() {
                 <th><Term id="script">{tx('common.script')}</Term></th>
                 <th>{tx('testTable.start')}</th>
                 <th><Term id="threshold">{tx('common.stopCondition')}</Term></th>
-                <th className="num"><Term id="vuser">vuser</Term></th>
+                <th className="num"><Term id="vuser">{tx('common.vusers')}</Term></th>
                 <th className="num"><Term id="tps">TPS</Term></th>
-                <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+                <th className="num"><Term id="peak-tps">{tx('common.peakTps')}</Term></th>
                 <th className="num"><Term id="mtt">MTT</Term></th>
                 <th className="num"><Term id="error-rate">{tx('common.errorRate')}</Term></th>
                 <th className="num"><Term id="p95">p95</Term></th>

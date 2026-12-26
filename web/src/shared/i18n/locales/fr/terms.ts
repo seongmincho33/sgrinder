@@ -6,7 +6,7 @@ export const terms: TermTexts = {
     summary: "Requêtes terminées en une seconde. La mesure la plus simple de ce qu'un serveur peut traiter",
     body: `Transactions Per Second : le nombre de [[request|requêtes]] ayant reçu une réponse complète en une seconde. Les réussites comme les échecs comptent.
 
-Si ajouter des [[vuser|vusers]] n'augmente plus le TPS et ne fait qu'allonger les [[mtt|temps de réponse]], le serveur approche de la [[saturation]].
+Si ajouter des [[vuser|vusers]] n'augmente plus le TPS et ne fait qu'allonger les [[mtt|temps de réponse]], le serveur approche de la [[saturation|saturation]].
 
 TPS, vusers et temps de réponse sont liés par la [[littles-law|loi de Little]].`,
   },
@@ -56,7 +56,7 @@ Si p50 est bien inférieur à la [[mtt|moyenne]], quelques requêtes très lente
     summary: '95 % des requêtes ont fini dans ce délai',
     body: `Le 95e [[percentile|centile]]. Une requête sur 20 a été plus lente : il montre donc la lenteur que les vrais utilisateurs rencontrent souvent.
 
-Si p95 monte alors que [[p50]] ne bouge pas quand la charge augmente, une file d'attente commence souvent à se former quelque part dans le serveur (pool de connexions, verrous, threads).`,
+Si p95 monte alors que [[p50|p50]] ne bouge pas quand la charge augmente, une file d'attente commence souvent à se former quelque part dans le serveur (pool de connexions, verrous, threads).`,
   },
   p99: {
     title: 'p99',
@@ -98,9 +98,9 @@ Les [[script-error|erreurs de script]] viennent du script Lua et non du serveur,
   'script-error': {
     title: 'Erreur de script',
     summary: "Une erreur pendant l'exécution du script Lua (faute de frappe, valeur nil, etc.)",
-    body: `Une erreur dans le code du [[script]], sans rapport avec la réponse du serveur. Par exemple, utiliser une variable inexistante ou lire une réponse vide comme du [[json|JSON]].
+    body: `Une erreur dans le code du [[script|script]], sans rapport avec la réponse du serveur. Par exemple, utiliser une variable inexistante ou lire une réponse vide comme du [[json|JSON]].
 
-Le test ne s'arrête pas pour autant ; seule cette [[iteration|itération]] est sautée. Les erreurs qui apparaissent pour la première fois s'affichent aussitôt. Une [[validation]] avant de commencer en détecte la plupart.`,
+Le test ne s'arrête pas pour autant ; seule cette [[iteration|itération]] est sautée. Les erreurs qui apparaissent pour la première fois s'affichent aussitôt. Une [[validation|validation]] avant de commencer en détecte la plupart.`,
   },
   check: {
     title: 'check',
@@ -119,7 +119,7 @@ Sans nom, « méthode + chemin » est utilisé. Si le chemin contient un ID, com
   iteration: {
     title: 'Itération',
     summary: 'Une exécution complète de la fonction run() par un vuser',
-    body: `Chaque [[vuser]] répète le run() du script jusqu'à la fin du test. Un passage est une itération et peut contenir plusieurs [[request|requêtes]].
+    body: `Chaque [[vuser|vuser]] répète le run() du script jusqu'à la fin du test. Un passage est une itération et peut contenir plusieurs [[request|requêtes]].
 
 Si la [[threshold|condition d'arrêt]] est un nombre d'itérations, chaque vuser en effectue ce nombre puis s'arrête.`,
   },
@@ -141,7 +141,7 @@ Total des vusers = nombre d'[[agent|agents]] × vusers par agent. Dans sgrinder,
 
 Par exemple, 100 vusers avec une réponse de 0,1 s et 0,9 s de réflexion donnent environ 100 TPS. Si vous visez un TPS, utilisez-la à l'envers pour trouver le nombre de vusers nécessaire.
 
-Si vous ajoutez des vusers et que le TPS ne change pas, la formule dit que le temps de réponse a augmenté : le serveur est à [[saturation]].`,
+Si vous ajoutez des vusers et que le TPS ne change pas, la formule dit que le temps de réponse a augmenté : le serveur est à [[saturation|saturation]].`,
   },
   'think-time': {
     title: 'Temps de réflexion',
@@ -167,7 +167,7 @@ Sans elle, un vuser enchaîne les requêtes sans arrêt, et quelques [[vuser|vus
 • Intervalle entre paliers : la longueur d'une marche
 • Attente initiale : le délai avant de démarrer les premiers vusers
 
-Observer l'évolution du [[tps|TPS]] et de [[p95]] à chaque palier aide à trouver le point de [[saturation]].
+Observer l'évolution du [[tps|TPS]] et de [[p95]] à chaque palier aide à trouver le point de [[saturation|saturation]].
 
 nGrinder augmente séparément processus et threads. Dans sgrinder, un vuser est une tâche asynchrone légère, seul le nombre de vusers augmente donc.`,
   },
@@ -184,7 +184,7 @@ Si un [[check]] échoue, le résultat est « Attention » même quand tous les o
     title: "Condition d'arrêt",
     summary: "Si le test se termine au bout d'une durée ou d'un nombre d'itérations",
     body: `• Durée : se termine après le temps fixé, comme 10m ou 1h30m. C'est le choix habituel.
-• Itérations par vuser : se termine quand chaque [[vuser]] a effectué ce nombre d'[[iteration|itérations]]. Pratique pour une quantité de travail fixe, comme « créer 10 000 commandes ».
+• Itérations par vuser : se termine quand chaque [[vuser|vuser]] a effectué ce nombre d'[[iteration|itérations]]. Pratique pour une quantité de travail fixe, comme « créer 10 000 commandes ».
 
 Dans les deux cas, les requêtes en cours à la fin ne sont attendues que pendant le [[graceful-stop|graceful stop]].`,
   },
@@ -213,7 +213,7 @@ Seuls les agents approuvés par un administrateur sont utilisés. Vous pouvez le
     body: `Le domaine du serveur que vous testez. Il sert à deux choses.
 
 1. Si vous indiquez aussi une IP, le domaine y est rattaché, comme dans un fichier hosts. Pratique pour tester un serveur de préproduction sans changer le DNS de production.
-2. Le processeur, la mémoire et le réseau du serveur font l'objet d'une [[monitoring|surveillance]] pendant le test et sont conservés dans le rapport. C'est nécessaire pour trouver la cause de la [[saturation]].`,
+2. Le processeur, la mémoire et le réseau du serveur font l'objet d'une [[monitoring|surveillance]] pendant le test et sont conservés dans le rapport. C'est nécessaire pour trouver la cause de la [[saturation|saturation]].`,
   },
   monitoring: {
     title: 'Surveillance',
@@ -275,7 +275,7 @@ Le rapport le signale quand des itérations ont été coupées. Cela signifie qu
   param: {
     title: 'param',
     summary: 'Chaîne transmise au script pour chaque test',
-    body: `Sert à changer une valeur par test sans modifier le [[script]]. Le script la lit dans la variable globale param. Par exemple, le nom de l'environnement cible ou une plage d'ID de produits.`,
+    body: `Sert à changer une valeur par test sans modifier le [[script|script]]. Le script la lit dans la variable globale param. Par exemple, le nom de l'environnement cible ou une plage d'ID de produits.`,
   },
   insecure: {
     title: 'Ignorer la vérification TLS',
@@ -297,7 +297,7 @@ Envoyez des [[request|requêtes]] avec http.get/post, vérifiez les réponses av
     summary: 'Petit langage de script rapide utilisé pour les scripts sgrinder',
     body: `Sa syntaxe simple s'apprend facilement. Créez des variables avec local, fermez les blocs avec end et assemblez les chaînes avec .. .
 
-sgrinder donne à chaque [[vuser]] son propre petit environnement Lua, ils n'interfèrent donc pas. Même une boucle infinie est arrêtée de force après le [[graceful-stop|graceful stop]].`,
+sgrinder donne à chaque [[vuser|vuser]] son propre petit environnement Lua, ils n'interfèrent donc pas. Même une boucle infinie est arrêtée de force après le [[graceful-stop|graceful stop]].`,
   },
   json: {
     title: 'JSON',
@@ -307,7 +307,7 @@ sgrinder donne à chaque [[vuser]] son propre petit environnement Lua, ils n'int
   validation: {
     title: 'Validation du script',
     summary: 'Un seul essai du script avec 1 vuser',
-    body: `Exécute init et run une fois avec 1 [[vuser]] avant d'appliquer la charge, et affiche les requêtes, les états de réponse, les résultats des [[check]] et la sortie de print. Elle détecte tôt les [[script-error|erreurs de script]] comme les fautes de frappe et les mauvaises URL. Elle envoie bien de vraies requêtes au serveur cible.`,
+    body: `Exécute init et run une fois avec 1 [[vuser|vuser]] avant d'appliquer la charge, et affiche les requêtes, les états de réponse, les résultats des [[check]] et la sortie de print. Elle détecte tôt les [[script-error|erreurs de script]] comme les fautes de frappe et les mauvaises URL. Elle envoie bien de vraies requêtes au serveur cible.`,
   },
   revision: {
     title: 'Révision',
@@ -317,7 +317,7 @@ sgrinder donne à chaque [[vuser]] son propre petit environnement Lua, ils n'int
   resource: {
     title: 'Ressource',
     summary: 'Fichier utilisé avec un script (comme une liste de comptes en CSV)',
-    body: `Un fichier CSV, JSON ou autre importé dans le même dossier que le [[script]]. Par exemple, gardez des comptes de connexion dans users.csv et faites en sorte que chaque [[vuser]] en utilise un différent.`,
+    body: `Un fichier CSV, JSON ou autre importé dans le même dossier que le [[script|script]]. Par exemple, gardez des comptes de connexion dans users.csv et faites en sorte que chaque [[vuser|vuser]] en utilise un différent.`,
   },
   schedule: {
     title: 'Exécution planifiée',
@@ -336,9 +336,9 @@ Faites glisser pour zoomer et double-cliquez pour tout voir. « Voir en tableau 
     summary: 'Valeur conservée hors du script et lue sous la forme env.BASE_URL',
     body: `Une valeur conservée dans la page des paramètres plutôt que dans le script. Le script la lit avec \`env.NOM\`.
 
-Mettez ici ce qui diffère entre préproduction et production, comme l'adresse du serveur cible (BASE_URL). Le même [[script]] tourne alors sur un autre serveur sans modification. Chaque test peut la remplacer avec le même nom.
+Mettez ici ce qui diffère entre préproduction et production, comme l'adresse du serveur cible (BASE_URL). Le même [[script|script]] tourne alors sur un autre serveur sans modification. Chaque test peut la remplacer avec le même nom.
 
-Marquez les jetons et mots de passe comme [[secret]].`,
+Marquez les jetons et mots de passe comme [[secret|secret]].`,
   },
   secret: {
     title: 'Secret',
@@ -377,7 +377,7 @@ Les itérations qui n'ont pas pu démarrer car tous étaient occupés sont compt
   'dropped-iterations': {
     title: 'Itérations abandonnées',
     summary: "Itérations qui n'ont pas pu démarrer dans un test à taux d'arrivée, faute de vuser libre",
-    body: `Le nombre d'itérations d'un test à [[arrival-rate|taux d'arrivée]] qui n'ont pas pu démarrer car aucun [[vuser]] n'était libre au moment prévu.
+    body: `Le nombre d'itérations d'un test à [[arrival-rate|taux d'arrivée]] qui n'ont pas pu démarrer car aucun [[vuser|vuser]] n'était libre au moment prévu.
 
 Elles sont abandonnées plutôt que mises en file et envoyées en retard, car le temps de réponse d'une requête tardive cache son attente réelle ([[coordinated-omission|omission coordonnée]]).
 
@@ -400,7 +400,7 @@ C'est un filet de sécurité contre l'arrêt accidentel d'un serveur de producti
   baseline: {
     title: 'Exécution de référence',
     summary: "L'exécution à laquelle les autres exécutions du même script sont comparées",
-    body: `Prenez comme référence un résultat d'avant une optimisation ou une mise en production, et les rapports des autres tests avec le même [[script]] montreront l'écart. Chaque script peut en avoir une.
+    body: `Prenez comme référence un résultat d'avant une optimisation ou une mise en production, et les rapports des autres tests avec le même [[script|script]] montreront l'écart. Chaque script peut en avoir une.
 
 Sans référence, une exécution est comparée à la précédente. Pour en voir plusieurs côte à côte, choisissez-en 2 à 4 dans la liste des tests et cliquez sur « Comparer ».`,
   },
@@ -416,7 +416,7 @@ Les en-têtes Authorization et Cookie ainsi que les [[secret|secrets]] sont masq
   'agent-saturation': {
     title: "Saturation de l'agent",
     summary: 'Le processeur du générateur de charge est à sa limite, les mesures ne sont pas fiables',
-    body: `Quand le processeur d'un [[agent]] dépasse 90 %, il ne peut plus envoyer les requêtes à temps et enregistre les réponses en retard. Les temps de réponse paraissent alors longs même si le serveur n'y est pour rien.
+    body: `Quand le processeur d'un [[agent|agent]] dépasse 90 %, il ne peut plus envoyer les requêtes à temps et enregistre les réponses en retard. Les temps de réponse paraissent alors longs même si le serveur n'y est pour rien.
 
 Ajoutez des agents ou réduisez le nombre de [[vuser|vusers]] par agent. La page en direct et le rapport affichent un avertissement.`,
   },
@@ -430,7 +430,7 @@ Le [[discovery|scan des serveurs proches]] ne couvre que les plages privées (10
   discovery: {
     title: 'Scan des serveurs proches',
     summary: 'Un agent trouve les serveurs HTTP du même réseau privé et suggère des cibles et des scripts',
-    body: `Un [[agent]] sonde lentement les ports web (80, 443, 8080, etc.) de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
+    body: `Un [[agent|agent]] sonde lentement les ports web (80, 443, 8080, etc.) de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
 
 Des outils de sécurité peuvent voir le sondage de ports comme une attaque : il est donc désactivé par défaut et, même activé, vous demande de confirmer la plage à chaque scan. Ne testez que les serveurs que vous êtes autorisé à charger, même si le scan les a trouvés.`,
   },

@@ -5,7 +5,7 @@ export const TERM_TEXTS = {
     summary: 'Requests completed in one second. The most basic measure of how much a server can handle',
     body: `Transactions Per Second: the number of [[request|requests]] that got a complete response within one second. Successes and failures both count.
 
-If adding [[vuser|vusers]] no longer raises TPS and only makes [[mtt|response times]] longer, the server is close to [[saturation]].
+If adding [[vuser|vusers]] no longer raises TPS and only makes [[mtt|response times]] longer, the server is close to [[saturation|saturation]].
 
 TPS, vusers and response time are tied together by [[littles-law|Little's law]].`,
   },
@@ -14,7 +14,7 @@ TPS, vusers and response time are tied together by [[littles-law|Little's law]].
     summary: 'TPS in the best one-second interval of the test',
     body: `The highest [[tps|TPS]] of any [[sampling-interval|sampling interval]].
 
-Average TPS tends to look low because it includes the [[ramp-up]] and the end of the test. Peak TPS shows what the server managed for a moment. It may be a single spike, so check the [[timeline|timeline chart]] to see whether TPS stayed near that level.`,
+Average TPS tends to look low because it includes the [[ramp-up|ramp-up]] and the end of the test. Peak TPS shows what the server managed for a moment. It may be a single spike, so check the [[timeline|timeline chart]] to see whether TPS stayed near that level.`,
   },
   mtt: {
     title: 'MTT (average response time)',
@@ -46,21 +46,21 @@ sgrinder computes percentiles by merging [[hdr-histogram|HDR histograms]]. It ne
   p50: {
     title: 'p50 (median)',
     summary: 'Half of the requests were faster than this and half were slower',
-    body: `The 50% [[percentile]]. It's close to the “usual” response time most users see.
+    body: `The 50% [[percentile|percentile]]. It's close to the “usual” response time most users see.
 
 If p50 is much lower than the [[mtt|average]], a few very slow requests are pulling the average up.`,
   },
   p95: {
     title: 'p95',
     summary: '95% of requests finished within this time',
-    body: `The 95% [[percentile]]. One request in 20 was slower than this, so it shows the slow experience real users run into often.
+    body: `The 95% [[percentile|percentile]]. One request in 20 was slower than this, so it shows the slow experience real users run into often.
 
-If p95 rises while [[p50]] stays the same as load goes up, a queue is often starting to form somewhere in the server (connection pool, locks, threads).`,
+If p95 rises while [[p50|p50]] stays the same as load goes up, a queue is often starting to form somewhere in the server (connection pool, locks, threads).`,
   },
   p99: {
     title: 'p99',
     summary: '99% of requests finished within this time',
-    body: `The 99% [[percentile]]. It shows the very slow requests that happen one time in 100, known as tail latency.
+    body: `The 99% [[percentile|percentile]]. It shows the very slow requests that happen one time in 100, known as tail latency.
 
 When one page calls several APIs, there's a good chance one of them hits p99, so users feel it more often than you'd expect. Common causes are GC pauses, retries just before a timeout, and cold caches.`,
   },
@@ -81,7 +81,7 @@ Histograms from several [[agent|agents]] can simply be added together, so [[perc
     summary: 'Share of all requests that failed',
     body: `Failed [[request|requests]] ÷ all requests. There are [[error-kinds|several kinds]] of failure.
 
-In a load test, the moment the error rate stops being 0 matters. A high [[tps|TPS]] means nothing if errors are mixed in. Look at the [[timeline]] together with the number of [[vuser|vusers]] to see when errors began.`,
+In a load test, the moment the error rate stops being 0 matters. A high [[tps|TPS]] means nothing if errors are mixed in. Look at the [[timeline|timeline chart]] together with the number of [[vuser|vusers]] to see when errors began.`,
   },
   'error-kinds': {
     title: 'Error types',
@@ -97,9 +97,9 @@ In a load test, the moment the error rate stops being 0 matters. A high [[tps|TP
   'script-error': {
     title: 'Script error',
     summary: 'An error while running the Lua script (typo, nil value and so on)',
-    body: `An error in the [[script]] code, unrelated to what the server answered. For example, using a variable that doesn't exist, or reading an empty response as [[json|JSON]].
+    body: `An error in the [[script|script]] code, unrelated to what the server answered. For example, using a variable that doesn't exist, or reading an empty response as [[json|JSON]].
 
-The test doesn't stop on an error; only that [[iteration]] is skipped. Errors seen for the first time appear on screen right away. Running a [[validation]] before you start catches most of them.`,
+The test doesn't stop on an error; only that [[iteration|iteration]] is skipped. Errors seen for the first time appear on screen right away. Running a [[validation|validation]] before you start catches most of them.`,
   },
   check: {
     title: 'check',
@@ -118,7 +118,7 @@ Without a name, “method + path” is used. If the path contains an ID, as in /
   iteration: {
     title: 'Iteration',
     summary: 'One full run of the run() function by a vuser',
-    body: `Each [[vuser]] keeps repeating the script's run() until the test ends. One pass is one iteration, and it can contain several [[request|requests]].
+    body: `Each [[vuser|vuser]] keeps repeating the script's run() until the test ends. One pass is one iteration, and it can contain several [[request|requests]].
 
 If the [[threshold|stop condition]] is a number of iterations, each vuser runs that many and finishes.`,
   },
@@ -140,7 +140,7 @@ Busy [[vuser|vusers]] ≈ [[tps|TPS]] × ([[mtt|response time]] + [[think-time|t
 
 For example, 100 vusers with a 0.1 s response and 0.9 s of think time give about 100 TPS. If you have a TPS target, use it in reverse to find how many vusers you need.
 
-If you add vusers and TPS stays the same, the formula says response time must have grown: the server is at [[saturation]].`,
+If you add vusers and TPS stays the same, the formula says response time must have grown: the server is at [[saturation|saturation]].`,
   },
   'think-time': {
     title: 'Think time',
@@ -166,7 +166,7 @@ Without think time a vuser fires requests nonstop, so even a few [[vuser|vusers]
 • Step interval: the length of one stair
 • Initial wait: how long to wait before starting the first vusers
 
-Watching how [[tps|TPS]] and [[p95]] change at each step makes the [[saturation]] point easy to find.
+Watching how [[tps|TPS]] and [[p95]] change at each step makes the [[saturation|saturation]] point easy to find.
 
 nGrinder ramps processes and threads separately. In sgrinder a vuser is a light asynchronous task, so only the number of vusers goes up.`,
   },
@@ -183,18 +183,18 @@ If any [[check]] fails, the result is “Warning” even when all goals are met.
     title: 'Stop condition',
     summary: 'Whether the test ends by time or by number of iterations',
     body: `• Time: ends after the time you set, such as 10m or 1h30m. This is the usual choice.
-• Iterations per vuser: ends when each [[vuser]] has done that many [[iteration|iterations]]. Good for a fixed amount of work, like “create 10,000 orders”.
+• Iterations per vuser: ends when each [[vuser|vuser]] has done that many [[iteration|iterations]]. Good for a fixed amount of work, like “create 10,000 orders”.
 
 Either way, requests in progress at the end are only waited for during the [[graceful-stop]].`,
   },
   agent: {
     title: 'Agent',
     summary: 'A machine that generates the load (runs vusers)',
-    body: `A program that starts [[vuser|vusers]] and sends requests as told by the [[controller]]. If one isn't enough, spread the load over several.
+    body: `A program that starts [[vuser|vusers]] and sends requests as told by the [[controller|controller]]. If one isn't enough, spread the load over several.
 
 If the agent itself is overloaded (CPU at 100%, network full), the agent becomes the bottleneck instead of the server and the results are wrong. Always check the [[monitoring|agent monitoring]] during a test.
 
-Only agents approved by an administrator are used. You can group them by [[region]].`,
+Only agents approved by an administrator are used. You can group them by [[region|region]].`,
   },
   controller: {
     title: 'Controller',
@@ -212,7 +212,7 @@ Only agents approved by an administrator are used. You can group them by [[regio
     body: `The domain of the server you're testing. It does two things.
 
 1. If you also enter an IP, the domain is pinned to that IP, like in a hosts file. Use it to test a staging server without changing production DNS.
-2. The server's CPU, memory and network are [[monitoring|monitored]] during the test and kept in the report. You need this to find the cause of [[saturation]].`,
+2. The server's CPU, memory and network are [[monitoring|monitored]] during the test and kept in the report. You need this to find the cause of [[saturation|saturation]].`,
   },
   monitoring: {
     title: 'Monitoring',
@@ -228,7 +228,7 @@ It shares the time axis with the load results, so you can see causes directly, l
   'custom-monitor': {
     title: 'Custom metrics',
     summary: 'Values the target server reports itself (connections, queue length and so on)',
-    body: `Values that CPU and memory don't show, reported by the server and drawn together on the [[monitoring]] charts. For example, database connections in use, job queue length or active sessions. Up to 5, the same as nGrinder.`,
+    body: `Values that CPU and memory don't show, reported by the server and drawn together on the [[monitoring|monitoring]] charts. For example, database connections in use, job queue length or active sessions. Up to 5, the same as nGrinder.`,
   },
   bandwidth: {
     title: 'Response bytes',
@@ -252,7 +252,7 @@ For example, 10 with a [[sampling-interval|sampling interval]] of 1 second leave
   'safe-distribution': {
     title: 'Start agents one by one (safe distribution)',
     summary: 'Starts agents one after another instead of all at once',
-    body: `If several [[agent|agents]] open connections at the same moment, the rush can cause errors that wouldn't happen in real use. When on, agents start in turn a few seconds apart. Combined with a [[ramp-up]], the load rises more smoothly.`,
+    body: `If several [[agent|agents]] open connections at the same moment, the rush can cause errors that wouldn't happen in real use. When on, agents start in turn a few seconds apart. Combined with a [[ramp-up|ramp-up]], the load rises more smoothly.`,
   },
   'too-many-errors': {
     title: 'Keep going despite errors',
@@ -262,7 +262,7 @@ For example, 10 with a [[sampling-interval|sampling interval]] of 1 second leave
   'graceful-stop': {
     title: 'graceful stop',
     summary: 'How long to wait for requests in progress when the test ends',
-    body: `When time is up or you press stop, no new [[iteration]] starts. Requests already sent get this much time, then they are cut off. That way a test always ends, even with an unresponsive server or an endless loop in the script.
+    body: `When time is up or you press stop, no new [[iteration|iteration]] starts. Requests already sent get this much time, then they are cut off. That way a test always ends, even with an unresponsive server or an endless loop in the script.
 
 The report says so when iterations were cut off. It means the numbers for the last interval may be slightly low.`,
   },
@@ -274,7 +274,7 @@ The report says so when iterations were cut off. It means the numbers for the la
   param: {
     title: 'param',
     summary: 'A string passed to the script for each test',
-    body: `Use it to change a value per test without editing the [[script]]. The script reads it from the global variable param. For example, the name of the target environment or a range of product IDs.`,
+    body: `Use it to change a value per test without editing the [[script|script]]. The script reads it from the global variable param. For example, the name of the target environment or a range of product IDs.`,
   },
   insecure: {
     title: 'Skip TLS verification',
@@ -287,16 +287,16 @@ The report says so when iterations were cut off. It means the numbers for the la
     body: `Written in [[lua|Lua]] 5.4. The only thing it must have is a run(vu) function.
 • options: default number of [[vuser|vusers]], duration and so on
 • init(vu): once at the start for each vuser (login and so on)
-• run(vu): what to repeat in each [[iteration]]
+• run(vu): what to repeat in each [[iteration|iteration]]
 
-Send [[request|requests]] with http.get/post, verify responses with [[check]], and add [[think-time|think time]] with sleep. Every save creates a [[revision]].`,
+Send [[request|requests]] with http.get/post, verify responses with [[check]], and add [[think-time|think time]] with sleep. Every save creates a [[revision|revision]].`,
   },
   lua: {
     title: 'Lua',
     summary: 'A small, fast scripting language used for sgrinder scripts',
     body: `Its simple syntax is easy to learn. Create variables with local, close blocks with end, and join strings with .. .
 
-sgrinder gives each [[vuser]] its own small Lua runtime, so they don't interfere with each other. Even an endless loop is forced to stop after the [[graceful-stop]].`,
+sgrinder gives each [[vuser|vuser]] its own small Lua runtime, so they don't interfere with each other. Even an endless loop is forced to stop after the [[graceful-stop]].`,
   },
   json: {
     title: 'JSON',
@@ -306,7 +306,7 @@ sgrinder gives each [[vuser]] its own small Lua runtime, so they don't interfere
   validation: {
     title: 'Script validation',
     summary: 'A single trial run of the script with 1 vuser',
-    body: `Runs init and run once with 1 [[vuser]] before you apply load, and shows the requests, response statuses, [[check]] results and print output. It catches [[script-error|script errors]] such as typos and wrong URLs early. It does send real requests to the target server.`,
+    body: `Runs init and run once with 1 [[vuser|vuser]] before you apply load, and shows the requests, response statuses, [[check]] results and print output. It catches [[script-error|script errors]] such as typos and wrong URLs early. It does send real requests to the target server.`,
   },
   revision: {
     title: 'Revision',
@@ -316,7 +316,7 @@ sgrinder gives each [[vuser]] its own small Lua runtime, so they don't interfere
   resource: {
     title: 'Resource',
     summary: 'A file used along with a script (such as a CSV list of accounts)',
-    body: `A CSV, JSON or other file uploaded to the same folder as the [[script]]. For example, keep login accounts in users.csv and have each [[vuser]] use a different one.`,
+    body: `A CSV, JSON or other file uploaded to the same folder as the [[script|script]]. For example, keep login accounts in users.csv and have each [[vuser|vuser]] use a different one.`,
   },
   schedule: {
     title: 'Scheduled run',
@@ -335,9 +335,9 @@ Drag to zoom in and double-click to see everything. “View as table” shows th
     summary: 'A value kept outside the script and read like env.BASE_URL',
     body: `A value kept on the settings page instead of in the script. The script reads it as \`env.NAME\`.
 
-Put values that differ between staging and production here, such as the target server's address (BASE_URL). Then the same [[script]] runs against another server without changes. Each test can override it with the same name.
+Put values that differ between staging and production here, such as the target server's address (BASE_URL). Then the same [[script|script]] runs against another server without changes. Each test can override it with the same name.
 
-Mark tokens and passwords as a [[secret]].`,
+Mark tokens and passwords as a [[secret|secret]].`,
   },
   secret: {
     title: 'Secret',
@@ -355,14 +355,14 @@ It is stored encrypted on the controller, and the screen shows only its last two
 - \`users:next()\`: the next row on each call. Shared out between [[agent|agents]], so rows don't overlap
 - \`users:random()\`: any row
 
-The file is read once per process and shared by all vusers. It is pinned to its [[revision]] when the test is saved, so changing the file later doesn't affect finished tests.`,
+The file is read once per process and shared by all vusers. It is pinned to its [[revision|revision]] when the test is saved, so changing the file later doesn't affect finished tests.`,
   },
   'load-model': {
     title: 'Load model',
     summary: 'Whether to fix the number of concurrent users or the requests per second',
-    body: `Fixed concurrent users (closed model): N [[vuser|vusers]] each start their next [[iteration]] as soon as the last one ends. If the server slows down, less is sent automatically. It fits “What if 1,000 people use it at once?”.
+    body: `Fixed concurrent users (closed model): N [[vuser|vusers]] each start their next [[iteration|iteration]] as soon as the last one ends. If the server slows down, less is sent automatically. It fits “What if 1,000 people use it at once?”.
 
-Fixed requests per second ([[arrival-rate|arrival rate]], open model): starts the set number of iterations every second no matter how slow the server gets. It fits throughput goals like “Can it take 500 per second?”, and avoids the illusion of results looking better because the server slowed down ([[coordinated-omission]]).`,
+Fixed requests per second ([[arrival-rate|arrival rate]], open model): starts the set number of iterations every second no matter how slow the server gets. It fits throughput goals like “Can it take 500 per second?”, and avoids the illusion of results looking better because the server slowed down ([[coordinated-omission|coordinated omission]]).`,
   },
   'arrival-rate': {
     title: 'Arrival rate (iterations started per second)',
@@ -376,9 +376,9 @@ Iterations that couldn't start because every worker was busy are counted as [[dr
   'dropped-iterations': {
     title: 'Dropped iterations',
     summary: "Iterations that couldn't start in an arrival rate test because no vuser was free",
-    body: `The number of iterations in an [[arrival-rate|arrival rate]] test that couldn't start because no [[vuser]] was idle at the scheduled moment.
+    body: `The number of iterations in an [[arrival-rate|arrival rate]] test that couldn't start because no [[vuser|vuser]] was idle at the scheduled moment.
 
-They are dropped rather than queued and sent late, because the response time of a late request hides how long it really waited ([[coordinated-omission]]).
+They are dropped rather than queued and sent late, because the response time of a late request hides how long it really waited ([[coordinated-omission|coordinated omission]]).
 
 If this isn't 0, not all of the target load was sent. Add vusers or [[agent|agents]]. If it happened because the server slowed down, that is itself a result.`,
   },
@@ -394,12 +394,12 @@ If you want to know what users experience “at N requests per second”, use th
     summary: 'Stops the test if the error rate or p95 keeps missing its goal',
     body: `The controller stops the test when the [[error-rate|error rate]] or [[p95]] over the last N seconds misses its [[slo|goal]]. It looks at the whole window (at least 20 requests) so that one or two outliers don't stop the test.
 
-It's a safety net against taking down a production server by mistake, and saves waiting for a test that has already failed. The minimum average TPS isn't used, because it is naturally low during the [[ramp-up]].`,
+It's a safety net against taking down a production server by mistake, and saves waiting for a test that has already failed. The minimum average TPS isn't used, because it is naturally low during the [[ramp-up|ramp-up]].`,
   },
   baseline: {
     title: 'Baseline run',
     summary: 'The run that other runs of the same script are compared with',
-    body: `Set a result from before tuning or a release as the baseline, and reports of other tests with the same [[script]] show the change against it. Each script can have one.
+    body: `Set a result from before tuning or a release as the baseline, and reports of other tests with the same [[script|script]] show the change against it. Each script can have one.
 
 Without one, a run is compared with the one just before it. To see several runs side by side, choose 2 to 4 in the test list and click “Compare”.`,
   },
@@ -415,7 +415,7 @@ Authorization and Cookie headers and [[secret|secrets]] are masked. “Copy as c
   'agent-saturation': {
     title: 'Agent saturation',
     summary: "The load generator's CPU is at its limit, so measurements can't be trusted",
-    body: `When an [[agent]]'s CPU goes over 90%, it can't send requests on time and records responses late. Response times then look long even though the server isn't to blame.
+    body: `When an [[agent|agent]]'s CPU goes over 90%, it can't send requests on time and records responses late. Response times then look long even though the server isn't to blame.
 
 Add agents or lower the [[vuser|vusers]] per agent. The live page and the report show a warning.`,
   },
@@ -429,7 +429,7 @@ The [[discovery|nearby server scan]] only covers private ranges (10.x, 172.16–
   discovery: {
     title: 'Nearby server scan',
     summary: 'An agent finds HTTP servers on the same private network and suggests test targets and scripts',
-    body: `An [[agent]] slowly probes web ports (80, 443, 8080 and so on) on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
+    body: `An [[agent|agent]] slowly probes web ports (80, 443, 8080 and so on) on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
 
 Security tools may see port probes as an attack, so it is off by default, and even when on it asks you to confirm the range for each scan. Only test servers you have permission to load test, even if the scan found them.`,
   },

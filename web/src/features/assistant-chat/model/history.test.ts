@@ -34,7 +34,7 @@ describe('toChatItems', () => {
   it('marks rejected actions', () => {
     const done: AssistantMessage[] = [
       ...messages,
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', content: '사용자가 이 작업을 거부했습니다', is_error: true }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', content: 'The user declined this action', is_error: true }] },
     ]
     expect(toChatItems(done).at(-1)).toMatchObject({ status: 'rejected' })
   })

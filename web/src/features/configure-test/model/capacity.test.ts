@@ -15,7 +15,7 @@ describe('capacityWarnings', () => {
   it('warns about memory and busy agents', () => {
     const w = capacityWarnings({ ...defaultTestConfig('x.lua'), vusers_per_agent: 40_000 }, [agent({ cpu_pct: 70 })])
     expect(w.map((x) => x.tone)).toEqual(['critical', 'warning', 'warning'])
-    expect(w[0].text).toMatch(/메모리/)
+    expect(w[0].text).toMatch(/memory/i)
   })
   it('sizes the vuser pool for an arrival-rate test from the previous run', () => {
     const c = { ...defaultTestConfig('x.lua'), load_model: 'rate' as const, rate: 300, vusers_per_agent: 80 }
@@ -23,6 +23,6 @@ describe('capacityWarnings', () => {
     const w = capacityWarnings(c, [agent({})], { name: 'prev', config: c, report })
     // 반복 0.5초 → 150명 필요, 80명뿐
     expect(w[0].tone).toBe('critical')
-    expect(w[0].text).toMatch(/150명/)
+    expect(w[0].text).toMatch(/150 vusers/)
   })
 })

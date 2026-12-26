@@ -72,7 +72,7 @@ export const KPI_DEFS: { key: KpiKey; label: string; higherIsBetter: boolean; un
   { key: 'p99_ms', label: tx('testRun.p99ResponseTime'), higherIsBetter: false, unit: 'ms' },
   { key: 'mean_ms', label: tx('testRun.averageResponseTime'), higherIsBetter: false, unit: 'ms' },
   { key: 'error_pct', label: tx('common.errorRate'), higherIsBetter: false, unit: 'pct' },
-  { key: 'peak_rps', label: 'Peak TPS', higherIsBetter: true, unit: 'rps' },
+  { key: 'peak_rps', label: tx('common.peakTps'), higherIsBetter: true, unit: 'rps' },
 ]
 
 /** 이 정도 안쪽 변화는 측정 오차로 보고 "비슷"으로 표시 */

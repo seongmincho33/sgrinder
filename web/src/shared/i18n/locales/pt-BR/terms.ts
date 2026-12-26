@@ -15,7 +15,7 @@ TPS, vusers e tempo de resposta estão ligados pela [[littles-law|lei de Little]
     summary: 'TPS no melhor intervalo de um segundo do teste',
     body: `O maior [[tps|TPS]] entre todos os [[sampling-interval|intervalos de amostragem]].
 
-O TPS médio costuma parecer baixo porque inclui o [[ramp-up]] e o final do teste. O TPS de pico mostra o que o servidor conseguiu por um instante. Pode ser um pico isolado, então veja no [[timeline|gráfico de linha do tempo]] se o TPS ficou perto desse nível.`,
+O TPS médio costuma parecer baixo porque inclui o [[ramp-up|ramp-up]] e o final do teste. O TPS de pico mostra o que o servidor conseguiu por um instante. Pode ser um pico isolado, então veja no [[timeline|gráfico de linha do tempo]] se o TPS ficou perto desse nível.`,
   },
   mtt: {
     title: 'MTT (tempo médio de resposta)',
@@ -56,7 +56,7 @@ Se o p50 é muito menor que a [[mtt|média]], algumas requisições muito lentas
     summary: '95% das requisições terminaram dentro desse tempo',
     body: `O [[percentile|percentil]] 95. Uma em cada 20 requisições foi mais lenta que isso, então ele mostra a lentidão que usuários reais encontram com frequência.
 
-Se o p95 sobe enquanto o [[p50]] continua igual conforme a carga aumenta, geralmente uma fila está começando a se formar em algum ponto do servidor (pool de conexões, locks, threads).`,
+Se o p95 sobe enquanto o [[p50|p50]] continua igual conforme a carga aumenta, geralmente uma fila está começando a se formar em algum ponto do servidor (pool de conexões, locks, threads).`,
   },
   p99: {
     title: 'p99',
@@ -98,7 +98,7 @@ Em um teste de carga, importa o momento em que a taxa de erros deixa de ser 0. U
   'script-error': {
     title: 'Erro do script',
     summary: 'Um erro ao executar o script Lua (erro de digitação, valor nil etc.)',
-    body: `Um erro no código do [[script]], sem relação com o que o servidor respondeu. Por exemplo, usar uma variável que não existe ou ler uma resposta vazia como [[json|JSON]].
+    body: `Um erro no código do [[script|script]], sem relação com o que o servidor respondeu. Por exemplo, usar uma variável que não existe ou ler uma resposta vazia como [[json|JSON]].
 
 O teste não para por causa de um erro; só aquela [[iteration|iteração]] é pulada. Erros vistos pela primeira vez aparecem na tela na hora. Fazer uma [[validation|validação]] antes de começar pega a maioria deles.`,
   },
@@ -119,7 +119,7 @@ Sem nome, usa-se “método + caminho”. Se o caminho contém um ID, como /user
   iteration: {
     title: 'Iteração',
     summary: 'Uma execução completa da função run() por um vuser',
-    body: `Cada [[vuser]] repete o run() do script até o teste terminar. Uma passada é uma iteração e pode conter várias [[request|requisições]].
+    body: `Cada [[vuser|vuser]] repete o run() do script até o teste terminar. Uma passada é uma iteração e pode conter várias [[request|requisições]].
 
 Se a [[threshold|condição de parada]] é um número de iterações, cada vuser executa essa quantidade e termina.`,
   },
@@ -184,7 +184,7 @@ Se algum [[check]] falhar, o resultado é “Atenção” mesmo que todas as met
     title: 'Condição de parada',
     summary: 'Se o teste termina por tempo ou por número de iterações',
     body: `• Tempo: termina depois do tempo definido, como 10m ou 1h30m. É a escolha mais comum.
-• Iterações por vuser: termina quando cada [[vuser]] fez essa quantidade de [[iteration|iterações]]. Bom para um volume fixo de trabalho, como “criar 10.000 pedidos”.
+• Iterações por vuser: termina quando cada [[vuser|vuser]] fez essa quantidade de [[iteration|iterações]]. Bom para um volume fixo de trabalho, como “criar 10.000 pedidos”.
 
 Nos dois casos, as requisições em andamento no final só são aguardadas durante o [[graceful-stop|graceful stop]].`,
   },
@@ -253,7 +253,7 @@ Por exemplo, 10 com [[sampling-interval|intervalo de amostragem]] de 1 segundo i
   'safe-distribution': {
     title: 'Iniciar agentes um por vez (distribuição segura)',
     summary: 'Inicia os agentes um após o outro em vez de todos juntos',
-    body: `Se vários [[agent|agentes]] abrem conexões no mesmo instante, a avalanche pode causar erros que não aconteceriam no uso real. Quando ativado, os agentes começam em turnos, com alguns segundos de diferença. Combinado com um [[ramp-up]], a carga sobe de forma mais suave.`,
+    body: `Se vários [[agent|agentes]] abrem conexões no mesmo instante, a avalanche pode causar erros que não aconteceriam no uso real. Quando ativado, os agentes começam em turnos, com alguns segundos de diferença. Combinado com um [[ramp-up|ramp-up]], a carga sobe de forma mais suave.`,
   },
   'too-many-errors': {
     title: 'Continuar apesar dos erros',
@@ -275,7 +275,7 @@ O relatório avisa quando iterações foram cortadas. Isso significa que os núm
   param: {
     title: 'param',
     summary: 'Texto passado ao script em cada teste',
-    body: `Use para mudar um valor por teste sem editar o [[script]]. O script o lê da variável global param. Por exemplo, o nome do ambiente de destino ou uma faixa de IDs de produto.`,
+    body: `Use para mudar um valor por teste sem editar o [[script|script]]. O script o lê da variável global param. Por exemplo, o nome do ambiente de destino ou uma faixa de IDs de produto.`,
   },
   insecure: {
     title: 'Ignorar verificação TLS',
@@ -297,7 +297,7 @@ Envie [[request|requisições]] com http.get/post, verifique respostas com [[che
     summary: 'Linguagem de script pequena e rápida usada nos scripts do sgrinder',
     body: `Sua sintaxe simples é fácil de aprender. Crie variáveis com local, feche blocos com end e junte textos com .. .
 
-O sgrinder dá a cada [[vuser]] seu próprio pequeno ambiente Lua, então eles não interferem uns nos outros. Até um loop infinito é interrompido à força depois do [[graceful-stop|graceful stop]].`,
+O sgrinder dá a cada [[vuser|vuser]] seu próprio pequeno ambiente Lua, então eles não interferem uns nos outros. Até um loop infinito é interrompido à força depois do [[graceful-stop|graceful stop]].`,
   },
   json: {
     title: 'JSON',
@@ -307,7 +307,7 @@ O sgrinder dá a cada [[vuser]] seu próprio pequeno ambiente Lua, então eles n
   validation: {
     title: 'Validação do script',
     summary: 'Uma única execução de teste do script com 1 vuser',
-    body: `Executa init e run uma vez com 1 [[vuser]] antes de aplicar carga e mostra as requisições, os status de resposta, os resultados dos [[check|checks]] e a saída de print. Pega cedo [[script-error|erros do script]] como erros de digitação e URLs erradas. Ele envia requisições reais ao servidor de destino.`,
+    body: `Executa init e run uma vez com 1 [[vuser|vuser]] antes de aplicar carga e mostra as requisições, os status de resposta, os resultados dos [[check|checks]] e a saída de print. Pega cedo [[script-error|erros do script]] como erros de digitação e URLs erradas. Ele envia requisições reais ao servidor de destino.`,
   },
   revision: {
     title: 'Revisão',
@@ -317,7 +317,7 @@ O sgrinder dá a cada [[vuser]] seu próprio pequeno ambiente Lua, então eles n
   resource: {
     title: 'Recurso',
     summary: 'Arquivo usado junto com um script (como um CSV com uma lista de contas)',
-    body: `Um CSV, JSON ou outro arquivo enviado para a mesma pasta do [[script]]. Por exemplo, guarde contas de login em users.csv e faça cada [[vuser]] usar uma diferente.`,
+    body: `Um CSV, JSON ou outro arquivo enviado para a mesma pasta do [[script|script]]. Por exemplo, guarde contas de login em users.csv e faça cada [[vuser|vuser]] usar uma diferente.`,
   },
   schedule: {
     title: 'Execução agendada',
@@ -336,7 +336,7 @@ Arraste para ampliar e clique duas vezes para ver tudo. “Ver como tabela” mo
     summary: 'Valor guardado fora do script e lido como env.BASE_URL',
     body: `Um valor guardado na página de configurações em vez de no script. O script o lê como \`env.NOME\`.
 
-Coloque aqui o que muda entre homologação e produção, como o endereço do servidor de destino (BASE_URL). Assim o mesmo [[script]] roda em outro servidor sem mudanças. Cada teste pode substituí-lo usando o mesmo nome.
+Coloque aqui o que muda entre homologação e produção, como o endereço do servidor de destino (BASE_URL). Assim o mesmo [[script|script]] roda em outro servidor sem mudanças. Cada teste pode substituí-lo usando o mesmo nome.
 
 Marque tokens e senhas como [[secret|segredo]].`,
   },
@@ -377,7 +377,7 @@ Iterações que não puderam começar porque todos os workers estavam ocupados s
   'dropped-iterations': {
     title: 'Iterações descartadas',
     summary: 'Iterações que não puderam começar em um teste de taxa de chegada por falta de vuser livre',
-    body: `O número de iterações de um teste de [[arrival-rate|taxa de chegada]] que não puderam começar porque nenhum [[vuser]] estava livre no momento previsto.
+    body: `O número de iterações de um teste de [[arrival-rate|taxa de chegada]] que não puderam começar porque nenhum [[vuser|vuser]] estava livre no momento previsto.
 
 Elas são descartadas em vez de irem para uma fila e serem enviadas depois, porque o tempo de resposta de uma requisição atrasada esconde quanto ela esperou de verdade ([[coordinated-omission|omissão coordenada]]).
 
@@ -395,12 +395,12 @@ Se você quer saber o que os usuários sentem “a N requisições por segundo�
     summary: 'Para o teste se a taxa de erros ou o p95 continuar fora da meta',
     body: `O controlador para o teste quando a [[error-rate|taxa de erros]] ou o [[p95]] dos últimos N segundos não atinge a [[slo|meta]]. Ele olha a janela inteira (pelo menos 20 requisições) para que um ou dois valores fora da curva não parem o teste.
 
-É uma rede de segurança contra derrubar um servidor de produção por engano e evita esperar por um teste que já falhou. O TPS médio mínimo não é usado, porque é naturalmente baixo durante o [[ramp-up]].`,
+É uma rede de segurança contra derrubar um servidor de produção por engano e evita esperar por um teste que já falhou. O TPS médio mínimo não é usado, porque é naturalmente baixo durante o [[ramp-up|ramp-up]].`,
   },
   baseline: {
     title: 'Execução de referência',
     summary: 'A execução com a qual as outras do mesmo script são comparadas',
-    body: `Defina como referência um resultado de antes de um ajuste ou de uma versão, e os relatórios de outros testes com o mesmo [[script]] mostram a mudança em relação a ele. Cada script pode ter uma.
+    body: `Defina como referência um resultado de antes de um ajuste ou de uma versão, e os relatórios de outros testes com o mesmo [[script|script]] mostram a mudança em relação a ele. Cada script pode ter uma.
 
 Sem referência, a execução é comparada com a imediatamente anterior. Para ver várias lado a lado, escolha de 2 a 4 na lista de testes e clique em “Comparar”.`,
   },

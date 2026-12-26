@@ -123,10 +123,10 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
 
       <KpiStrip
         main={[
-          { label: <>{tr('reportView.averageTerm', { term: <Term id="tps">TPS</Term> })}</>, value: fmtCompact(r.rps), hint: `Peak ${fmtCompact(t.peak_rps)}` },
+          { label: <>{tr('reportView.averageTerm', { term: <Term id="tps">TPS</Term> })}</>, value: fmtCompact(r.rps), hint: tx('common.peakValue', { tps: fmtCompact(t.peak_rps) }) },
           { label: <>{tr('common.responseTime', { term: <Term id="p95">p95</Term> })}</>, value: fmtMs(t.p95_ms), hint: `p50 ${fmtMs(t.p50_ms)} · p99 ${fmtMs(t.p99_ms)}` },
           { label: <Term id="error-rate">{tx('common.errorRate')}</Term>, value: fmtPct(errRate), hint: tx('reportView.nErrors', { n: fmtCompact(t.errors) }), tone: errBad ? 'critical' : undefined },
-          { label: <Term id="vuser">vuser</Term>, value: fmtInt(c.agents * c.vusers_per_agent), hint: tx('common.nAgentsVusers', { n: c.agents, vusers: c.vusers_per_agent }) },
+          { label: <Term id="vuser">{tx('common.vusers')}</Term>, value: fmtInt(c.agents * c.vusers_per_agent), hint: tx('common.nAgentsVusers', { n: c.agents, vusers: c.vusers_per_agent }) },
         ]}
         more={[
           { label: <Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>, value: <>{fmtMs(t.mean_ms)} <span className="card__sub">± {fmtMs(t.stddev_ms)}</span></> },
@@ -199,7 +199,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
                 <th className="num">{tx('common.errors')}</th>
                 <th className="num"><Term id="error-rate">{tx('common.errorRate')}</Term></th>
                 <th className="num"><Term id="tps">TPS</Term></th>
-                <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
+                <th className="num"><Term id="peak-tps">{tx('common.peakTps')}</Term></th>
                 <th className="num"><Term id="mtt">MTT</Term></th>
                 <th className="num"><Term id="stddev">{tx('reportView.stdDev')}</Term></th>
                 <th className="num"><Term id="mttfb">MTTFB</Term></th>

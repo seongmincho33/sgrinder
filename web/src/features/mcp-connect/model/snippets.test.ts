@@ -12,6 +12,6 @@ describe('mcpSnippets', () => {
     expect(JSON.parse(s[2].code).mcpServers.sgrinder.headers.Authorization).toBe('Bearer sgr_abc')
   })
   it('uses a placeholder without a token', () => {
-    expect(mcpSnippets('u', null)[0].code).toContain('<API 토큰>')
+    expect(mcpSnippets('u', null)[0].code).toContain('<API token>')
   })
 })

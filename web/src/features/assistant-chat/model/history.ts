@@ -28,7 +28,8 @@ export const TOOL_LABELS: Record<string, string> = {
 const blocksOf = (m: AssistantMessage): AssistantBlock[] =>
   typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content
 
-const PAGE_RE = /^<page_context>\nPage: (.*?) \(/
+/** "화면:" 은 예전 버전에서 저장한 대화 */
+const PAGE_RE = /^<page_context>\n(?:Page|화면): (.*?) \(/
 
 /** 대화 기록(Claude 형식)을 화면에 그릴 항목으로 바꿉니다. 도구 호출은 결과와 짝지어 상태를 붙입니다. */
 export function toChatItems(messages: AssistantMessage[], pending = false): ChatItem[] {
@@ -75,7 +76,7 @@ export function toChatItems(messages: AssistantMessage[], pending = false): Chat
         let summary: string | undefined
         if (!r) status = pending && isLast ? 'waiting' : 'error'
         else if (r.is_error) {
-          status = /declined this action|without approving/.test(r.content) ? 'rejected' : 'error'
+          status = /declined this action|without approving|거부/.test(r.content) ? 'rejected' : 'error'
           summary = r.content
         }
         items.push({ kind: 'tool', id: u.id, name: u.name, input: u.input, status, summary })

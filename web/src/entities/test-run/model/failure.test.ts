@@ -8,7 +8,7 @@ describe('explainFailure', () => {
     expect(f?.hint).toContain("'htpp'")
   })
   it('keeps messages without a location', () => {
-    expect(explainFailure('사용 가능한 에이전트가 1대뿐입니다')).toMatchObject({ path: null, line: null })
+    expect(explainFailure('Not enough agents available (needed 2, available 1)')).toMatchObject({ path: null, line: null })
     expect(explainFailure(null)).toBeNull()
   })
 })
