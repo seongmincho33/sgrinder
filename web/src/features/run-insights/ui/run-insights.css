@@ -1,0 +1,15 @@
+.findings { list-style: none; margin: 0; padding: 0; display: grid; }
+.finding { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 6px 16px; align-items: start; padding: 12px 0; border-top: 1px solid var(--border); }
+.finding:first-child { border-top: 0; padding-top: 0; }
+.finding__time { font-size: 13px; line-height: 21px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.finding__body { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.finding__body strong { font-weight: 600; }
+.finding__body span { font-size: 13px; color: var(--text-2); }
+.finding__actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.next-test { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 14px; border-radius: 8px; background: var(--surface-2); }
+.next-test .finding__body { flex: 1 1 320px; }
+.next-test .finding__body .next-test__shape { color: var(--text-1); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .finding { grid-template-columns: minmax(0, 1fr); }
+}
+@media print { .finding__actions, .next-test .btn { display: none; } }

@@ -41,7 +41,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
           ))}
         </nav>
         <span style={{ marginLeft: 'auto' }} className="toolbar">
-          <Button size="sm" variant="primary" onClick={() => setCreating(true)}>{tx('common.newScript')}</Button>
+          <Button size="sm" variant="primary" data-ui="script-new" data-ui-press onClick={() => setCreating(true)}>{tx('common.newScript')}</Button>
           <ScriptFileActions folder={folder} selected={[...selected]} onDeleted={() => setSelected(new Set())} />
         </span>
       </div>
@@ -85,7 +85,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
                           📁 {name}/
                         </a>
                       ) : (
-                        <Link to={`/scripts/edit?path=${encodeURIComponent(e.path)}`}>{name}</Link>
+                        <Link data-ui={`script:${e.path}`} to={`/scripts/edit?path=${encodeURIComponent(e.path)}`}>{name}</Link>
                       )}
                     </td>
                     {e.kind === 'file' ? (

@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 Ouvrez <http://localhost:7777>, créez un test avec le script `examples/basic.lua` et lancez-le. Le profil demo comprend un serveur d'entraînement : vous pouvez tout essayer sans toucher à un vrai système.
 
+Premier test de charge ? Cliquez sur **Commencer le tutoriel** sur la page d'accueil. Il vous guide en 5 minutes environ, sans clé API.
+
 Le contrôleur n'a pas encore d'authentification. N'ouvrez le port 7777 que sur un réseau de confiance.
 
 ### Ligne de commande

@@ -81,7 +81,7 @@ export function ComparePage() {
           {new Set(runs.map((r) => r.k.shape)).size > 1 && (
             <Alert tone="warning">{tr('compare.theseRunsHaveDifferentLoad', { list: runs.map((r) => r.k.shape).join(' / ') })}</Alert>
           )}
-          <Card title={tx('compare.keyMetrics')} sub={tx('compare.comparedWithTheFirstRun')}>
+          <Card data-ui="compare-metrics" title={tx('compare.keyMetrics')} sub={tx('compare.comparedWithTheFirstRun')}>
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -115,10 +115,10 @@ export function ComparePage() {
           </Card>
 
           <Card title={<>{tr('compare.overlaidByElapsedTime', { term: <Term id="tps">TPS</Term> })}</>}>
-            <TimeSeriesChart data={tps as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtCompact} syncKey="compare" />
+            <TimeSeriesChart data-ui="chart-compare-tps" data={tps as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtCompact} syncKey="compare" />
           </Card>
           <Card title={<>{tr('common.responseTime', { term: <Term id="p95">p95</Term> })}</>}>
-            <TimeSeriesChart data={p95 as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtMs} syncKey="compare" />
+            <TimeSeriesChart data-ui="chart-compare-p95" data={p95 as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtMs} syncKey="compare" />
           </Card>
 
           <ConfigDiff runs={runs.map((r) => r.t)} />
@@ -166,7 +166,7 @@ function ConfigDiff({ runs }: { runs: TestRun[] }) {
   ]
   const diff = rows.filter(([, f]) => new Set(runs.map((t) => f(t.config, t))).size > 1)
   return (
-    <Card title={tx('compare.settingDifferences')} sub={diff.length ? tx('compare.showsOnlyTheSettingsThat') : undefined}>
+    <Card data-ui="compare-settings" title={tx('compare.settingDifferences')} sub={diff.length ? tx('compare.showsOnlyTheSettingsThat') : undefined}>
       {!diff.length ? (
         <p className="card__sub">{tx('compare.allSettingsAreTheSame')}</p>
       ) : (

@@ -9,7 +9,7 @@ export * from './types'
 export { ApiError } from './client'
 export type { ConnectionState, LiveHandlers, LiveSubscription, SgrinderApi } from './client'
 export { createMockApi } from './mock'
-export { DEFAULT_SLO, defaultTestConfig } from './defaults'
+export { DEFAULT_SLO, defaultTestConfig, PRACTICE_ENV } from './defaults'
 export { assistantApi, splitNdjson } from './assistant'
 export type {
   AssistantBlock,
@@ -19,7 +19,7 @@ export type {
   ChatEvent,
   ChatRequest,
   ConfirmItem,
-  PageContext,
+  PageContext, ScreenCall, ScreenResult,
 } from './assistant'
 export { mcpApi } from './mcp'
 export type { McpApproval, McpSettings } from './mcp'

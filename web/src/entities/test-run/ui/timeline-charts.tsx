@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { tr, tx } from '@/shared/i18n'
 import { Button, Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
-import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
+import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs, fmtTtfb } from '@/shared/lib'
 import type { TickSeries } from '../model/tick-series'
 import './test-run.css'
 
@@ -59,11 +59,11 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
       <div className="timeline-charts__bar">
         <h2 className="section-head">{tx('testRun.overTime')}</h2>
         {!table && (
-          <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+          <Button size="sm" variant="ghost" data-ui="charts-show-all" data-ui-press onClick={() => setAll((v) => !v)} aria-expanded={all}>
             {all ? tx('testRun.showOnlyThe4Main') : tx('testRun.showAll7Charts')}
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={() => setTable((v) => !v)} aria-pressed={table}>
+        <Button size="sm" variant="ghost" data-ui="charts-as-table" data-ui-press onClick={() => setTable((v) => !v)} aria-pressed={table}>
           {table ? tx('testRun.viewAsCharts') : tx('testRun.viewAsTable')}
         </Button>
       </div>
@@ -74,27 +74,27 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
       ) : (
         <div className="timeline-charts">
           <Card title={<Term id="tps">TPS</Term>} sub={tx('testRun.completedRequestsPerSecondAnd')}>
-            <TimeSeriesChart data={d.tps} series={S.tps} formatY={fmtCompact} {...common} />
+            <TimeSeriesChart data-ui="chart-tps" data={d.tps} series={S.tps} formatY={fmtCompact} {...common} />
           </Card>
           <Card title={<>{tr('testRun.responseTime', { term: <Term id="percentile">{tx('testRun.percentiles')}</Term> })}</>} sub={<><Term id="p50">p50</Term> / <Term id="p95">p95</Term> / <Term id="p99">p99</Term></>}>
-            <TimeSeriesChart data={d.pct} series={S.pct} formatY={fmtMs} {...common} />
+            <TimeSeriesChart data-ui="chart-latency" data={d.pct} series={S.pct} formatY={fmtMs} {...common} />
           </Card>
           <Card title={<Term id="error-rate">{tx('common.errors')}</Term>} sub={<>{tr('testRun.failedRequestsPerSecondAnd', { term: <Term id="check">check</Term> })}</>}>
-            <TimeSeriesChart data={d.err} series={S.err} formatY={fmtInt} integer {...common} />
+            <TimeSeriesChart data-ui="chart-errors" data={d.err} series={S.err} formatY={fmtInt} integer {...common} />
           </Card>
           <Card title={<Term id="vuser">{tx('testRun.virtualUsers')}</Term>} sub={<>{tr('testRun.activeVusersAndTarget', { term: <Term id="ramp-up">{tx('testRun.rampUp')}</Term> })}</>}>
-            <TimeSeriesChart data={d.vu} series={S.vu} formatY={fmtInt} integer {...common} />
+            <TimeSeriesChart data-ui="chart-vusers" data={d.vu} series={S.vu} formatY={fmtInt} integer {...common} />
           </Card>
           {all && (
             <>
             <Card title={<Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>} sub={tx('testRun.averagePerInterval')}>
-              <TimeSeriesChart data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
+              <TimeSeriesChart data-ui="chart-mean" data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
             </Card>
             <Card title={<Term id="mttfb">{tx('testRun.timeToFirstByteMttfb')}</Term>} sub={tx('testRun.averagePerInterval')}>
-              <TimeSeriesChart data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
+              <TimeSeriesChart data-ui="chart-ttfb" data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
             </Card>
             <Card title={<Term id="bandwidth">{tx('testRun.responseBytes')}</Term>} sub={tx('testRun.responseSizeReceivedPerSecond')}>
-              <TimeSeriesChart data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
+              <TimeSeriesChart data-ui="chart-bytes" data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
             </Card>
             </>
           )}
@@ -137,7 +137,7 @@ function TickTable({ series }: { series: TickSeries }) {
               <td>{fmtClock(series.x[i])}</td>
               <td className="num">{fmtInt(c.rps[i])}</td>
               <td className="num">{fmtMs(c.mean[i])}</td>
-              <td className="num">{fmtMs(c.mttfb[i])}</td>
+              <td className="num">{fmtTtfb(c.mttfb[i])}</td>
               <td className="num">{fmtMs(c.p50[i])}</td>
               <td className="num">{fmtMs(c.p95[i])}</td>
               <td className="num">{fmtMs(c.p99[i])}</td>

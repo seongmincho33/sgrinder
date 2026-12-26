@@ -208,28 +208,21 @@ Somente agentes aprovados por um administrador são usados. Você pode agrupá-l
     body: `Por exemplo, com [[agent|agentes]] em Seul e Tóquio, você pode escolher uma região para testar separadamente “usuários em Tóquio acessando um servidor em Seul”. Deixe em branco para usar agentes de todas as regiões.`,
   },
   'target-host': {
-    title: 'Host de destino',
-    summary: 'Servidor que recebe a carga. Se informado, o uso de recursos dele também é registrado',
-    body: `O domínio do servidor que você está testando. Ele serve para duas coisas.
+    title: 'Host com IP fixo',
+    summary: 'Domínio cujas requisições vão para o IP que você escolher',
+    body: `As requisições para este domínio vão para o IP informado, como uma linha de um arquivo hosts. O cabeçalho Host e a verificação do certificado TLS continuam usando o nome do domínio.
 
-1. Se você também informar um IP, o domínio fica fixado nele, como em um arquivo hosts. Use para testar um servidor de homologação sem mudar o DNS de produção.
-2. A CPU, a memória e a rede do servidor passam por [[monitoring|monitoramento]] durante o teste e ficam no relatório. Você precisa disso para achar a causa da [[saturation|saturação]].`,
+Use para testar um servidor de homologação, ou um único servidor atrás de um balanceador, sem mudar o DNS de produção.`,
   },
   monitoring: {
     title: 'Monitoramento',
-    summary: 'CPU, memória e rede dos agentes e servidores de destino durante o teste',
-    body: `Registra o uso de recursos dos [[agent|agentes]] e [[target-host|servidores de destino]] a cada [[sampling-interval|intervalo de amostragem]].
+    summary: 'CPU, memória e rede dos agentes durante o teste',
+    body: `Registra o uso de recursos dos [[agent|agentes]] a cada [[sampling-interval|intervalo de amostragem]].
 • CPU: parada em 100% significa que o processamento é o gargalo
 • Memória: uma subida constante sugere vazamento
 • Rede: bytes recebidos e enviados. No limite da linha, o [[mttfb|MTTFB]] continua curto enquanto o [[mtt|MTT]] cresce
-• [[custom-monitor|Métricas personalizadas]]: valores que o próprio servidor informa
 
-Ele usa o mesmo eixo de tempo dos resultados de carga, então você vê as causas diretamente, como “a CPU do banco de dados estava em 100% quando o TPS caiu”.`,
-  },
-  'custom-monitor': {
-    title: 'Métricas personalizadas',
-    summary: 'Valores que o próprio servidor de destino informa (conexões, tamanho de fila etc.)',
-    body: `Valores que CPU e memória não mostram, informados pelo servidor e desenhados juntos nos gráficos de [[monitoring|monitoramento]]. Por exemplo, conexões de banco em uso, tamanho da fila de tarefas ou sessões ativas. Até 5, como no nGrinder.`,
+O sgrinder ainda não monitora o servidor de destino. Durante o teste, acompanhe a CPU, a memória e a rede dele com a sua própria ferramenta.`,
   },
   bandwidth: {
     title: 'Bytes de resposta',

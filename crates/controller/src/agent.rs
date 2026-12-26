@@ -150,11 +150,13 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                 test_id,
                 script,
                 options,
-                env,
+                mut env,
                 files,
                 secrets,
                 vu_id_offset,
                 partition,
+                param,
+                hosts,
             } => {
                 if let Some(r) = &running {
                     if !r.cancel.is_cancelled() {
@@ -172,8 +174,9 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                     test_id: test_id.clone(),
                     cancel: cancel.clone(),
                 });
+                crate::practice::add_env(&mut env, &cfg.controller);
                 eprintln!("starting test {test_id} with {} vusers", options.vusers);
-                let opts: Options = (&options).into();
+                let opts: Options = options.as_ref().into();
                 let tx = out_tx.clone();
                 tokio::spawn(async move {
                     let tick_tx = tx.clone();
@@ -189,6 +192,8 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                                 base_dir: None,
                                 secrets,
                                 partition,
+                                param,
+                                hosts,
                             },
                             vu_id_offset,
                         },

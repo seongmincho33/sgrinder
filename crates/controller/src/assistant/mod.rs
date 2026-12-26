@@ -11,6 +11,7 @@
 //! | `tool_start` | `id`, `name`, `input` |
 //! | `tool_end` | `id`, `name`, `ok`, `summary` |
 //! | `confirm` | `items`: actions waiting for the user's approval |
+//! | `screen` | `calls` (`id`, `name`, `input`): actions for the browser to run on the open page, answered with `screen_results` |
 //! | `notice` | `message` |
 //! | `error` | `message` |
 //! | `done` | `messages` (the whole conversation, to send back next time), `pending` |
@@ -20,6 +21,7 @@
 
 mod claude;
 pub(crate) mod prompt;
+pub mod screen;
 pub(crate) mod store;
 pub mod tools;
 
@@ -146,6 +148,30 @@ struct ChatBody {
     context: Option<PageContext>,
     #[serde(default)]
     decisions: Vec<Decision>,
+    #[serde(default)]
+    screen_results: Vec<ScreenResult>,
+}
+
+/// What the browser did for a `screen` call.
+#[derive(Deserialize)]
+struct ScreenResult {
+    id: String,
+    ok: bool,
+    content: Value,
+}
+
+impl ScreenResult {
+    fn block(&self) -> Value {
+        let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        result_block(
+            &self.id,
+            if self.ok {
+                Ok(self.content.clone())
+            } else {
+                Err(text(&self.content))
+            },
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -164,6 +190,8 @@ struct PageContext {
     test_id: Option<String>,
     script_path: Option<String>,
     agent_id: Option<String>,
+    /// Step of the guided tutorial the user is on, e.g. `5/8 start`.
+    tutorial: Option<String>,
 }
 
 impl PageContext {
@@ -184,6 +212,9 @@ impl PageContext {
         }
         if let Some(a) = &self.agent_id {
             s += &format!("\nAgent ID on screen: {a}");
+        }
+        if let Some(t) = &self.tutorial {
+            s += &format!("\nTutorial step: {t}");
         }
         s + "\n</page_context>"
     }
@@ -206,7 +237,13 @@ fn language_name(code: &str) -> Option<&'static str> {
 
 fn tools_json() -> &'static Value {
     static T: OnceLock<Value> = OnceLock::new();
-    T.get_or_init(tools::definitions)
+    T.get_or_init(|| {
+        let mut t = tools::definitions();
+        if let Value::Array(a) = &mut t {
+            a.extend(screen::definitions());
+        }
+        t
+    })
 }
 
 struct Out(mpsc::UnboundedSender<Bytes>);
@@ -244,6 +281,7 @@ async fn chat(State(app): State<Arc<App>>, Json(b): Json<ChatBody>) -> Response 
             b.input,
             b.context,
             b.decisions,
+            b.screen_results,
             &out,
         )
         .await;
@@ -358,7 +396,7 @@ fn push_user(messages: &mut Vec<Value>, content: Vec<Value>) {
     messages.push(json!({ "role": "user", "content": content }));
 }
 
-/// Returns Ok(true) when it stopped to wait for the user's approval.
+/// Returns Ok(true) when it stopped to wait for the browser: the user's approval, or actions on the page.
 #[allow(clippy::too_many_arguments)]
 async fn run_chat(
     app: &Arc<App>,
@@ -368,6 +406,7 @@ async fn run_chat(
     input: Option<String>,
     context: Option<PageContext>,
     decisions: Vec<Decision>,
+    screen_results: Vec<ScreenResult>,
     out: &Out,
 ) -> Result<bool, String> {
     // 1. Answer the tool calls the last assistant turn left open.
@@ -381,7 +420,12 @@ async fn run_chat(
         return Err("Nothing is waiting for approval".into());
     }
     for (id, name, input) in &pending {
-        if tools::needs_confirmation(name) {
+        if screen::is_screen_tool(name) {
+            content.push(match screen_results.iter().find(|r| r.id == *id) {
+                Some(r) => r.block(),
+                None => result_block(id, Err("This screen action did not run".into())),
+            });
+        } else if tools::needs_confirmation(name) {
             let r = match tools::confirmation(app, id, name, input).await {
                 Err(e) => Err(e),
                 Ok(_) => match decisions.iter().find(|d| d.id == *id) {
@@ -478,6 +522,16 @@ async fn run_chat(
             _ => return Ok(false),
         }
 
+        // Tools that work on the open page run in the browser.
+        let calls: Vec<Value> = uses
+            .iter()
+            .filter(|(_, name, _)| screen::is_screen_tool(name))
+            .map(|(id, name, input)| json!({ "id": id, "name": name, "input": input }))
+            .collect();
+        if !calls.is_empty() {
+            out.send(json!({ "type": "screen", "calls": calls }));
+        }
+
         // Tools that send traffic wait for the user.
         let mut items = vec![];
         for (id, name, input) in &uses {
@@ -489,6 +543,9 @@ async fn run_chat(
         }
         if !items.is_empty() {
             out.send(json!({ "type": "confirm", "items": items }));
+        }
+        if !items.is_empty() || !calls.is_empty() {
+            // The rest of this turn's calls run when the browser comes back.
             return Ok(true);
         }
         let mut results = vec![];

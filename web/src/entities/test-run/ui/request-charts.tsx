@@ -43,7 +43,7 @@ export function RequestCharts({
       title={<>{tr('testRun.chartsBy', { term: <Term id="request">{tx('common.request')}</Term> })}</>}
       sub={tx('testRun.oneSetPerRequestName')}
       actions={
-        <select className="input" value={name} onChange={(e) => setPicked(e.target.value)} aria-label={tx('testRun.chooseARequest')}>
+        <select className="input" data-ui="request-pick" value={name} onChange={(e) => setPicked(e.target.value)} aria-label={tx('testRun.chooseARequest')}>
           {names.map((n) => (
             <option key={n}>{n}</option>
           ))}
@@ -53,19 +53,19 @@ export function RequestCharts({
       <div className="timeline-charts">
         <div>
           <h3 className="chart-title"><Term id="tps">TPS</Term></h3>
-          <TimeSeriesChart data={d.tps} series={TPS} formatY={fmtCompact} height={180} {...common} />
+          <TimeSeriesChart data-ui="chart-request-tps" data={d.tps} series={TPS} formatY={fmtCompact} height={180} {...common} />
         </div>
         <div>
           <h3 className="chart-title"><Term id="mtt">MTT</Term> / <Term id="mttfb">MTTFB</Term></h3>
-          <TimeSeriesChart data={d.lat} series={LAT} formatY={fmtMs} height={180} {...common} />
+          <TimeSeriesChart data-ui="chart-request-latency" data={d.lat} series={LAT} formatY={fmtMs} height={180} {...common} />
         </div>
         <div>
           <h3 className="chart-title"><Term id="error-rate">{tx('common.errors')}</Term></h3>
-          <TimeSeriesChart data={d.err} series={ERR} formatY={fmtInt} integer height={180} {...common} />
+          <TimeSeriesChart data-ui="chart-request-errors" data={d.err} series={ERR} formatY={fmtInt} integer height={180} {...common} />
         </div>
         <div>
           <h3 className="chart-title"><Term id="bandwidth">{tx('testRun.responseBytes')}</Term></h3>
-          <TimeSeriesChart data={d.bps} series={BPS} formatY={(v) => `${fmtBytes(v)}/s`} height={180} {...common} />
+          <TimeSeriesChart data-ui="chart-request-bytes" data={d.bps} series={BPS} formatY={(v) => `${fmtBytes(v)}/s`} height={180} {...common} />
         </div>
       </div>
     </Card>

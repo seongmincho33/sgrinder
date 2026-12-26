@@ -1,12 +1,16 @@
 //! Messages between agents and the controller (JSON text frames over one WebSocket).
 
 use serde::{Deserialize, Serialize};
+use sgrinder_engine::options::StepRamp;
 use sgrinder_engine::stats::wire::WireInterval;
 use sgrinder_engine::Options;
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::time::Duration;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2: host pinning. An agent that ignored it would send load to the wrong server, so
+/// older agents are refused instead of being trusted to skip unknown fields.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Engine options in a form that survives JSON (durations in seconds).
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -20,6 +24,8 @@ pub struct WireOptions {
     pub insecure: bool,
     #[serde(default)]
     pub rate: Option<f64>,
+    #[serde(default)]
+    pub steps: Option<StepRamp>,
 }
 
 impl From<&Options> for WireOptions {
@@ -33,6 +39,7 @@ impl From<&Options> for WireOptions {
             timeout_secs: o.timeout.as_secs_f64(),
             insecure: o.insecure,
             rate: o.rate,
+            steps: o.steps,
         }
     }
 }
@@ -49,6 +56,7 @@ impl From<&WireOptions> for Options {
             timeout: d(o.timeout_secs),
             insecure: o.insecure,
             rate: o.rate,
+            steps: o.steps,
         }
     }
 }
@@ -93,7 +101,7 @@ pub enum ToAgent {
     Start {
         test_id: String,
         script: String,
-        options: WireOptions,
+        options: Box<WireOptions>,
         /// `env.NAME` values (secrets included) and data files by script name.
         #[serde(default)]
         env: BTreeMap<String, String>,
@@ -107,6 +115,12 @@ pub enum ToAgent {
         /// (this agent's index, agents in the test)
         #[serde(default)]
         partition: (u64, u64),
+        /// The script's global `param`.
+        #[serde(default)]
+        param: String,
+        /// Host names pinned to an address.
+        #[serde(default)]
+        hosts: Vec<(String, IpAddr)>,
     },
     Stop {
         test_id: String,
@@ -135,6 +149,7 @@ mod tests {
             Sample {
                 name: "home",
                 latency_us: 1500,
+                ttfb_us: Some(900),
                 status: 200,
                 bytes: 5,
                 error: None,

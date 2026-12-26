@@ -1,4 +1,4 @@
-import type { AssistantBlock, AssistantMessage } from '@/shared/api'
+import type { AssistantBlock, AssistantMessage, ScreenResult } from '@/shared/api'
 import { tx } from '@/shared/i18n'
 
 export type ToolStatus = 'running' | 'ok' | 'error' | 'rejected' | 'waiting'
@@ -7,7 +7,7 @@ export type ChatItem =
   | { kind: 'user'; text: string; page?: string }
   | { kind: 'assistant'; text: string }
   | { kind: 'thinking'; text: string }
-  | { kind: 'tool'; id: string; name: string; input: unknown; status: ToolStatus; summary?: string }
+  | { kind: 'tool'; id: string; name: string; input: unknown; status: ToolStatus; summary?: string; result?: string }
   | { kind: 'notice'; text: string; tone?: 'critical' }
 
 export const TOOL_LABELS: Record<string, string> = {
@@ -23,6 +23,12 @@ export const TOOL_LABELS: Record<string, string> = {
   create_test: tx('assistantChat.startLoadTest'),
   list_nearby_services: tx('assistantChat.readNearbyServerScan'),
   discover_nearby: tx('assistantChat.scanForNearbyServersNeeds'),
+  read_screen: tx('screen.readScreen'),
+  open_page: tx('screen.openPage'),
+  set_fields: tx('screen.setFields'),
+  press: tx('screen.press'),
+  point_at: tx('screen.pointAt'),
+  undo_changes: tx('screen.undoChanges'),
 }
 
 const blocksOf = (m: AssistantMessage): AssistantBlock[] =>
@@ -31,8 +37,11 @@ const blocksOf = (m: AssistantMessage): AssistantBlock[] =>
 /** "화면:" 은 예전 버전에서 저장한 대화 */
 const PAGE_RE = /^<page_context>\n(?:Page|화면): (.*?) \(/
 
-/** 대화 기록(Claude 형식)을 화면에 그릴 항목으로 바꿉니다. 도구 호출은 결과와 짝지어 상태를 붙입니다. */
-export function toChatItems(messages: AssistantMessage[], pending = false): ChatItem[] {
+/**
+ * 대화 기록(Claude 형식)을 화면에 그릴 항목으로 바꿉니다. 도구 호출은 결과와 짝지어 상태를 붙입니다.
+ * pending: 마지막 도구 호출이 승인을 기다리는지(true), 화면에서 실행 중인지('running').
+ */
+export function toChatItems(messages: AssistantMessage[], pending: boolean | 'running' = false, screen: ScreenResult[] = []): ChatItem[] {
   const results = new Map<string, { content: string; is_error?: boolean }>()
   for (const m of messages) {
     if (m.role !== 'user') continue
@@ -46,6 +55,8 @@ export function toChatItems(messages: AssistantMessage[], pending = false): Chat
       }
     }
   }
+  // 화면에서는 끝났지만 아직 컨트롤러로 보내지 않은 결과
+  for (const r of screen) if (!results.has(r.id)) results.set(r.id, { content: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), is_error: !r.ok })
   const items: ChatItem[] = []
   messages.forEach((m, mi) => {
     const isLast = mi === messages.length - 1
@@ -74,12 +85,12 @@ export function toChatItems(messages: AssistantMessage[], pending = false): Chat
         const r = results.get(u.id)
         let status: ToolStatus = 'ok'
         let summary: string | undefined
-        if (!r) status = pending && isLast ? 'waiting' : 'error'
+        if (!r) status = !pending || !isLast ? 'error' : pending === 'running' ? 'running' : 'waiting'
         else if (r.is_error) {
           status = /declined this action|without approving|거부/.test(r.content) ? 'rejected' : 'error'
           summary = r.content
         }
-        items.push({ kind: 'tool', id: u.id, name: u.name, input: u.input, status, summary })
+        items.push({ kind: 'tool', id: u.id, name: u.name, input: u.input, status, summary, result: r?.content })
       }
     }
   })

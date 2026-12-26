@@ -42,6 +42,7 @@ export function StopTestButton({
         variant={armed || prominent ? 'danger' : 'default'}
         className={prominent ? 'stop-btn--prominent' : undefined}
         size={size}
+        data-ui={prominent ? 'run-stop' : undefined}
         disabled={disabled || stop.isPending}
         onClick={() => (armed ? (setArmed(false), stop.mutate()) : setArmed(true))}
       >

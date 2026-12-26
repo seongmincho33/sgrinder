@@ -61,9 +61,9 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
           {status === 'scheduled' && <StopTestButton id={test.id} scheduled />}
           {report && <ExportButtons test={full} />}
           {status === 'ready' ? (
-            <Link to={`/tests/${test.id}/edit`} className="btn">{tx('common.editSettings')}</Link>
+            <Link data-ui="test-edit" to={`/tests/${test.id}/edit`} className="btn">{tx('common.editSettings')}</Link>
           ) : (
-            <Link to={`/tests/new?from=${test.id}`} className="btn">{tx('testDetail.cloneAsNewTest')}</Link>
+            <Link data-ui="test-clone" to={`/tests/new?from=${test.id}`} className="btn">{tx('testDetail.cloneAsNewTest')}</Link>
           )}
         </div>
       </div>
@@ -83,11 +83,11 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       />
 
       {tab === 'config' ? (
-        <Card title={tx('testDetail.testSettings')}>
+        <Card data-ui="test-settings" title={tx('testDetail.testSettings')}>
           <ConfigSummary config={test.config} revision={test.script_revision} />
         </Card>
       ) : tab === 'logs' ? (
-        <Card title={tx('common.progressLog')} sub={tx('testDetail.messagesFromTheControllerAnd')}>
+        <Card data-ui="test-log" title={tx('common.progressLog')} sub={tx('testDetail.messagesFromTheControllerAnd')}>
           <LogList logs={live.logs} follow={isActive(status)} />
         </Card>
       ) : tab === 'script' ? (
@@ -109,6 +109,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
           live={live}
           series={live.series}
           perRequest={live.perRequest}
+          ticks={live.ticks}
           stopButton={<StopTestButton id={test.id} disabled={status === 'stopping'} prominent />}
         />
       )}

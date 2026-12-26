@@ -6,7 +6,7 @@ This guide covers deployment, scripts and AI connections in more detail than the
 
 ## Design principles
 
-- **A test always ends.** When time is up, no new iterations start. Requests in flight get `graceful_stop` to finish, then they are cut off. An unresponsive server or an endless loop in a script cannot hold a test open.
+- **A test always ends.** When time is up, no new iterations start. Requests in flight get `graceful_stop` to finish, then they are cut off. A request that is cut off after waiting at least `graceful_stop` counts as an error (`no response`), with the time it waited as its response time. One that waited less says nothing about the server, so it is reported separately as unfinished. An unresponsive server or an endless loop in a script cannot hold a test open.
 - **A broken test ends early.** If `init` fails for the first 5 virtual users with no success, or for all of them, the test ends as `init_failed` with exit code 1. A wrong login password does not cost you minutes of an empty test.
 - **Errors are sorted, not hidden.** Connection failures, timeouts, HTTP 4xx/5xx and script errors are counted separately. New script errors are shown while the test runs. No error kills the process.
 - **Statistics stay correct.** Percentiles come from merged HDR histograms, never from averaging percentiles.
@@ -64,7 +64,7 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 
 ### What the controller does not do yet
 
-The web UI accepts these settings, but they have no effect yet: pinning a target host to an IP address, `param`, mean time to first byte (shown as 0), target server monitoring, and agent auto-update. The engine only supports a linear ramp-up, so a stepped ramp-up is converted to the total time it takes to start every virtual user.
+It does not monitor the target server, and it cannot update agents. Watch the target with your own monitoring tool, and restart agents with the new image when you upgrade the controller. The controller refuses agents that speak a different protocol version, because an older agent could ignore a setting such as a pinned host and send load to the wrong server.
 
 Results are saved to `data/tests/*.json` when a test ends. If the controller restarts during a test, that test is recorded as failed.
 
@@ -109,6 +109,7 @@ end
 | `json.array(t)` | Sends an empty table as `[]` instead of `{}` (`json.array()` is an empty array) |
 | `url.encode(s)` | Percent-encodes a query value |
 | `vu.id`, `vu.iteration` | Virtual user number and current iteration number |
+| `param` | The `param` text from the advanced options of a test in the web UI. Empty on the command line |
 | `env.NAME` | Read-only variable, set with `-e NAME=value` on the command line, or in the web UI as a global variable, a secret, or an override for one test. `nil` if missing |
 | `data.csv(path)`, `data.text`, `data.json` | Reads a file next to the script once and shares it with all virtual users. A CSV row is a table keyed by the header line |
 
@@ -126,11 +127,36 @@ end
 
 - **Arrival rate** (`rate`, or `--rate 500`): starts N iterations per second even when the server slows down. If every virtual user is busy, the iteration is counted as "could not start" instead of waiting. This avoids coordinated omission.
 - **Failure samples:** failed requests keep their request and response headers and the first 4 KB of the body, up to 5 for each request name and error and 200 in total. Secrets and headers such as `authorization` and `cookie` are masked with `••••`.
+- **Pinned hosts** (web UI): sends requests for a domain to the IP you choose, like a line in a hosts file, so you can test a staging server without changing DNS. The `Host` header and the TLS certificate check still use the domain. Validation runs use the pin too, and `HTTP_PROXY` settings are ignored for a test with pinned hosts.
 - **Automatic stop** (web UI): stops the test when it breaks its goal for error rate or p95 over the last N seconds (default 10, from 3 to 120), and records the reason in the report.
 
 Scripts run without access to the machine. The standard libraries `string`, `table`, `math`, `utf8` and `coroutine` are available, and `os` has only `clock`, `date`, `difftime`, `getenv` and `time`. There is no `io` or `require`: read files with `data`. `os.getenv` hides variables that start with `SGRINDER_`. Code outside `init` and `run` must finish within 2 seconds when the script is loaded.
 
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
+
+## Tutorial
+
+**Start the tutorial** is on the home page (until you have a test), in the help menu and in the AI assistant panel. The assistant takes you through the real pages in 8 steps: agents, script, validation, start, live view and report. The guide text is built in, so it works without a Claude API key. With a key, you can also ask questions along the way.
+
+The tutorial sends its requests to a practice server inside the controller (`/api/practice/products`). Scripts read its address from `env.SGRINDER_PRACTICE_URL`, which each agent sets from the controller address it is connected to. It is for learning, not benchmarking: responses take 20 to 79 ms on purpose, and over 100 requests at once it answers 429.
+
+## Use it in CI
+
+`sgrinder run` ends with an exit code, so a pipeline can stop on a bad result.
+
+```bash
+sgrinder run login.lua -q --max-error-rate 0.5 --max-p95 300ms --min-rps 200 --out report.json
+```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every goal was met |
+| 99 | A goal was missed, or the test sent no request |
+| 1 | The test could not run (a script error, or `init` kept failing) |
+
+- The goals are `--max-error-rate` (percent), `--max-p95`, `--max-p99` and `--min-rps`. The error rate is always checked and its default limit is 1%. Turn it off with `--max-error-rate 100`.
+- `report.json` holds `passed` and the result of each goal.
+- A failed `check` is shown in the report but does not change the exit code.
 
 ## AI assistant (Claude)
 
@@ -140,7 +166,9 @@ The assistant at the bottom right of the web UI uses the Claude API. Add your Cl
 - It receives the screen and test you are looking at, so you can simply ask "What does this result mean?"
 - You choose the Claude model in Settings.
 - **It cannot send real traffic on its own.** Saving a script (which registers a target), validating a script and starting a test all need your approval. The approval card shows the target server and load size that the controller read from the script itself, and you must confirm that you are allowed to test that server.
+- It works on the page you have open. Ask "set the p95 goal to 300 ms" and the field changes in front of you, with an Undo button. Ask where a run got slow and it marks that part of the chart, together with the range the engine measured there. It can't press buttons that send load, save a script or delete anything. It shows you the button and you press it.
 - Your API key stays on the controller, encrypted with ChaCha20-Poly1305 in `data/assistant.json`. The browser only ever receives its last 4 characters.
+- It speaks up without being asked. It spots sudden errors, slow periods, TPS drops and saturation while a test runs, and the report suggests one next test. This uses fixed rules, so it needs no API key and costs nothing. It works while the web UI is open, and you can turn it off in Settings.
 - The controller has no login yet. Anyone who can open the web UI can use the assistant with your key, so only expose it on a network you trust.
 
 ## Connect other AI tools (MCP)

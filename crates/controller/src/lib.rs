@@ -16,6 +16,7 @@ pub mod assistant;
 pub mod discovery;
 pub mod envvars;
 pub mod mcp;
+pub mod practice;
 pub mod protocol;
 pub mod scripts;
 pub mod server;

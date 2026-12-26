@@ -24,6 +24,9 @@ export function fmtMs(v: number): string {
   return `${nf2.format(v)} ms`
 }
 
+/** 첫 바이트까지 시간. 0 은 응답이 없었거나 측정하기 전 버전의 기록이라 값이 없는 것으로 봅니다. */
+export const fmtTtfb = (v: number | undefined): string => (v ? fmtMs(v) : '-')
+
 export function fmtPct(v: number): string {
   if (!Number.isFinite(v)) return '-'
   if (v === 0) return '0%'

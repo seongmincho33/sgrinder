@@ -19,13 +19,13 @@ export function pageInfo(pathname: string, search: string): PageInfo {
   if (m('/tests/new'))
     return {
       context: { path, title: tx('common.newTest') },
-      suggestions: [tx('assistantPanel.imNewToThisWhat'), tx('assistantPanel.whatsAGoodRampUp'), ...GENERAL.slice(0, 1)],
+      suggestions: [tx('assistantPanel.imNewToThisWhat'), tx('screen.askFillIn'), tx('assistantPanel.whatsAGoodRampUp'), ...GENERAL.slice(0, 1)],
     }
   const test = m('/tests/:id')
   if (test)
     return {
       context: { path, title: tx('assistantPanel.testDetails'), test_id: test.params.id },
-      suggestions: [tx('assistantPanel.explainThisTestsResults'), tx('assistantPanel.findTheBottleneck'), tx('assistantPanel.whatConditionsShouldITest')],
+      suggestions: [tx('assistantPanel.explainThisTestsResults'), tx('screen.askPointOut'), tx('assistantPanel.findTheBottleneck'), tx('assistantPanel.whatConditionsShouldITest')],
     }
   if (m('/scripts/edit'))
     return {

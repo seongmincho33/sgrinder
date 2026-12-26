@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 打开 <http://localhost:7777>，用脚本 `examples/basic.lua` 创建测试并启动。demo 配置自带一个练习服务器，因此您无需接触真实系统就能试用全部功能。
 
+第一次做负载测试？在首页点击**开始教程**，约 5 分钟带您完成第一次测试，无需 API 密钥。
+
 控制器目前还没有登录功能。请只在可信的网络中开放 7777 端口。
 
 ### 命令行

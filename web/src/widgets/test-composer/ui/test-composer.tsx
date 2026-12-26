@@ -4,7 +4,7 @@ import { defaultTestConfig, type TestConfig, type TestRun } from '@/shared/api'
 import { useAgents } from '@/entities/agent'
 import { useScriptFile, useScripts } from '@/entities/script'
 import { capacityWarnings, RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
-import { useScriptRuns, useTest } from '@/entities/test-run'
+import { applyPatch, loadShape, useScriptRuns, useTest, type TestPatch } from '@/entities/test-run'
 import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
 import { tr, tx } from '@/shared/i18n'
@@ -36,22 +36,39 @@ const FIELD_NAME: Record<string, string> = {
   env: tx('common.scriptVariables'),
 }
 
+/** 주소로 미리 채워 두는 값 (/tests/new?script=…&vusers=5&duration=30s) */
+export interface TestPreset {
+  name?: string
+  agents?: number
+  vusers?: number
+  duration?: string
+}
+
 /**
  * 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 저장합니다. 요약과 버튼은 스크롤해도 보입니다.
  * 기본 동작은 "저장"(준비됨) → 테스트 화면에서 실행/예약. 익숙한 사람은 "저장하고 바로 실행".
- * edit 를 주면 저장만 해 둔 테스트를 고칩니다.
+ * edit 를 주면 저장만 해 둔 테스트를 고칩니다. patch 는 리포트가 제안한 다음 테스트에서 바꿀 값입니다.
  */
-export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: TestRun; script?: string }) {
+export function TestComposer({ from, edit, script, patch, preset }: { from?: TestRun; edit?: TestRun; script?: string; patch?: TestPatch; preset?: TestPreset }) {
   const base = edit ?? from
   const nav = useNavigate()
   const scripts = useScripts()
   const agents = useAgents(5000)
-  const [name, setName] = useState(edit ? edit.name : from ? tx('testComposer.nameClone', { name: from.name }) : '')
+  const [name, setName] = useState(edit ? edit.name : from ? tx('testComposer.nameClone', { name: from.name }) : (preset?.name ?? ''))
   const [tags, setTags] = useState(base?.tags.join(', ') ?? '')
   const [description, setDescription] = useState(base?.description ?? '')
-  const [draft, setDraft] = useState<TestConfig>(() => base?.config ?? defaultTestConfig(script ?? ''))
+  const [draft, setDraft] = useState<TestConfig>(() => {
+    if (base) return applyPatch(base.config, patch ?? {})
+    const d = defaultTestConfig(script ?? '')
+    return {
+      ...d,
+      agents: preset?.agents ?? d.agents,
+      vusers_per_agent: preset?.vusers ?? d.vusers_per_agent,
+      duration: preset?.duration ?? d.duration,
+    }
+  })
   const [touched, setTouched] = useState(false)
-  const agentsTouched = useRef(!!base)
+  const agentsTouched = useRef(!!base || preset?.agents !== undefined)
   const start = useStartTest()
   const update = useUpdateTest()
   const runSaved = useRunTest()
@@ -133,17 +150,20 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
   ].filter(Boolean)
 
   return (
-    <div className="composer">
+    <div className="composer" data-ui-form>
       <div className="composer__main" ref={form}>
+        {from && patch && Object.keys(patch).length > 0 && (
+          <Alert tone="info">{tx('insight.filledIn', { before: loadShape(from.config), after: loadShape(applyPatch(from.config, patch)) })}</Alert>
+        )}
         <Card>
           <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-            <Field label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />
-            <Field label={tx('common.tags')} value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tx('testComposer.separatedByCommasOrderPeak')} />
+            <Field data-ui="test-name" label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />
+            <Field data-ui="test-tags" label={tx('common.tags')} value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tx('testComposer.separatedByCommasOrderPeak')} />
           </div>
           <details className="advanced" style={{ marginTop: 8 }} open={!!description || undefined}>
             <summary>{tx('testComposer.addDescription')}</summary>
             <Labeled label={tx('testComposer.description')}>
-              <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <textarea className="input" data-ui="test-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </Labeled>
           </details>
         </Card>
@@ -156,10 +176,11 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
           actions={
             <Button
               size="sm"
+              data-ui="test-validate"
               disabled={!file.data || validate.isPending}
               onClick={() =>
                 file.data &&
-                validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env })
+                validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env, param: config.param })
               }
             >
               {validate.isPending ? tx('common.validating') : tx('testComposer.validateScript')}
@@ -177,7 +198,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
       </div>
 
       <aside className="composer__side" aria-label={tx('testComposer.summaryAndSave')}>
-        <Card title={tx('common.summary')}>
+        <Card data-ui="test-summary" title={tx('common.summary')}>
           <dl className="composer__summary">
             <div>
               <dt>{tx('testComposer.load')}</dt>
@@ -236,10 +257,10 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
             )) })}</Alert>
         )}
 
-        <Button variant="primary" className="composer__cta" onClick={() => save(false)} disabled={pending}>
+        <Button variant="primary" className="composer__cta" data-ui="test-save" data-ui-press onClick={() => save(false)} disabled={pending}>
           {pending ? tx('common.saving') : edit ? tx('testComposer.saveChanges') : tx('common.save')}
         </Button>
-        <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
+        <Button className="composer__cta composer__cta--run" data-ui="test-save-run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
         <p className="composer__hint">{tx('testComposer.afterSavingYouCanReview')}</p>
         <p className="composer__legal">{tx('common.onlyLoadTestServersYou')}</p>
       </aside>

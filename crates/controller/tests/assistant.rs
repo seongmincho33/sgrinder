@@ -369,4 +369,59 @@ async fn assistant_chat_with_tools_and_confirmation() {
         1,
         "no second start"
     );
+
+    // Actions on the open page are handed to the browser, and its answer goes back to Claude.
+    let screen_input = json!({"fields": [{"id": "goal-p95", "value": 300}], "note": "x"});
+    fake.replies
+        .lock()
+        .unwrap()
+        .push(tool_reply("s1", "set_fields", screen_input.clone()));
+    let (_, body) = call(
+        &c,
+        "POST",
+        format!("{base}/api/assistant/chat"),
+        json!({"messages": [], "input": "p95 목표를 300ms로 바꿔 줘"}),
+    )
+    .await;
+    let ev = events(&body);
+    let screen = ev.iter().find(|e| e["type"] == "screen").expect("screen");
+    assert_eq!(
+        screen["calls"],
+        json!([{"id": "s1", "name": "set_fields", "input": screen_input}])
+    );
+    assert!(!ev.iter().any(|e| e["type"] == "tool_start"));
+    assert_eq!(ev.last().unwrap()["pending"], true);
+    let history = ev.last().unwrap()["messages"].clone();
+    let last_result = || {
+        let r = fake.requests.lock().unwrap().last().unwrap().clone();
+        r["messages"].as_array().unwrap().last().unwrap()["content"][0].clone()
+    };
+
+    fake.replies.lock().unwrap().push(text_reply("바꿨어요."));
+    let (_, body) = call(
+        &c,
+        "POST",
+        format!("{base}/api/assistant/chat"),
+        json!({"messages": history, "screen_results": [{"id": "s1", "ok": true, "content": {"changed": [{"id": "goal-p95"}]}}]}),
+    )
+    .await;
+    assert_eq!(events(&body).last().unwrap()["pending"], false);
+    let r = last_result();
+    assert_eq!(r["tool_use_id"], "s1");
+    assert_eq!(r["content"], r#"{"changed":[{"id":"goal-p95"}]}"#);
+    assert!(r["is_error"].is_null());
+
+    // Without a result (the page was closed), Claude is told that it did not run.
+    fake.replies
+        .lock()
+        .unwrap()
+        .push(text_reply("다시 해 볼게요."));
+    call(
+        &c,
+        "POST",
+        format!("{base}/api/assistant/chat"),
+        json!({"messages": history, "input": "됐어?"}),
+    )
+    .await;
+    assert_eq!(last_result()["is_error"], true);
 }

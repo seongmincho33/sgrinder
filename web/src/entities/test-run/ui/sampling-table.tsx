@@ -1,6 +1,6 @@
 import { tx } from '@/shared/i18n'
 import { Term } from '@/shared/ui'
-import { fmtBytes, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
+import { fmtBytes, fmtCompact, fmtInt, fmtMs, fmtTtfb } from '@/shared/lib'
 import type { SamplingRow } from '../model/sampling'
 
 /** nGrinder 실행 화면의 샘플링 표: 테스트 ID, 이름, 성공, 에러, MTT, TPS, Peak TPS, MTTFB, 응답 바이트/초 */
@@ -34,7 +34,7 @@ export function SamplingTable({ rows }: { rows: SamplingRow[] }) {
               <td className="num">{fmtMs(r.mean_ms)}</td>
               <td className="num">{fmtCompact(r.tps)}</td>
               <td className="num">{r.peak_tps === null ? '-' : fmtCompact(r.peak_tps)}</td>
-              <td className="num">{fmtMs(r.mttfb_ms)}</td>
+              <td className="num">{fmtTtfb(r.mttfb_ms)}</td>
               <td className="num">{fmtBytes(r.bytes_per_sec)}/s</td>
             </tr>
           ))}
