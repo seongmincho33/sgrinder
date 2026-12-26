@@ -44,7 +44,7 @@
 .hints__item p { margin: 0; }
 .hints__head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .hints__summary { margin: 6px 0 0; padding-left: 18px; }
-.hints__summary button { all: unset; display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.hints__summary button { all: unset; display: inline-block; vertical-align: top; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .hints__summary button:focus-visible { outline: 2px solid var(--accent); }
 
 .scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; border: 0; margin: 0; padding: 0; }
