@@ -115,6 +115,8 @@ sgrinder es un proyecto joven (versión 0.1.0), así que pruébalo primero en un
 
 ¿Has encontrado un error, una cifra incorrecta o una traducción poco natural? [Abre un issue](https://github.com/seongmincho33/sgrinder/issues) en cualquier idioma.
 
+¿Quieres ayudar? Todo el mundo es bienvenido: consulta [CONTRIBUTING.md](../../CONTRIBUTING.md) (en inglés). Informa de los problemas de seguridad [en privado](../../SECURITY.md).
+
 Prueba solo sistemas que sean tuyos o para los que tengas permiso.
 
 ## Licencia

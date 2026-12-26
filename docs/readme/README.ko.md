@@ -115,6 +115,8 @@ sgrinder는 아직 초기 버전(0.1.0)이니 스테이징 시스템에서 먼�
 
 버그, 틀린 수치, 어색한 번역을 발견하면 어떤 언어로든 [이슈](https://github.com/seongmincho33/sgrinder/issues)를 남겨 주세요.
 
+누구나 개발에 참여할 수 있습니다. [CONTRIBUTING.md](../../CONTRIBUTING.md)(영어)를 봐 주세요. 보안 문제는 [비공개로 신고](../../SECURITY.md)해 주세요.
+
 직접 소유하거나 테스트 허가를 받은 시스템에만 사용하세요.
 
 ## 라이선스

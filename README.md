@@ -113,6 +113,8 @@ sgrinder is young (version 0.1.0), so try it on a staging system first. Not avai
 
 Found a bug, a wrong number, or an awkward translation? Please [open an issue](https://github.com/seongmincho33/sgrinder/issues) in any language.
 
+Want to help? Everyone is welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
+
 Only test systems you own or have permission to test.
 
 ## License

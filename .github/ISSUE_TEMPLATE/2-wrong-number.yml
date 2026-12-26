@@ -1,0 +1,42 @@
+name: Wrong number
+description: A request count, error rate, latency or other result does not look right
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Accuracy is the most important thing in sgrinder, so these reports matter. Any language is fine. This issue is public, so remove passwords, tokens and private addresses first.
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Which number is wrong?
+      description: What sgrinder showed, and what you think the correct value is
+      placeholder: "sgrinder reported 10,000 requests, the server log has 10,240"
+    validations:
+      required: true
+  - type: textarea
+    id: compare
+    attributes:
+      label: What did you compare it with?
+      description: Server logs, another load testing tool, a packet capture, or your own calculation
+    validations:
+      required: true
+  - type: textarea
+    id: script
+    attributes:
+      label: Script and settings
+      description: Virtual users, duration, ramp-up, rate, number of agents, and the script
+      render: lua
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `sgrinder --version`, or `git rev-parse --short HEAD` if you built it yourself
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Machines and network
+      description: Processor and memory of the machine that sends load, where the target is, and any proxy or load balancer between them

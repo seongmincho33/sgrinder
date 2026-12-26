@@ -1,0 +1,49 @@
+name: Bug report
+description: Something crashes, fails or behaves in a way you did not expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Any language is fine. This issue is public, so remove passwords, tokens and private addresses first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Also tell us what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Steps, the command you ran, and the smallest script that shows it. Trying it against the practice server (`sgrinder target`) helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `sgrinder --version`, or `git rev-parse --short HEAD` if you built it yourself
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker
+        - Command line (sgrinder run)
+        - Controller and agents without Docker
+        - Other or not sure
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and processor
+      placeholder: Ubuntu 24.04 on x64, macOS 15 on Apple silicon
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error message
+      render: text

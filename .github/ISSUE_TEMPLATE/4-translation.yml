@@ -1,0 +1,23 @@
+name: Translation or documentation
+description: Text that is wrong, awkward, missing or hard to understand
+labels: [documentation]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where is it?
+      description: The language and the screen, file or link. Any language is fine for this report.
+      placeholder: Japanese, "New test" screen
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What does it say now?
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What would be better?
+      description: If you are not sure, just say what is confusing.
