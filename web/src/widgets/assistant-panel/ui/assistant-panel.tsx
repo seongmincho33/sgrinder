@@ -84,7 +84,7 @@ function Panel({ onClose }: { onClose(): void }) {
         <Sparkle />
         <div className="assistant-panel__title">
           <strong>AI 도우미</strong>
-          <span>{model ? model.label.replace(/ \(.*\)$/, '') : 'Claude'} · {info.context.title} 화면</span>
+          <span>{model ? model.label.replace(/ \(.*\)$/, '') : (settings.data?.model ?? 'Claude')} · {info.context.title} 화면</span>
         </div>
         <Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.messages.length === 0 && chat.live.length === 0}>
           새 대화

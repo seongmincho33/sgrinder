@@ -89,11 +89,12 @@ struct SettingsBody {
 
 async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) -> Response {
     let a = &app.assistant;
-    let model = b.model.clone().unwrap_or_else(|| a.store.model());
-    if !store::is_known_model(&model) {
+    let new_model = b.model.as_deref().map(str::trim);
+    let model = new_model.map_or_else(|| a.store.model(), str::to_string);
+    if !store::is_valid_model_id(&model) {
         return api_error(
             StatusCode::BAD_REQUEST,
-            format!("지원하지 않는 모델입니다: {model}"),
+            "Claude 모델 ID 는 claude- 로 시작하고 영문, 숫자, -, ., _ 만 쓸 수 있습니다 (예: claude-opus-5-6)",
         );
     }
     let key = b
@@ -113,8 +114,16 @@ async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) 
             Ok(w) => warning = w,
             Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("{e:#}")),
         }
+    } else if new_model.is_some() && !store::is_known_model(&model) {
+        // A typed-in ID: catch typos now rather than in the next chat.
+        if let Some((k, _)) = a.store.credentials() {
+            match claude::check_model(&a.http, &k, &model).await {
+                Ok(w) => warning = w,
+                Err(e) => return api_error(StatusCode::BAD_REQUEST, format!("{e:#}")),
+            }
+        }
     }
-    if let Err(e) = a.store.update(key, b.model.as_deref()) {
+    if let Err(e) = a.store.update(key, new_model) {
         return api_error(StatusCode::BAD_REQUEST, format!("{e:#}"));
     }
     Json(json!({ "settings": a.store.public(), "warning": warning })).into_response()
@@ -391,18 +400,18 @@ async fn run_chat(
         if out.closed() {
             return Ok(false);
         }
-        let body = json!({
+        let mut body = json!({
             "model": model,
             "max_tokens": 64000,
             "stream": true,
             "system": [{ "type": "text", "text": prompt::SYSTEM }],
             "tools": tools_json(),
             "messages": messages,
-            "thinking": { "type": "adaptive", "display": "summarized" },
-            "output_config": { "effort": "medium" },
             "cache_control": { "type": "ephemeral" },
-            "fallbacks": "default",
         });
+        if let (Some(b), Value::Object(o)) = (body.as_object_mut(), claude::model_options(model)) {
+            b.extend(o);
+        }
         let turn = claude::stream_turn(&app.assistant.http, key, &body, |d| match d {
             claude::Delta::Text(t) => out.send(json!({ "type": "text", "text": t })),
             claude::Delta::Thinking(t) => out.send(json!({ "type": "thinking", "text": t })),
@@ -415,7 +424,7 @@ async fn run_chat(
             out.send(json!({ "type": "notice", "message": "Claude 가 이 요청에 답하지 않았습니다. 다르게 물어보세요" }));
             return Ok(false);
         }
-        if !turn.model.is_empty() && turn.model != model {
+        if !turn.model.is_empty() && turn.model != model && !claude::is_dated(model, &turn.model) {
             out.send(json!({ "type": "notice", "message": format!("이번 답은 {} 모델이 대신 했습니다", turn.model) }));
         }
         let content = claude::clean_fallback(turn.content);
