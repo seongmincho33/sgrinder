@@ -300,7 +300,7 @@ async fn mcp_serves_both_eras_and_waits_for_approval() {
     assert!(v["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
-        .contains("꺼져"));
+        .contains("is off"));
 
     // Revoking turns the endpoint off again.
     c.delete(format!("{base}/api/mcp/token"))

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { languageCode, tr, tx } from '@/shared/i18n'
 import { introSeen, markIntroSeen, onIntroReplay, prefersReducedMotion } from '@/shared/lib'
 import './intro-splash.css'
 
@@ -105,14 +106,14 @@ export function IntroSplash() {
       className={`intro${leaving ? ' intro--leaving' : ''}`}
       role="dialog"
       aria-modal="true"
-      aria-label="sgrinder 시작 화면"
+      aria-label={tx('introSplash.sgrinderIntro')}
       onClick={leave}
     >
       <div className="intro__stage">
         <div className="intro__graph" aria-hidden>
           <div className="intro__readout">
             <span className="intro__readout-label">TPS</span>
-            <span className="intro__readout-value">{tps.toLocaleString('ko-KR')}</span>
+            <span className="intro__readout-value">{tps.toLocaleString(languageCode())}</span>
           </div>
           <svg viewBox="0 0 480 160">
             <defs>
@@ -146,7 +147,7 @@ export function IntroSplash() {
           </span>
         </div>
         <p className="intro__fade">
-          <span className="intro__tagline">에러 없이, 더 빠르게. 분산 부하 테스트</span>
+          <span className="intro__tagline">{tx('introSplash.fewerErrorsMoreSpeedDistributed')}</span>
         </p>
       </div>
 
@@ -155,9 +156,7 @@ export function IntroSplash() {
         type="button"
         className="intro__skip"
         onClick={(e) => (e.stopPropagation(), leave())}
-      >
-        건너뛰기 <kbd>Esc</kbd>
-      </button>
+      >{tr('introSplash.skipKbd', { kbd: <kbd>Esc</kbd> })}</button>
     </div>
   )
 }

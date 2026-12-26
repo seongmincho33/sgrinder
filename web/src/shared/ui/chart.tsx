@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
+import { tx } from '@/shared/i18n'
 
 export interface ChartSeries {
   label: string
@@ -107,7 +108,7 @@ export function TimeSeriesChart({
           { ...axis, size: (_u: uPlot, values: string[]) => 16 + 6.5 * Math.max(4, ...(values ?? []).map((v) => v.length)), incrs: integer ? INT_INCRS : undefined, values: (_u, ticks) => ticks.map((t) => latest.current.formatY(t)) },
         ],
         series: [
-          { label: '경과', value: (_u, v) => (v == null ? '-' : latest.current.formatX(v)) },
+          { label: tx('common.elapsed'), value: (_u, v) => (v == null ? '-' : latest.current.formatX(v)) },
           ...series.map((s) => {
             const c = cssVar(el, s.color)
             return {

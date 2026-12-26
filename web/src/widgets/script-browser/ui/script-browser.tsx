@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { useScripts } from '@/entities/script'
 import { CreateScriptForm } from '@/features/create-script'
 import { ScriptFileActions } from '@/features/script-files'
+import { tx } from '@/shared/i18n'
 import { Alert, Button, Empty } from '@/shared/ui'
 import { fmtBytes, fmtDateTime } from '@/shared/lib'
 
@@ -28,10 +29,8 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="toolbar">
-        <nav className="page__crumb" style={{ margin: 0, fontSize: 14 }} aria-label="폴더 경로">
-          <a href="#" onClick={(e) => (e.preventDefault(), go(''))} aria-current={folder ? undefined : 'page'}>
-            모든 스크립트
-          </a>
+        <nav className="page__crumb" style={{ margin: 0, fontSize: 14 }} aria-label={tx('scriptBrowser.folderPath')}>
+          <a href="#" onClick={(e) => (e.preventDefault(), go(''))} aria-current={folder ? undefined : 'page'}>{tx('scriptBrowser.allScripts')}</a>
           {crumbs.map((c, i) => (
             <span key={i}>
               {' / '}
@@ -42,9 +41,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
           ))}
         </nav>
         <span style={{ marginLeft: 'auto' }} className="toolbar">
-          <Button size="sm" variant="primary" onClick={() => setCreating(true)}>
-            새 스크립트
-          </Button>
+          <Button size="sm" variant="primary" onClick={() => setCreating(true)}>{tx('common.newScript')}</Button>
           <ScriptFileActions folder={folder} selected={[...selected]} onDeleted={() => setSelected(new Set())} />
         </span>
       </div>
@@ -56,24 +53,22 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
       {error ? (
         <Alert tone="critical">{error.message}</Alert>
       ) : isPending ? (
-        <Empty>불러오는 중…</Empty>
+        <Empty>{tx('common.loading')}</Empty>
       ) : !entries.length ? (
-        <Empty>
-          {folder ? '빈 폴더입니다.' : '아직 스크립트가 없습니다.'} 오른쪽 위 "새 스크립트"로 URL 만 넣어 바로 만들 수 있습니다.
-        </Empty>
+        <Empty>{tx('scriptBrowser.clickNewScriptAtThe', { message: folder ? tx('scriptBrowser.thisFolderIsEmpty') : tx('scriptBrowser.noScriptsYet') })}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
                 <th>
-                  <span className="sr-only">선택</span>
+                  <span className="sr-only">{tx('common.select')}</span>
                 </th>
-                <th>이름</th>
-                <th>마지막 커밋</th>
-                <th className="num">리비전</th>
-                <th className="num">크기</th>
-                <th>수정</th>
+                <th>{tx('common.name')}</th>
+                <th>{tx('scriptBrowser.lastCommit')}</th>
+                <th className="num">{tx('common.revision')}</th>
+                <th className="num">{tx('scriptBrowser.size')}</th>
+                <th>{tx('scriptBrowser.modified')}</th>
               </tr>
             </thead>
             <tbody>
@@ -82,7 +77,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
                 return (
                   <tr key={e.path}>
                     <td>
-                      <input type="checkbox" aria-label={`${name} 선택`} checked={selected.has(e.path)} onChange={() => toggle(e.path)} />
+                      <input type="checkbox" aria-label={tx('common.selectName', { name })} checked={selected.has(e.path)} onChange={() => toggle(e.path)} />
                     </td>
                     <td>
                       {e.kind === 'dir' ? (
@@ -101,9 +96,7 @@ export function ScriptBrowser({ folder, onFolder }: { folder: string; onFolder(f
                         <td>{fmtDateTime(e.modified_at_unix_ms)}</td>
                       </>
                     ) : (
-                      <td colSpan={4} className="card__sub">
-                        폴더 · 파일 {childCount(e.path)}개
-                      </td>
+                      <td colSpan={4} className="card__sub">{tx('scriptBrowser.folderFiles', { n: childCount(e.path) })}</td>
                     )}
                   </tr>
                 )

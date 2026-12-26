@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TestConfig } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import type { TermId } from '@/shared/glossary'
 import { Term } from '@/shared/ui'
 
@@ -7,21 +8,21 @@ import { Term } from '@/shared/ui'
 export function ConfigSummary({ config: c, revision }: { config: TestConfig; revision?: number }) {
   const r = c.ramp_up
   const items: [string, string, TermId?][] = [
-    ['에이전트', `${c.agents}대${c.region ? ` (${c.region})` : ''}`, 'agent'],
-    ['에이전트당 vuser', String(c.vusers_per_agent), 'vuser'],
-    ['전체 vuser', String(c.agents * c.vusers_per_agent)],
-    ['스크립트', `${c.script_path} @r${revision ?? c.script_revision ?? '최신'}`, 'script'],
-    ['종료 조건', c.threshold === 'duration' ? `시간 ${c.duration}` : `vuser당 ${c.iterations}회`, 'threshold'],
-    ['램프업', r.enabled ? `${r.initial}명 시작, ${r.interval}마다 +${r.step}명 (첫 대기 ${r.initial_sleep})` : '끔', 'ramp-up'],
-    ['대상 호스트', c.target_hosts.length ? c.target_hosts.map((h) => (h.ip ? `${h.domain}=${h.ip}` : h.domain)).join(', ') : '-', 'target-host'],
-    ['샘플링 간격', `${c.sampling_interval}초`, 'sampling-interval'],
-    ['무시할 샘플', `${c.ignore_samples}개`, 'ignore-samples'],
-    ['에이전트 순차 시작', c.safe_distribution ? '켬' : '끔', 'safe-distribution'],
-    ['에러가 많아도 계속', c.ignore_too_many_errors ? '켬' : '끔', 'too-many-errors'],
+    [tx('common.agents'), tx('testRun.nAgentsRegion', { n: c.agents, region: c.region ? ` (${c.region})` : '' }), 'agent'],
+    [tx('testRun.vusersPerAgent'), String(c.vusers_per_agent), 'vuser'],
+    [tx('testRun.totalVusers'), String(c.agents * c.vusers_per_agent)],
+    [tx('common.script'), `${c.script_path} @r${revision ?? c.script_revision ?? tx('testRun.latest')}`, 'script'],
+    [tx('common.stopCondition'), c.threshold === 'duration' ? tx('testRun.afterDuration', { duration: c.duration }) : tx('common.iterationsPerVuser', { n: c.iterations ?? 0 }), 'threshold'],
+    [tx('common.rampUp'), r.enabled ? tx('testRun.startWithAddEveryInitial', { initial: r.initial, interval: r.interval, step: r.step, sleep: r.initial_sleep }) : tx('testRun.off'), 'ramp-up'],
+    [tx('common.targetHosts'), c.target_hosts.length ? c.target_hosts.map((h) => (h.ip ? `${h.domain}=${h.ip}` : h.domain)).join(', ') : '-', 'target-host'],
+    [tx('common.samplingInterval'), tx('testRun.nSeconds', { n: c.sampling_interval }), 'sampling-interval'],
+    [tx('common.ignoredSamples'), tx('common.n', { n: c.ignore_samples }), 'ignore-samples'],
+    [tx('testRun.startAgentsOneByOne'), c.safe_distribution ? tx('testRun.on') : tx('testRun.off'), 'safe-distribution'],
+    [tx('testRun.keepGoingDespiteErrors'), c.ignore_too_many_errors ? tx('testRun.on') : tx('testRun.off'), 'too-many-errors'],
     ['param', c.param || '-', 'param'],
-    ['요청 타임아웃', c.timeout, 'timeout'],
+    [tx('common.requestTimeout'), c.timeout, 'timeout'],
     ['graceful stop', c.graceful_stop, 'graceful-stop'],
-    ['TLS 검증 생략', c.insecure ? '켬' : '끔', 'insecure'],
+    [tx('testRun.skipTlsVerification'), c.insecure ? tx('testRun.on') : tx('testRun.off'), 'insecure'],
   ]
   return (
     <dl className="dl">

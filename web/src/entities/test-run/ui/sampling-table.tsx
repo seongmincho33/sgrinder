@@ -1,24 +1,25 @@
+import { tx } from '@/shared/i18n'
 import { Term } from '@/shared/ui'
 import { fmtBytes, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { SamplingRow } from '../model/sampling'
 
 /** nGrinder 실행 화면의 샘플링 표: 테스트 ID, 이름, 성공, 에러, MTT, TPS, Peak TPS, MTTFB, 응답 바이트/초 */
 export function SamplingTable({ rows }: { rows: SamplingRow[] }) {
-  if (!rows.length) return <p className="card__sub">아직 요청이 없습니다.</p>
+  if (!rows.length) return <p className="card__sub">{tx('testRun.noRequestsYet')}</p>
   return (
     <div className="table-wrap">
       <table className="table">
         <thead>
           <tr>
             <th className="num">#</th>
-            <th><Term id="request">요청</Term></th>
-            <th className="num">성공</th>
-            <th className="num"><Term id="error-kinds">에러</Term></th>
+            <th><Term id="request">{tx('common.request2')}</Term></th>
+            <th className="num">{tx('common.successful')}</th>
+            <th className="num"><Term id="error-kinds">{tx('common.errors')}</Term></th>
             <th className="num"><Term id="mtt">MTT</Term></th>
             <th className="num"><Term id="tps">TPS</Term></th>
             <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
             <th className="num"><Term id="mttfb">MTTFB</Term></th>
-            <th className="num"><Term id="bandwidth">응답 바이트/초</Term></th>
+            <th className="num"><Term id="bandwidth">{tx('testRun.responseBytesS')}</Term></th>
           </tr>
         </thead>
         <tbody>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ChatItems, ConfirmCard, toChatItems, useAssistantChat } from '@/features/assistant-chat'
 import { useAssistantSettings } from '@/features/assistant-settings'
+import { serverText, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Button } from '@/shared/ui'
 import { pageInfo } from '../model/page-context'
@@ -33,9 +34,9 @@ export function AssistantPanel() {
   return (
     <>
       {!open && (
-        <button type="button" className="assistant-fab" onClick={() => setOpen(true)} aria-label="AI 도우미 열기">
+        <button type="button" className="assistant-fab" onClick={() => setOpen(true)} aria-label={tx('assistantPanel.openAiAssistant')}>
           <Sparkle />
-          <span className="assistant-fab__label">AI 도우미</span>
+          <span className="assistant-fab__label">{tx('common.aiAssistant')}</span>
         </button>
       )}
       {open && <Panel onClose={() => setOpen(false)} />}
@@ -79,17 +80,15 @@ function Panel({ onClose }: { onClose(): void }) {
   const model = settings.data?.models.find((m) => m.id === settings.data?.model)
 
   return (
-    <aside className="assistant-panel" aria-label="AI 도우미">
+    <aside className="assistant-panel" aria-label={tx('common.aiAssistant')}>
       <header className="assistant-panel__head">
         <Sparkle />
         <div className="assistant-panel__title">
-          <strong>AI 도우미</strong>
-          <span>{model ? model.label.replace(/ \(.*\)$/, '') : (settings.data?.model ?? 'Claude')} · {info.context.title} 화면</span>
+          <strong>{tx('common.aiAssistant')}</strong>
+          <span>{tx('assistantPanel.modelTitlePage', { model: model ? model.label.replace(/ \(.*\)$/, '') : (settings.data?.model ?? 'Claude'), title: info.context.title ?? '' })}</span>
         </div>
-        <Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.messages.length === 0 && chat.live.length === 0}>
-          새 대화
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onClose} aria-label="닫기">
+        <Button size="sm" variant="ghost" onClick={chat.reset} disabled={chat.messages.length === 0 && chat.live.length === 0}>{tx('assistantPanel.newChat')}</Button>
+        <Button size="sm" variant="ghost" onClick={onClose} aria-label={tx('common.close')}>
           ✕
         </Button>
       </header>
@@ -97,11 +96,8 @@ function Panel({ onClose }: { onClose(): void }) {
       <div className="assistant-panel__body" ref={scroller}>
         {API_MODE === 'mock' ? (
           <div className="assistant-panel__intro">
-            <Alert>
-              지금은 브라우저 안의 목업 데이터로 실행 중이라 AI 도우미가 답할 수 없습니다. 컨트롤러(<code>sgrinder serve</code>)에
-              붙여서 열면 바로 쓸 수 있습니다.
-            </Alert>
-            <p>연결하면 이 화면에서 이런 걸 물어볼 수 있습니다.</p>
+            <Alert>{tr('assistantPanel.youreRunningOnMockData', { code: <code>sgrinder serve</code> })}</Alert>
+            <p>{tx('assistantPanel.onceConnectedYouCanAsk')}</p>
             <ul className="assistant-panel__examples">
               {info.suggestions.map((q) => (
                 <li key={q}>{q}</li>
@@ -110,26 +106,21 @@ function Panel({ onClose }: { onClose(): void }) {
           </div>
         ) : settings.isPending ? null : !ready ? (
           <div className="assistant-panel__setup">
-            <p>Claude API 키를 넣으면 AI 도우미가 테스트를 같이 만들고, 결과를 해석하고, 처음 해보는 분을 안내합니다.</p>
-            <Link to="/settings" className="btn btn--primary">
-              설정에서 API 키 넣기
-            </Link>
+            <p>{tx('assistantPanel.addAClaudeApiKey')}</p>
+            <Link to="/settings" className="btn btn--primary">{tx('assistantPanel.addAnApiKeyIn')}</Link>
           </div>
         ) : (
           <>
             {items.length === 0 && chat.live.length === 0 && (
               <div className="assistant-panel__intro">
-                <p>
-                  부하 테스트를 만들고 시작하거나, 결과를 해석하거나, 용어를 물어보세요. 실제 트래픽을 보내는 작업은 실행 전에 꼭
-                  승인을 받습니다.
-                </p>
-                <p className="assistant-panel__legal">본인이 소유했거나 테스트 허가를 받은 서버에만 부하를 주세요.</p>
+                <p>{tx('assistantPanel.createAndStartALoad')}</p>
+                <p className="assistant-panel__legal">{tx('assistantPanel.onlyLoadTestServersYou')}</p>
               </div>
             )}
             <ChatItems items={items} />
             <ChatItems items={chat.live} />
-            {chat.busy && !chat.live.some((l) => l.kind === 'assistant') && <div className="assistant-panel__typing">생각하는 중…</div>}
-            {chat.error && <Alert tone="critical">{chat.error}</Alert>}
+            {chat.busy && !chat.live.some((l) => l.kind === 'assistant') && <div className="assistant-panel__typing">{tx('assistantPanel.thinking')}</div>}
+            {chat.error && <Alert tone="critical">{serverText(chat.error)}</Alert>}
             {!chat.busy &&
               chat.confirm.map((c) => (
                 <ConfirmCard key={c.id} item={c} disabled={chat.busy || c.id in decisions} onDecide={(ok) => decide(c.id, ok)} />
@@ -160,7 +151,7 @@ function Panel({ onClose }: { onClose(): void }) {
               className="input"
               rows={2}
               value={input}
-              placeholder={chat.confirm.length ? '승인하지 않고 다른 말을 보내면 그 작업은 실행되지 않습니다' : '무엇이든 물어보세요 (Enter 로 보내기, Shift+Enter 줄바꿈)'}
+              placeholder={chat.confirm.length ? tx('assistantPanel.ifYouSendAnotherMessage') : tx('assistantPanel.askAnythingEnterToSend')}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -170,11 +161,9 @@ function Panel({ onClose }: { onClose(): void }) {
               }}
             />
             {chat.busy ? (
-              <Button onClick={chat.stop}>중단</Button>
+              <Button onClick={chat.stop}>{tx('assistantPanel.stop')}</Button>
             ) : (
-              <Button variant="primary" type="submit" disabled={!input.trim()}>
-                보내기
-              </Button>
+              <Button variant="primary" type="submit" disabled={!input.trim()}>{tx('assistantPanel.send')}</Button>
             )}
           </form>
         </footer>

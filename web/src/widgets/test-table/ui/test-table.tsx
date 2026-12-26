@@ -5,16 +5,17 @@ import { explainFailure, StatusBadge, useTestList } from '@/entities/test-run'
 import { DeleteTestsButton } from '@/features/delete-tests'
 import { RunTestButton } from '@/features/start-test'
 import { StopTestButton } from '@/features/stop-test'
+import { serverText, tr, tx } from '@/shared/i18n'
 import { Alert, Button, Empty, Term } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
 const PAGE = 15
 const FILTERS = [
-  ['all', '전체'],
-  ['running', '실행 중'],
-  ['ready', '준비됨'],
-  ['scheduled', '예약'],
-  ['done', '끝남'],
+  ['all', tx('common.all')],
+  ['running', tx('common.running')],
+  ['ready', tx('common.ready')],
+  ['scheduled', tx('common.scheduled')],
+  ['done', tx('testTable.finished')],
 ] as const
 
 /** 테스트 목록: 검색, 태그, 실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소. */
@@ -64,16 +65,16 @@ export function TestTable() {
             ref={search}
             className="input"
             type="search"
-            placeholder="이름, 설명, 스크립트 검색"
-            aria-label="검색 (단축키 /)"
+            placeholder={tx('testTable.searchNameDescriptionOrScript')}
+            aria-label={tx('testTable.searchShortcut')}
             aria-keyshortcuts="/"
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
           {!text && <kbd aria-hidden>/</kbd>}
         </span>
-        <select className="input" aria-label="태그" value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
-          <option value="">모든 태그</option>
+        <select className="input" aria-label={tx('common.tags')} value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
+          <option value="">{tx('testTable.allTags')}</option>
           {data?.tags.map((t) => (
             <option key={t}>{t}</option>
           ))}
@@ -88,25 +89,21 @@ export function TestTable() {
             <Button
               size="sm"
               disabled={!canCompare}
-              title={canCompare ? undefined : '끝난 테스트를 2~4개 고르세요'}
+              title={canCompare ? undefined : tx('testTable.choose2To4Finished')}
               onClick={() => nav(`/compare?ids=${comparable.map((t) => t.id).join(',')}`)}
-            >
-              비교{canCompare ? ` (${comparable.length})` : ''}
-            </Button>
+            >{tx('testTable.compareN', { n: canCompare ? ` (${comparable.length})` : '' })}</Button>
           )}
-          {selected.size > 0 && !canCompare && <span className="card__sub">끝난 테스트 2~4개를 고르면 비교할 수 있습니다</span>}
+          {selected.size > 0 && !canCompare && <span className="card__sub">{tx('testTable.choose2To4Finished2')}</span>}
           <DeleteTestsButton ids={[...selected]} onDone={() => setSelected(new Set())} onPending={setHidden} />
         </span>
       </div>
 
       {error ? (
-        <Alert tone="critical">목록을 불러오지 못했습니다: {error.message}</Alert>
+        <Alert tone="critical">{tx('testTable.couldntLoadTheList', { message: error.message })}</Alert>
       ) : isPending ? (
-        <Empty>불러오는 중…</Empty>
+        <Empty>{tx('common.loading')}</Empty>
       ) : !items.length ? (
-        <Empty>
-          조건에 맞는 테스트가 없습니다. <Link to="/tests/new">새 테스트</Link>를 만들어 보세요.
-        </Empty>
+        <Empty>{tr('testTable.noTestsMatchCreateA', { link: <Link to="/tests/new">{tx('common.newTest')}</Link> })}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -115,25 +112,25 @@ export function TestTable() {
                 <th>
                   <input
                     type="checkbox"
-                    aria-label="모두 선택"
+                    aria-label={tx('testTable.selectAll')}
                     checked={items.length > 0 && items.every((t) => selected.has(t.id))}
                     onChange={(e) => setSelected(e.target.checked ? new Set(items.map((t) => t.id)) : new Set())}
                   />
                 </th>
-                <th>상태</th>
-                <th>이름</th>
-                <th><Term id="script">스크립트</Term></th>
-                <th>시작</th>
-                <th><Term id="threshold">종료 조건</Term></th>
+                <th>{tx('common.status')}</th>
+                <th>{tx('common.name')}</th>
+                <th><Term id="script">{tx('common.script')}</Term></th>
+                <th>{tx('testTable.start')}</th>
+                <th><Term id="threshold">{tx('common.stopCondition')}</Term></th>
                 <th className="num"><Term id="vuser">vuser</Term></th>
                 <th className="num"><Term id="tps">TPS</Term></th>
                 <th className="num"><Term id="peak-tps">Peak TPS</Term></th>
                 <th className="num"><Term id="mtt">MTT</Term></th>
-                <th className="num"><Term id="error-rate">에러율</Term></th>
+                <th className="num"><Term id="error-rate">{tx('common.errorRate')}</Term></th>
                 <th className="num"><Term id="p95">p95</Term></th>
-                <th className="num">실행 시간</th>
+                <th className="num">{tx('common.duration')}</th>
                 <th className="row-actions">
-                  <span className="sr-only">작업</span>
+                  <span className="sr-only">{tx('testTable.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -148,15 +145,9 @@ export function TestTable() {
 
       {data && data.total > PAGE && (
         <div className="pager">
-          <span>
-            {fmtInt(data.total)}개 중 {(q.page ?? 0) * PAGE + 1}–{Math.min(data.total, ((q.page ?? 0) + 1) * PAGE)}
-          </span>
-          <Button size="sm" disabled={!q.page} onClick={() => setQ({ ...q, page: (q.page ?? 0) - 1 })}>
-            이전
-          </Button>
-          <Button size="sm" disabled={(q.page ?? 0) + 1 >= pages} onClick={() => setQ({ ...q, page: (q.page ?? 0) + 1 })}>
-            다음
-          </Button>
+          <span>{tx('testTable.fromToOfTotal', { total: fmtInt(data.total), from: (q.page ?? 0) * PAGE + 1, to: Math.min(data.total, ((q.page ?? 0) + 1) * PAGE) })}</span>
+          <Button size="sm" disabled={!q.page} onClick={() => setQ({ ...q, page: (q.page ?? 0) - 1 })}>{tx('testTable.previous')}</Button>
+          <Button size="sm" disabled={(q.page ?? 0) + 1 >= pages} onClick={() => setQ({ ...q, page: (q.page ?? 0) + 1 })}>{tx('testTable.next')}</Button>
         </div>
       )}
     </div>
@@ -171,41 +162,41 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
   return (
     <tr>
       <td>
-        <input type="checkbox" aria-label={`${t.name} 선택`} checked={checked} onChange={onCheck} />
+        <input type="checkbox" aria-label={tx('common.selectName', { name: t.name })} checked={checked} onChange={onCheck} />
       </td>
       <td>
         <StatusBadge status={t.status} />
-        {s?.end_reason === 'slo_breach' && <div className="card__sub" title={s.abort_reason ?? undefined}>목표 초과로 자동 중지</div>}
+        {s?.end_reason === 'slo_breach' && <div className="card__sub" title={s.abort_reason ? serverText(s.abort_reason) : undefined}>{tx('testTable.stoppedAutomaticallyGoalMissed')}</div>}
       </td>
       <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
         <div className="name-cell">
           <Link to={`/tests/${t.id}`}>{t.name}</Link>
           {t.baseline && (
-            <span className="chip chip--baseline" title="이 스크립트의 기준 실행. 다른 실행의 리포트가 이 실행과 비교됩니다">
-              ★ <Term id="baseline">기준</Term>
+            <span className="chip chip--baseline" title={tx('testTable.thisScriptsBaselineRunReports')}>
+              ★ <Term id="baseline">{tx('common.baseline')}</Term>
             </span>
           )}
           {t.tags.map((tag) => (
-            <button key={tag} type="button" className="chip chip--tag" onClick={() => onTag(tag)} title={`${tag} 태그만 보기`}>
+            <button key={tag} type="button" className="chip chip--tag" onClick={() => onTag(tag)} title={tx('testTable.showOnlyTheTag', { tag })}>
               {tag}
             </button>
           ))}
         </div>
         {t.status === 'failed' && t.error && (
-          <div className="row-error" title={t.error}>
-            {explainFailure(t.error)?.hint ?? t.error}
+          <div className="row-error" title={serverText(t.error)}>
+            {explainFailure(t.error)?.hint ?? serverText(t.error)}
           </div>
         )}
       </td>
       <td className="mono nowrap">{t.script_path}</td>
       <td>
         {when ? fmtDateTime(when) : '-'}
-        {t.status === 'scheduled' && <div className="card__sub">예약</div>}
-        {t.status === 'ready' && <div className="card__sub">저장만 함</div>}
+        {t.status === 'scheduled' && <div className="card__sub">{tx('common.scheduled')}</div>}
+        {t.status === 'ready' && <div className="card__sub">{tx('testTable.savedOnly')}</div>}
       </td>
-      <td>{c.threshold === 'duration' ? c.duration : `${c.iterations}회`}</td>
+      <td>{c.threshold === 'duration' ? c.duration : tx('common.nIterations', { n: c.iterations ?? 0 })}</td>
       <td className="num">
-        {c.load_model === 'rate' ? `초당 ${fmtCompact(c.rate ?? 0)}회` : fmtInt(c.agents * c.vusers_per_agent)}
+        {c.load_model === 'rate' ? tx('common.iterationsS', { rate: fmtCompact(c.rate ?? 0) }) : fmtInt(c.agents * c.vusers_per_agent)}
         <div className="card__sub">
           {c.agents}×{c.vusers_per_agent}
         </div>

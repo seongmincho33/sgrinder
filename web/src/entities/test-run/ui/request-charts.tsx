@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { tr, tx } from '@/shared/i18n'
 import { Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { RequestSeries } from '../model/tick-series'
@@ -8,8 +9,8 @@ const LAT: ChartSeries[] = [
   { label: 'MTT', color: '--series-1' },
   { label: 'MTTFB', color: '--series-2' },
 ]
-const ERR: ChartSeries[] = [{ label: '에러/초', color: '--critical' }]
-const BPS: ChartSeries[] = [{ label: '응답 바이트/초', color: '--series-1', fill: true }]
+const ERR: ChartSeries[] = [{ label: tx('testRun.errorsS'), color: '--critical' }]
+const BPS: ChartSeries[] = [{ label: tx('testRun.responseBytesS'), color: '--series-1', fill: true }]
 
 /** nGrinder 리포트의 테스트별(요청 이름별) 차트. */
 export function RequestCharts({
@@ -39,10 +40,10 @@ export function RequestCharts({
   const common = { version, formatX: fmtClock, syncKey: `${syncKey}-req` }
   return (
     <Card
-      title={<><Term id="request">요청</Term>별 차트</>}
-      sub="스크립트의 요청 이름(nGrinder 의 test)마다"
+      title={<>{tr('testRun.chartsBy', { term: <Term id="request">{tx('common.request')}</Term> })}</>}
+      sub={tx('testRun.oneSetPerRequestName')}
       actions={
-        <select className="input" value={name} onChange={(e) => setPicked(e.target.value)} aria-label="요청 선택">
+        <select className="input" value={name} onChange={(e) => setPicked(e.target.value)} aria-label={tx('testRun.chooseARequest')}>
           {names.map((n) => (
             <option key={n}>{n}</option>
           ))}
@@ -59,11 +60,11 @@ export function RequestCharts({
           <TimeSeriesChart data={d.lat} series={LAT} formatY={fmtMs} height={180} {...common} />
         </div>
         <div>
-          <h3 className="chart-title"><Term id="error-rate">에러</Term></h3>
+          <h3 className="chart-title"><Term id="error-rate">{tx('common.errors')}</Term></h3>
           <TimeSeriesChart data={d.err} series={ERR} formatY={fmtInt} integer height={180} {...common} />
         </div>
         <div>
-          <h3 className="chart-title"><Term id="bandwidth">응답 바이트</Term></h3>
+          <h3 className="chart-title"><Term id="bandwidth">{tx('testRun.responseBytes')}</Term></h3>
           <TimeSeriesChart data={d.bps} series={BPS} formatY={(v) => `${fmtBytes(v)}/s`} height={180} {...common} />
         </div>
       </div>

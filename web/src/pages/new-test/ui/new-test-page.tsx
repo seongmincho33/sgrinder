@@ -1,6 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useTest } from '@/entities/test-run'
 import { TestComposer } from '@/widgets/test-composer'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Empty } from '@/shared/ui'
 
 /** /tests/new?from=<id> 이면 그 테스트 설정을 복제 (nGrinder 의 Clone and Start) */
@@ -11,7 +12,7 @@ export function NewTestPage() {
   return (
     <main className="page">
       <div className="page__head">
-        <h1>{from ? '테스트 복제' : '새 테스트'}</h1>
+        <h1>{from ? tx('newTest.cloneTest') : tx('common.newTest')}</h1>
       </div>
       {from ? <FromExisting id={from} /> : <TestComposer script={script} />}
     </main>
@@ -20,7 +21,7 @@ export function NewTestPage() {
 
 function FromExisting({ id }: { id: string }) {
   const { data, isPending, error } = useTest(id)
-  if (isPending) return <Empty>불러오는 중…</Empty>
+  if (isPending) return <Empty>{tx('common.loading')}</Empty>
   if (error) return <TestComposer />
   return <TestComposer key={id} from={data} />
 }
@@ -34,17 +35,17 @@ export function EditTestPage() {
       <div className="page__head">
         <div>
           <div className="page__crumb">
-            <Link to="/tests">테스트</Link> / <Link to={`/tests/${id}`}>{data?.name ?? id}</Link>
+            <Link to="/tests">{tx('common.tests')}</Link> / <Link to={`/tests/${id}`}>{data?.name ?? id}</Link>
           </div>
-          <h1>설정 편집</h1>
+          <h1>{tx('common.editSettings')}</h1>
         </div>
       </div>
       {isPending ? (
-        <Empty>불러오는 중…</Empty>
+        <Empty>{tx('common.loading')}</Empty>
       ) : error || !data ? (
-        <Alert tone="critical">테스트 {id} 를 찾을 수 없습니다.</Alert>
+        <Alert tone="critical">{tx('common.cantFindTest', { id })}</Alert>
       ) : data.status !== 'ready' ? (
-        <Alert>이미 실행한 테스트는 고칠 수 없습니다. <Link to={`/tests/new?from=${id}`}>복제해서 새로 만드세요</Link>.</Alert>
+        <Alert>{tr('newTest.aTestThatHasAlready', { link: <Link to={`/tests/new?from=${id}`}>{tx('newTest.cloneItToMakeA')}</Link> })}</Alert>
       ) : (
         <TestComposer key={id} edit={data} />
       )}

@@ -101,6 +101,6 @@ describe('mock scheduling, agents and scripts', () => {
     expect((await api.getScript('examples/basic.lua', 1)).content).toContain('sleep(0.2)')
     const v = await api.validateScript(BASIC_SCRIPT, [])
     expect(v.ok).toBe(true)
-    expect(v.log.at(-1)).toContain('검증 성공')
+    expect(v.log.at(-1)).toContain('Validation passed')
   })
 })

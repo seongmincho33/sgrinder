@@ -52,10 +52,10 @@ pub fn check_ports(ports: &[u16]) -> Result<Vec<u16>, String> {
     out.sort_unstable();
     out.dedup();
     if out.is_empty() {
-        return Err("탐색할 포트가 없습니다".into());
+        return Err("There are no ports to scan".into());
     }
     if out.len() > MAX_PORTS {
-        return Err(format!("포트는 {MAX_PORTS}개까지 고를 수 있습니다"));
+        return Err(format!("You can choose up to {MAX_PORTS} ports"));
     }
     Ok(out)
 }
@@ -172,7 +172,7 @@ async fn scan(
     *c.phase.lock().unwrap_or_else(|p| p.into_inner()) = "http";
     c.done.store(0, Ordering::Relaxed);
     c.total.store(open.len() as u64, Ordering::Relaxed);
-    let client = client().map_err(|e| format!("HTTP 클라이언트를 만들지 못했습니다: {e}"))?;
+    let client = client().map_err(|e| format!("Couldn't create the HTTP client: {e}"))?;
     let sem = Arc::new(Semaphore::new(HTTP_WORKERS));
     let mut set = JoinSet::new();
     for (ip, port) in open {
@@ -258,11 +258,11 @@ async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, 
 
 fn short_err(e: &reqwest::Error) -> String {
     if e.is_timeout() {
-        "시간 초과".into()
+        "timed out".into()
     } else if e.is_connect() {
-        "연결 실패".into()
+        "connection failed".into()
     } else {
-        "HTTP 응답 아님".into()
+        "not an HTTP response".into()
     }
 }
 
@@ -310,7 +310,7 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
     }
     if svc.base_url.is_empty() {
         svc.error = Some(format!(
-            "포트는 열려 있지만 HTTP 로 답하지 않습니다 ({last_err})"
+            "The port is open but doesn't answer HTTP ({last_err})"
         ));
         return svc;
     }

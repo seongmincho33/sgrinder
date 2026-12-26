@@ -7,32 +7,33 @@ import { capacityWarnings, RampUpPreview, TestConfigForm, validateConfig } from 
 import { useScriptRuns, useTest } from '@/entities/test-run'
 import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Button, Card, CodeEditor, Field, Labeled, Term } from '@/shared/ui'
 import { fmtInt, parseDurationSecs, fmtClock } from '@/shared/lib'
 import './test-composer.css'
 
 /** 칸 이름 → 사람이 읽는 이름 (오류 목록용) */
 const FIELD_NAME: Record<string, string> = {
-  script: '스크립트',
-  agents: '에이전트',
+  script: tx('common.script'),
+  agents: tx('common.agents'),
   vusers: 'vuser',
-  duration: '테스트 시간',
-  iterations: '반복 횟수',
-  hosts: '대상 호스트',
-  rampStep: '램프업 단계',
-  rampInitial: '처음 vuser',
-  rampInterval: '단계 간격',
-  rampSleep: '첫 대기 시간',
-  sampling: '샘플링 간격',
-  ignore: '무시할 샘플',
-  timeout: '요청 타임아웃',
+  duration: tx('common.testDuration'),
+  iterations: tx('common.iterations'),
+  hosts: tx('common.targetHosts'),
+  rampStep: tx('testComposer.rampUpSteps'),
+  rampInitial: tx('testComposer.initialVusers'),
+  rampInterval: tx('common.stepInterval'),
+  rampSleep: tx('common.initialWait'),
+  sampling: tx('common.samplingInterval'),
+  ignore: tx('common.ignoredSamples'),
+  timeout: tx('common.requestTimeout'),
   graceful: 'graceful stop',
-  sloErr: '목표 에러율',
-  sloP95: '목표 p95',
-  sloTps: '목표 TPS',
-  rate: '초당 반복 수',
-  abortWindow: '자동 중지 판단 구간',
-  env: '스크립트 변수',
+  sloErr: tx('testComposer.errorRateGoal'),
+  sloP95: tx('testComposer.p95Goal'),
+  sloTps: tx('testComposer.tpsGoal'),
+  rate: tx('testComposer.iterationsPerSecond'),
+  abortWindow: tx('testComposer.autoStopWindow'),
+  env: tx('common.scriptVariables'),
 }
 
 /**
@@ -45,7 +46,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
   const nav = useNavigate()
   const scripts = useScripts()
   const agents = useAgents(5000)
-  const [name, setName] = useState(edit ? edit.name : from ? `${from.name} (복제)` : '')
+  const [name, setName] = useState(edit ? edit.name : from ? tx('testComposer.nameClone', { name: from.name }) : '')
   const [tags, setTags] = useState(base?.tags.join(', ') ?? '')
   const [description, setDescription] = useState(base?.description ?? '')
   const [draft, setDraft] = useState<TestConfig>(() => base?.config ?? defaultTestConfig(script ?? ''))
@@ -104,7 +105,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
       return
     }
     const req = {
-      name: name.trim() || '이름 없는 테스트',
+      name: name.trim() || tx('testComposer.untitledTest'),
       description: description.trim(),
       tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
       config,
@@ -126,7 +127,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
   const secs = config.threshold === 'duration' ? parseDurationSecs(config.duration) : 0
   const slo = config.slo
   const sloText = [
-    slo?.max_error_rate_pct != null && `에러율 ≤ ${slo.max_error_rate_pct}%`,
+    slo?.max_error_rate_pct != null && tx('testComposer.errorRate', { pct: slo.max_error_rate_pct }),
     slo?.max_p95_ms != null && `p95 ≤ ${fmtInt(slo.max_p95_ms)}ms`,
     slo?.min_tps != null && `TPS ≥ ${fmtInt(slo.min_tps)}`,
   ].filter(Boolean)
@@ -136,12 +137,12 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
       <div className="composer__main" ref={form}>
         <Card>
           <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-            <Field label="테스트 이름" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 주문 API 피크 부하" />
-            <Field label="태그" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="쉼표로 구분: order, peak" />
+            <Field label={tx('testComposer.testName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={tx('testComposer.forExampleOrdersApiPeak')} />
+            <Field label={tx('common.tags')} value={tags} onChange={(e) => setTags(e.target.value)} placeholder={tx('testComposer.separatedByCommasOrderPeak')} />
           </div>
           <details className="advanced" style={{ marginTop: 8 }} open={!!description || undefined}>
-            <summary>설명 추가</summary>
-            <Labeled label="설명">
+            <summary>{tx('testComposer.addDescription')}</summary>
+            <Labeled label={tx('testComposer.description')}>
               <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </Labeled>
           </details>
@@ -150,8 +151,8 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
         <TestConfigForm value={config} onChange={setConfig} errors={errors} />
 
         <Card
-          title={<><Term id="script">스크립트</Term> 내용 · <Term id="validation">검증</Term></>}
-          sub={config.script_path ? `${config.script_path} @ ${file.data ? `r${file.data.revision}` : '…'} · vuser 1명으로 한 번 돌려 봅니다` : '스크립트를 고르세요'}
+          title={<>{tr('testComposer.termContentValidation', { term: <Term id="script">{tx('common.script')}</Term>, validation: <Term id="validation">{tx('testComposer.validation')}</Term> })}</>}
+          sub={config.script_path ? tx('testComposer.oneTrialRunWith1', { path: config.script_path, rev: file.data ? `r${file.data.revision}` : '…' }) : tx('common.chooseAScript')}
           actions={
             <Button
               size="sm"
@@ -161,12 +162,12 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
                 validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env })
               }
             >
-              {validate.isPending ? '검증 중…' : '스크립트 검증'}
+              {validate.isPending ? tx('common.validating') : tx('testComposer.validateScript')}
             </Button>
           }
         >
           <details className="advanced">
-            <summary>내용 보기</summary>
+            <summary>{tx('testComposer.viewContent')}</summary>
             {file.data && <CodeEditor value={file.data.content} onChange={() => {}} readOnly height={320} />}
           </details>
           <div style={{ marginTop: 8 }}>
@@ -175,48 +176,48 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
         </Card>
       </div>
 
-      <aside className="composer__side" aria-label="요약과 저장">
-        <Card title="요약">
+      <aside className="composer__side" aria-label={tx('testComposer.summaryAndSave')}>
+        <Card title={tx('common.summary')}>
           <dl className="composer__summary">
             <div>
-              <dt>규모</dt>
+              <dt>{tx('testComposer.load')}</dt>
               <dd>
                 {rate ? (
                   <>
-                    <strong>초당 {fmtInt(config.rate ?? 0)}회</strong>
-                    <span>에이전트 {config.agents}대 · 최대 vuser {fmtInt(totalVusers)}명</span>
+                    <strong>{tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) })}</strong>
+                    <span>{tx('testComposer.agentsUpToVusers', { n: config.agents, vusers: fmtInt(totalVusers) })}</span>
                   </>
                 ) : (
                   <>
-                    <strong>vuser {fmtInt(totalVusers)}명</strong>
-                    <span>에이전트 {config.agents}대 × {fmtInt(config.vusers_per_agent)}명</span>
+                    <strong>{tx('common.nVusers', { n: fmtInt(totalVusers) })}</strong>
+                    <span>{tx('common.nAgentsVusers', { n: config.agents, vusers: fmtInt(config.vusers_per_agent) })}</span>
                   </>
                 )}
               </dd>
             </div>
             <div>
-              <dt>시간</dt>
+              <dt>{tx('testComposer.time')}</dt>
               <dd>
-                <strong>{config.threshold === 'duration' ? (secs ? fmtClock(secs) : '-') : `vuser당 ${config.iterations ?? '-'}회`}</strong>
-                <span>{config.ramp_up.enabled ? '램프업 사용' : '램프업 없이 한 번에'}</span>
+                <strong>{config.threshold === 'duration' ? (secs ? fmtClock(secs) : '-') : tx('common.iterationsPerVuser', { n: config.iterations ?? '-' })}</strong>
+                <span>{config.ramp_up.enabled ? tx('testComposer.withRampUp') : tx('testComposer.allAtOnceNoRamp')}</span>
               </dd>
             </div>
             <div>
-              <dt>목표</dt>
+              <dt>{tx('common.goals2')}</dt>
               <dd>
-                {sloText.length ? sloText.join(' · ') : <span>정하지 않음 (판정 없음)</span>}
-                {slo?.abort_on_breach && <span>최근 {slo.abort_window_secs ?? 10}초 기준으로 넘으면 자동 중지</span>}
+                {sloText.length ? sloText.join(' · ') : <span>{tx('testComposer.notSetNoVerdict')}</span>}
+                {slo?.abort_on_breach && <span>{tx('testComposer.stopsAutomaticallyIfMissedOver', { secs: slo.abort_window_secs ?? 10 })}</span>}
               </dd>
             </div>
           </dl>
           <p className="card__sub" style={{ margin: '10px 0 2px' }}>
-            {rate ? '예상 초당 반복 추이' : '예상 vuser 추이'}{!rate && config.safe_distribution ? ' (에이전트 순차 시작 포함)' : ''}
+            {rate ? tx('testComposer.expectedIterationsPerSecond') : tx('testComposer.expectedVusers')}{!rate && config.safe_distribution ? tx('testComposer.includingStaggeredAgentStart') : ''}
           </p>
           <RampUpPreview config={config} />
         </Card>
 
         {free !== null && config.agents > free && (
-          <Alert tone="critical">지금 쓸 수 있는 에이전트는 {free}대입니다. 바로 실행하면 실패합니다. 저장해 두고 나중에 실행하거나 에이전트 수를 줄이세요.</Alert>
+          <Alert tone="critical">{tx('testComposer.onlyAgentsAvailableRightNow', { n: free })}</Alert>
         )}
         {warnings.map((w, i) => (
           <Alert key={i} tone={w.tone}>
@@ -225,27 +226,22 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
         ))}
         {mutationError && <Alert tone="critical">{mutationError.message}</Alert>}
         {touched && errorKeys.length > 0 && (
-          <Alert tone="critical">
-            고칠 곳 {errorKeys.length}개:{' '}
-            {errorKeys.map((k, i) => (
+          <Alert tone="critical">{tr('testComposer.toFix', { n: errorKeys.length, list: errorKeys.map((k, i) => (
               <span key={k}>
                 {i > 0 && ', '}
                 <button type="button" className="link-btn" onClick={focusFirstError}>
                   {FIELD_NAME[k] ?? k}
                 </button>
               </span>
-            ))}
-          </Alert>
+            )) })}</Alert>
         )}
 
         <Button variant="primary" className="composer__cta" onClick={() => save(false)} disabled={pending}>
-          {pending ? '저장하는 중…' : edit ? '변경 저장' : '저장'}
+          {pending ? tx('common.saving') : edit ? tx('testComposer.saveChanges') : tx('common.save')}
         </Button>
-        <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>
-          저장하고 바로 실행 · {rate ? `초당 ${fmtInt(config.rate ?? 0)}회` : `vuser ${fmtInt(totalVusers)}명`}
-        </Button>
-        <p className="composer__hint">저장하면 테스트 화면에서 설정을 한 번 더 보고 실행하거나 예약할 수 있습니다.</p>
-        <p className="composer__legal">본인이 소유했거나 부하 테스트 허가를 받은 서버에만 부하를 주세요.</p>
+        <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
+        <p className="composer__hint">{tx('testComposer.afterSavingYouCanReview')}</p>
+        <p className="composer__legal">{tx('common.onlyLoadTestServersYou')}</p>
       </aside>
     </div>
   )

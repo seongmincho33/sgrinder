@@ -46,12 +46,12 @@ pub fn describe_error(status: u16, body: &str) -> String {
         .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
         .unwrap_or_else(|| body.chars().take(300).collect());
     match status {
-        401 => "API 키가 올바르지 않습니다. 설정에서 키를 확인하세요".into(),
-        403 => format!("이 API 키로는 허용되지 않은 요청입니다: {msg}"),
-        404 => format!("모델이나 경로를 찾을 수 없습니다: {msg}"),
-        429 => "요청 한도를 넘었습니다. 잠시 뒤에 다시 시도하세요".into(),
-        529 | 503 => "Claude API 가 혼잡합니다. 잠시 뒤에 다시 시도하세요".into(),
-        _ => format!("Claude API 에러 ({status}): {msg}"),
+        401 => "The API key is not valid. Check it in settings".into(),
+        403 => format!("This API key isn't allowed to make the request: {msg}"),
+        404 => format!("Model or path not found: {msg}"),
+        429 => "Rate limit exceeded. Try again in a moment".into(),
+        529 | 503 => "The Claude API is overloaded. Try again in a moment".into(),
+        _ => format!("Claude API error ({status}): {msg}"),
     }
 }
 
@@ -75,7 +75,7 @@ pub async fn check_key(http: &reqwest::Client, key: &str, model: &str) -> Result
         Ok(r) => r,
         Err(e) => {
             return Ok(Some(format!(
-                "Claude API 에 연결하지 못해 키를 확인하지 못했습니다 ({e}). 저장은 했습니다"
+                "The key was saved, but it couldn't be verified because the Claude API can't be reached ({e})"
             )))
         }
     };
@@ -85,7 +85,7 @@ pub async fn check_key(http: &reqwest::Client, key: &str, model: &str) -> Result
         200 => Ok(None),
         401 | 403 => bail!("{}", describe_error(status, &body)),
         404 => Ok(Some(format!(
-            "키는 확인했지만 이 키로 {model} 모델을 쓸 수 없을 수 있습니다"
+            "The key is valid, but it may not be able to use the {model} model"
         ))),
         _ => Ok(Some(describe_error(status, &body))),
     }
@@ -96,12 +96,12 @@ pub async fn check_key(http: &reqwest::Client, key: &str, model: &str) -> Result
 pub async fn check_model(http: &reqwest::Client, key: &str, model: &str) -> Result<Option<String>> {
     let unsure = |why: String| {
         Ok(Some(format!(
-            "모델은 저장했지만 쓸 수 있는지 확인하지 못했습니다: {why}"
+            "The model was saved, but its availability couldn't be checked: {why}"
         )))
     };
     let res = match model_info(http, key, model).await {
         Ok(r) => r,
-        Err(e) => return unsure(format!("Claude API 에 연결하지 못했습니다 ({e})")),
+        Err(e) => return unsure(format!("Couldn't reach the Claude API ({e})")),
     };
     let status = res.status().as_u16();
     if status == 200 {
@@ -113,7 +113,7 @@ pub async fn check_model(http: &reqwest::Client, key: &str, model: &str) -> Resu
         .ok()
         .and_then(|v| v["error"]["type"].as_str().map(str::to_string));
     if status == 404 && kind.as_deref() == Some("not_found_error") {
-        bail!("{model} 모델을 찾을 수 없습니다. 모델 ID 를 확인하세요 (이 API 키로 쓸 수 없는 모델일 수도 있습니다)");
+        bail!("Model {model} not found. Check the model ID (this API key may also not have access to it)");
     }
     unsure(describe_error(status, &body))
 }
@@ -166,7 +166,7 @@ pub async fn stream_turn(
         .body(serde_json::to_vec(body)?)
         .send()
         .await
-        .map_err(|e| anyhow!("Claude API 에 연결하지 못했습니다: {e}"))?;
+        .map_err(|e| anyhow!("Couldn't reach the Claude API: {e}"))?;
     let status = res.status().as_u16();
     if status != 200 {
         let text = res.text().await.unwrap_or_default();
@@ -177,7 +177,7 @@ pub async fn stream_turn(
     let mut buf: Vec<u8> = Vec::new();
     let mut stream = res.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| anyhow!("응답 스트림이 끊겼습니다: {e}"))?;
+        let chunk = chunk.map_err(|e| anyhow!("The response stream was interrupted: {e}"))?;
         buf.extend_from_slice(&chunk);
         while let Some(end) = find_event_end(&buf) {
             let raw: Vec<u8> = buf.drain(..end.0 + end.1).collect();
@@ -202,7 +202,7 @@ pub async fn stream_turn(
         }
     }
     if acc.stop_reason.is_empty() {
-        bail!("응답이 중간에 끊겼습니다");
+        bail!("The response was cut off partway");
     }
     acc.finish()
 }
@@ -295,12 +295,12 @@ impl Accumulator {
             }
             "message_stop" => self.finished = true,
             "error" => {
-                let msg = ev["error"]["message"].as_str().unwrap_or("알 수 없는 에러");
+                let msg = ev["error"]["message"].as_str().unwrap_or("unknown error");
                 let kind = ev["error"]["type"].as_str().unwrap_or("");
                 if kind == "overloaded_error" {
-                    bail!("Claude API 가 혼잡합니다. 잠시 뒤에 다시 시도하세요");
+                    bail!("The Claude API is overloaded. Try again in a moment");
                 }
-                bail!("Claude API 에러: {msg}");
+                bail!("Claude API error: {msg}");
             }
             _ => {}
         }

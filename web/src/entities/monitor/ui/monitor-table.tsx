@@ -1,4 +1,5 @@
 import type { MonitorSeries } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { fmtBytes } from '@/shared/lib'
 
 /** 에이전트·대상 서버의 가장 최근 값 (nGrinder 실행 화면의 Agent / Target State). */
@@ -9,11 +10,11 @@ export function MonitorTable({ monitors, empty }: { monitors: MonitorSeries[]; e
       <table className="table">
         <thead>
           <tr>
-            <th>이름</th>
+            <th>{tx('common.name')}</th>
             <th>CPU</th>
-            <th>메모리</th>
-            <th className="num">받음</th>
-            <th className="num">보냄</th>
+            <th>{tx('common.memory')}</th>
+            <th className="num">{tx('monitor.received')}</th>
+            <th className="num">{tx('monitor.sent')}</th>
           </tr>
         </thead>
         <tbody>

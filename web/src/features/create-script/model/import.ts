@@ -1,3 +1,5 @@
+import { tx } from '@/shared/i18n'
+
 /**
  * 브라우저 개발자도구에서 복사한 요청(curl 명령, HAR 파일)을 Lua 스크립트로 바꿉니다.
  * 가장 흔한 시작 방법: 개발자도구 → 네트워크 → 요청 우클릭 → "Copy as cURL" 또는 "Save all as HAR".
@@ -80,7 +82,7 @@ export function parseCurl(src: string): ImportResult {
     .split(/(?:^|\n)\s*(?=curl\s)/)
     .map((c) => c.trim())
     .filter((c) => c.startsWith('curl'))
-  if (!chunks.length) throw new Error('curl 명령을 찾지 못했습니다. 개발자도구에서 "Copy as cURL (bash)"로 복사해 붙여넣으세요.')
+  if (!chunks.length) throw new Error(tx('createScript.noCurlCommandFoundIn'))
   const notes: string[] = []
   const requests = chunks.map((chunk) => {
     const w = shellWords(chunk).slice(1)
@@ -109,13 +111,13 @@ export function parseCurl(src: string): ImportResult {
       else if (a === '-G' || a === '--get') get = true
       else if (a === '-F' || a === '--form') {
         next()
-        notes.push('multipart(-F) 본문은 옮기지 않았습니다. 필요하면 스크립트에서 직접 만드세요.')
+        notes.push(tx('createScript.theMultipartFBodyWas'))
       } else if (['-o', '--output', '-w', '--write-out', '--connect-timeout', '-m', '--max-time', '--retry', '-x', '--proxy'].includes(a)) next()
       else if (a.startsWith('-')) {
         /* --compressed, -s, -k, -L 같은 값 없는 옵션 */
       } else if (!url) url = a
     }
-    if (!url) throw new Error('curl 명령에 URL 이 없습니다')
+    if (!url) throw new Error(tx('createScript.theCurlCommandHasNo'))
     if (!/^https?:\/\//i.test(url)) url = `http://${url}`
     let body = data.join('&')
     if (get && body) {
@@ -181,10 +183,10 @@ function harEntries(text: string): HarEntry[] {
   try {
     j = JSON.parse(text)
   } catch {
-    throw new Error('HAR 파일을 읽지 못했습니다. 개발자도구 네트워크 탭에서 "Save all as HAR"로 저장한 파일인지 확인하세요.')
+    throw new Error(tx('createScript.couldntReadTheHarFile'))
   }
   const entries = j.log?.entries
-  if (!Array.isArray(entries)) throw new Error('HAR 파일에 요청 목록(log.entries)이 없습니다')
+  if (!Array.isArray(entries)) throw new Error(tx('createScript.theHarFileHasNo'))
   return entries
 }
 
@@ -227,10 +229,10 @@ export function parseHar(text: string, o: HarOptions = {}): ImportResult {
       .map((h) => [h.name.toLowerCase(), h.value] as [string, string])
     requests.push({ method: r.method.toUpperCase(), url: r.url, headers, body: r.postData?.text ?? '', thinkSecs })
   }
-  if (skipped) notes.push(`정적 파일(이미지·CSS·JS·폰트) ${skipped}개는 뺐습니다. 부하 테스트는 보통 API 만 겨냥합니다.`)
-  if (otherHost) notes.push(`고르지 않은 호스트의 요청 ${otherHost}개는 뺐습니다.`)
-  if (!requests.length) throw new Error('스크립트로 만들 요청이 없습니다. 호스트 선택이나 정적 파일 빼기를 확인하세요.')
-  if (requests.length > 50) notes.push(`요청이 ${requests.length}개로 많습니다. 핵심 흐름만 남기면 결과를 읽기 쉬워집니다.`)
+  if (skipped) notes.push(tx('createScript.leftOutStaticFilesImages', { n: skipped }))
+  if (otherHost) notes.push(tx('createScript.leftOutRequestsToHosts', { n: otherHost }))
+  if (!requests.length) throw new Error(tx('createScript.thereAreNoRequestsTo'))
+  if (requests.length > 50) notes.push(tx('createScript.requestsIsALotKeeping', { n: requests.length }))
   return { requests, notes }
 }
 
@@ -297,20 +299,20 @@ export function toLuaScript(reqs: CapturedRequest[], source: string): string {
     } else {
       lines.push(`  local ${v} = http.request({ method = ${lua(r.method)}, url = ${url}${hasBody ? `, body = ${lua(r.body)}` : ''}, ${opt.join(', ')} })`)
     }
-    lines.push(`  check(${v}.status < 400, ${lua(`${name} 성공`)}, ${v})`)
+    lines.push(`  check(${v}.status < 400, ${lua(tx('createScript.nameOk', { name }))}, ${v})`)
   }
-  return `-- ${source} 에서 만든 스크립트 (요청 ${reqs.length}개)
--- 실패한 check 는 리포트의 "실패한 요청"에 응답 본문과 함께 남습니다.
+  return `-- ${tx('createScript.luaHeader', { source, n: reqs.length })}
+-- ${tx('createScript.luaFailedChecks')}
 options = {
   vusers = 10,
   duration = "1m",
 }
 
--- 설정 > 환경 변수에 BASE_URL 을 넣으면 그 주소로 보냅니다.
+-- ${tx('createScript.luaBaseUrl')}
 local BASE = env.BASE_URL or ${lua(base)}
-${hadSensitive ? `\n-- 쿠키·인증 헤더는 녹화한 순간의 값입니다. 만료되면 401 이 나니 init() 에서 로그인하거나\n-- 설정 > 환경 변수의 비밀값(env.API_TOKEN 등)으로 바꾸세요.\n` : ''}
+${hadSensitive ? `\n-- ${tx('createScript.luaSensitive')}\n-- ${tx('createScript.luaSensitiveFix')}\n` : ''}
 function init(vu)
-  -- vuser마다 한 번 (로그인 등)
+  -- ${tx('createScript.luaInit')}
 end
 
 function run(vu)

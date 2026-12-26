@@ -96,7 +96,7 @@ impl EnvStore {
                         (_, Some(s)) => match open_sealed(&cipher, &s) {
                             Ok(value) => vars.push(Var { name: v.name, value, secret: true }),
                             Err(e) => eprintln!(
-                                "비밀값 {} 을 복호화하지 못했습니다 (암호화 키가 바뀌었나요?): {e:#}",
+                                "Couldn't decrypt the secret {} (did the encryption key change?): {e:#}",
                                 v.name
                             ),
                         },
@@ -137,17 +137,17 @@ impl EnvStore {
             let name = i.name.trim().to_string();
             if !valid_name(&name) {
                 bail!(
-                    "변수 이름은 영문자·숫자·밑줄만 쓸 수 있고 숫자로 시작할 수 없습니다: {name}"
+                    "Variable names can use only letters, digits and underscores, and can't start with a digit: {name}"
                 );
             }
             if next.iter().any(|v| v.name == name) {
-                bail!("같은 이름이 두 번 있습니다: {name}");
+                bail!("The same name appears twice: {name}");
             }
             let value = match i.value {
                 Some(v) => v,
                 None if i.secret => match cur.iter().find(|v| v.name == name && v.secret) {
                     Some(old) => old.value.clone(),
-                    None => bail!("비밀값 {name} 의 값을 입력하세요"),
+                    None => bail!("Enter a value for the secret {name}"),
                 },
                 None => String::new(),
             };

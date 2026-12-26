@@ -47,18 +47,18 @@ pub fn recommend(s: &Service) -> Recommendation {
     );
     if s.base_url.is_empty() {
         return Recommendation {
-            kind: "HTTP 아님".into(),
-            reason: "HTTP 로 답하지 않아 sgrinder 로 부하를 줄 수 없습니다 (DB, 캐시 같은 서비스일 수 있어요)".into(),
+            kind: "Not HTTP".into(),
+            reason: "It doesn't answer HTTP, so sgrinder can't load it (it may be a database or a cache)".into(),
             endpoints: vec![],
             script: None,
             script_path,
         };
     }
     let mut eps: Vec<String> = vec![];
-    let mut kind = "웹 서버".to_string();
+    let mut kind = "Web server".to_string();
     let mut reason;
     if let Some(doc) = &s.openapi {
-        kind = "API 서버 (OpenAPI)".into();
+        kind = "API server (OpenAPI)".into();
         let mut free: Vec<&str> = doc
             .endpoints
             .iter()
@@ -78,28 +78,28 @@ pub fn recommend(s: &Service) -> Recommendation {
                 .map(str::to_string),
         );
         reason = format!(
-            "OpenAPI 문서({})에 엔드포인트 {}개가 있고, 그중 입력 없이 부를 수 있는 GET {}개로 시작해요",
+            "The OpenAPI document ({}) lists {} endpoints. This starts with {} GET endpoints that need no input",
             doc.source,
             doc.total_endpoints,
             eps.len()
         );
     } else if s.status.is_some_and(|c| (200..400).contains(&c)) {
         eps.push("/".into());
-        reason = "첫 화면(/)이 응답해서 그 페이지부터 시작해요".into();
+        reason = "The home page (/) answers, so this starts there".into();
     } else {
         reason = format!(
-            "첫 화면이 {} 으로 답해서 헬스 체크만 부를 수 있어요",
+            "The home page answers with {}, so only the health check can be called",
             s.status.map(|c| c.to_string()).unwrap_or_default()
         );
     }
     if eps.is_empty() {
         if let Some(h) = s.health.first() {
             if s.openapi.is_none() && !s.status.is_some_and(|c| (200..400).contains(&c)) {
-                kind = "헬스 체크만 열린 서버".into();
+                kind = "Health check only".into();
             }
             eps.push(h.path.clone());
             reason = format!(
-                "입력 없이 부를 수 있는 API 가 없어 헬스 체크({})로 시작해요",
+                "No API can be called without input, so this starts with the health check ({})",
                 h.path
             );
         }
@@ -110,8 +110,9 @@ pub fn recommend(s: &Service) -> Recommendation {
     }
     let script = (!eps.is_empty()).then(|| script(s, &eps));
     if script.is_none() {
-        reason = "입력 없이 부를 수 있는 GET 엔드포인트를 찾지 못했어요. 스크립트를 직접 써야 해요"
-            .into();
+        reason =
+            "No GET endpoint can be called without input. You'll need to write the script yourself"
+                .into();
     }
     Recommendation {
         kind,
@@ -135,8 +136,8 @@ fn script(s: &Service, eps: &[String]) -> String {
         .map(|t| format!(" ({})", lua_comment(&t)))
         .unwrap_or_default();
     let mut out = format!(
-        "-- 주변 서버 탐색으로 만든 스크립트: {}{label}\n\
-         -- 작은 규모로 먼저 돌려 보고, 결과를 본 뒤 vuser 를 늘리세요.\n\
+        "-- Script created from a nearby server scan: {}{label}\n\
+         -- Run it small first, then add vusers once you've seen the results.\n\
          options = {{ vusers = 10, duration = \"1m\", ramp_up = \"10s\"{} }}\n\n\
          local BASE = \"{}\"\n\nfunction run(vu)\n",
         s.base_url,
@@ -149,7 +150,7 @@ fn script(s: &Service, eps: &[String]) -> String {
     );
     for p in eps {
         out.push_str(&format!(
-            "  local res = http.get(BASE .. \"{p}\", {{ name = \"GET {p}\" }})\n  check(res.status >= 200 and res.status < 400, \"GET {p} 성공\")\n"
+            "  local res = http.get(BASE .. \"{p}\", {{ name = \"GET {p}\" }})\n  check(res.status >= 200 and res.status < 400, \"GET {p} ok\")\n"
         ));
     }
     out.push_str("  sleep(1)\nend\n");
@@ -221,7 +222,7 @@ mod tests {
     #[test]
     fn falls_back_to_health_check() {
         let r = recommend(&svc());
-        assert_eq!(r.kind, "헬스 체크만 열린 서버");
+        assert_eq!(r.kind, "Health check only");
         assert_eq!(r.endpoints, ["/actuator/health"]);
     }
 }

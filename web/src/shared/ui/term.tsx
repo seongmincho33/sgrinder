@@ -10,8 +10,9 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { tr, tx } from '@/shared/i18n'
 import { CLOSE_MS, DepthCtx, LOCK_MS, MAX_DEPTH, OPEN_MS, TermCtx, type Entry } from './term-context'
-import { parseBody, TERMS, type TermId } from '@/shared/glossary'
+import { CATEGORY_LABEL, parseBody, TERMS, type TermId } from '@/shared/glossary'
 import './term.css'
 
 const STORAGE = 'sgrinder.hints'
@@ -191,7 +192,7 @@ export function Term({ id, children }: { id: TermId; children?: ReactNode }) {
       tabIndex={0}
       role="button"
       aria-expanded={isOpen}
-      aria-label={`${typeof label === 'string' ? label : TERMS[id].title} 설명 보기`}
+      aria-label={tx('ui.explainTerm', { term: typeof label === 'string' ? label : TERMS[id].title })}
       onPointerEnter={(e) => {
         if (e.pointerType === 'touch') return
         clearTimeout(timer.current)
@@ -263,9 +264,9 @@ function Tooltip({
     >
       <header className="term-tip__head">
         <strong>{t.title}</strong>
-        <span className="term-tip__cat">{t.category}</span>
+        <span className="term-tip__cat">{tx(CATEGORY_LABEL[t.category])}</span>
         {entry.locked && (
-          <button type="button" className="term-tip__close" aria-label="닫기" onClick={onClose}>
+          <button type="button" className="term-tip__close" aria-label={tx('common.close')} onClick={onClose}>
             ✕
           </button>
         )}
@@ -274,19 +275,16 @@ function Tooltip({
         <TermBody id={entry.id} />
       </div>
       {'see' in t && t.see && (
-        <div className="term-tip__see">
-          함께 보기:{' '}
-          {t.see.map((s) => (
+        <div className="term-tip__see">{tr('ui.seeAlso', { list: t.see.map((s) => (
             <Term key={s} id={s as TermId} />
-          ))}
-        </div>
+          )) })}</div>
       )}
       <footer className="term-tip__foot">
         {entry.locked ? (
-          <span>📌 고정됨 · 밑줄 친 용어에 올리면 더 깊이 볼 수 있어요</span>
+          <span>{tx('ui.pinnedHoverOverAnUnderlined')}</span>
         ) : (
           <>
-            <span>그대로 두면 고정돼요 (클릭하면 바로)</span>
+            <span>{tx('ui.holdStillToPinOr')}</span>
             <span className="term-tip__lock" style={{ animationDuration: `${LOCK_MS}ms` }} aria-hidden />
           </>
         )}

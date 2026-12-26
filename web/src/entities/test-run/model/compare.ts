@@ -1,4 +1,5 @@
 import type { Report, Tick, TestConfig, TestRun, TestRunSummary } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 
 /** 비교에 쓰는 실행 하나의 핵심 수치 */
 export interface RunKpis {
@@ -20,8 +21,8 @@ export interface RunKpis {
 
 /** "vuser 50명 · 30s" / "초당 300회 · 2m" */
 export function loadShape(c: TestConfig): string {
-  const load = c.load_model === 'rate' ? `초당 ${c.rate ?? 0}회` : `vuser ${c.agents * c.vusers_per_agent}명`
-  return `${load} · ${c.threshold === 'duration' ? c.duration : `${c.iterations}회 반복`}`
+  const load = c.load_model === 'rate' ? tx('common.iterationsS', { rate: c.rate ?? 0 }) : tx('common.nVusers', { n: c.agents * c.vusers_per_agent })
+  return `${load} · ${c.threshold === 'duration' ? c.duration : tx('testRun.nIterations', { n: c.iterations ?? 0 })}`
 }
 
 export function kpisFromReport(t: TestRun, r: Report): RunKpis {
@@ -66,11 +67,11 @@ export function kpisFromSummary(t: TestRunSummary): RunKpis | null {
 export type KpiKey = 'rps' | 'p95_ms' | 'p99_ms' | 'mean_ms' | 'error_pct' | 'peak_rps'
 
 export const KPI_DEFS: { key: KpiKey; label: string; higherIsBetter: boolean; unit: 'ms' | 'rps' | 'pct' }[] = [
-  { key: 'rps', label: '평균 TPS', higherIsBetter: true, unit: 'rps' },
-  { key: 'p95_ms', label: '응답 시간 p95', higherIsBetter: false, unit: 'ms' },
-  { key: 'p99_ms', label: '응답 시간 p99', higherIsBetter: false, unit: 'ms' },
-  { key: 'mean_ms', label: '평균 응답 시간', higherIsBetter: false, unit: 'ms' },
-  { key: 'error_pct', label: '에러율', higherIsBetter: false, unit: 'pct' },
+  { key: 'rps', label: tx('testRun.averageTps'), higherIsBetter: true, unit: 'rps' },
+  { key: 'p95_ms', label: tx('testRun.p95ResponseTime'), higherIsBetter: false, unit: 'ms' },
+  { key: 'p99_ms', label: tx('testRun.p99ResponseTime'), higherIsBetter: false, unit: 'ms' },
+  { key: 'mean_ms', label: tx('testRun.averageResponseTime'), higherIsBetter: false, unit: 'ms' },
+  { key: 'error_pct', label: tx('common.errorRate'), higherIsBetter: false, unit: 'pct' },
   { key: 'peak_rps', label: 'Peak TPS', higherIsBetter: true, unit: 'rps' },
 ]
 
@@ -111,14 +112,14 @@ export function compareHeadline(deltas: KpiDelta[]): { tone: 'good' | 'critical'
   const worse = main.filter((d) => d.verdict === 'worse')
   const better = main.filter((d) => d.verdict === 'better')
   const word = (d: KpiDelta) => {
-    if (d.key === 'error_pct') return `에러율 ${(d.cur - d.base).toFixed(2)}%p ${d.verdict === 'worse' ? '증가' : '감소'}`
+    if (d.key === 'error_pct') return tx('testRun.errorRatePp', { delta: (d.cur - d.base).toFixed(2), verdict: d.verdict === 'worse' ? tx('testRun.higher') : tx('testRun.lower') })
     const pct = Math.abs(d.pct ?? 0).toFixed(0)
-    if (d.key === 'p95_ms') return `p95 ${pct}% ${d.verdict === 'worse' ? '느려짐' : '빨라짐'}`
-    return `TPS ${pct}% ${d.cur > d.base ? '증가' : '감소'}`
+    if (d.key === 'p95_ms') return `p95 ${pct}% ${d.verdict === 'worse' ? tx('testRun.slower') : tx('testRun.faster')}`
+    return `TPS ${pct}% ${d.cur > d.base ? tx('testRun.higher') : tx('testRun.lower')}`
   }
-  if (worse.length) return { tone: 'critical', text: `나빠짐: ${worse.map(word).join(', ')}` }
-  if (better.length) return { tone: 'good', text: `좋아짐: ${better.map(word).join(', ')}` }
-  return { tone: undefined, text: `핵심 수치가 ±${NOISE_PCT}% 안쪽으로 비슷합니다` }
+  if (worse.length) return { tone: 'critical', text: tx('testRun.worseList', { list: worse.map(word).join(', ') }) }
+  if (better.length) return { tone: 'good', text: tx('testRun.betterList', { list: better.map(word).join(', ') }) }
+  return { tone: undefined, text: tx('testRun.keyMetricsAreAboutThe', { pct: NOISE_PCT }) }
 }
 
 /**

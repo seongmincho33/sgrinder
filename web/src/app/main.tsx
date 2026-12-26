@@ -1,14 +1,7 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { RouterProvider } from 'react-router/dom'
-import { Providers } from './root/providers'
-import { router } from './root/router'
+import { initLocale } from '@/shared/i18n'
 import './styles/global.css'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Providers>
-      <RouterProvider router={router} />
-    </Providers>
-  </StrictMode>,
-)
+// 문구를 모듈 맨 위에서 상수로 쓰는 곳이 많아서, 언어를 먼저 불러온 뒤에 앱 모듈을 읽습니다.
+await initLocale()
+const { mount } = await import('./root/mount')
+mount(document.getElementById('root')!)

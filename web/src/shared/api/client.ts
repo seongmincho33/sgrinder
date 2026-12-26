@@ -1,3 +1,4 @@
+import { serverText } from '@/shared/i18n'
 import type {
   Agent,
   CreateTestRequest,
@@ -69,10 +70,11 @@ export interface SgrinderApi {
   agentMonitor(id: string): Promise<MonitorSample[]>
 }
 
+/** 컨트롤러가 거절한 요청. 문구는 화면 언어로 바꿔 둡니다. */
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {
-    super(message)
+    super(serverText(message))
     this.status = status
   }
 }

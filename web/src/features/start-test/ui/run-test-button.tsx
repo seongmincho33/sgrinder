@@ -1,8 +1,9 @@
+import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { useRunTest } from '../model/use-start-test'
 
 /** 저장만 한 테스트를 바로 실행 (목록 행 등에서) */
-export function RunTestButton({ id, label = '실행', size, onStarted }: { id: string; label?: string; size?: 'sm'; onStarted?: () => void }) {
+export function RunTestButton({ id, label = tx('startTest.run'), size, onStarted }: { id: string; label?: string; size?: 'sm'; onStarted?: () => void }) {
   const run = useRunTest()
   return (
     <Button
@@ -12,7 +13,7 @@ export function RunTestButton({ id, label = '실행', size, onStarted }: { id: s
       title={run.error?.message}
       onClick={() => run.mutate({ id }, { onSuccess: () => onStarted?.() })}
     >
-      {run.isPending ? '시작하는 중…' : label}
+      {run.isPending ? tx('common.starting') : label}
     </Button>
   )
 }

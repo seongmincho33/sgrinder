@@ -148,11 +148,11 @@ export class Simulator {
   /** 시작 로그 */
   begin() {
     const c = this.config
-    this.log('info', `테스트 시작: 에이전트 ${c.agents}대 × vuser ${c.vusers_per_agent}명`)
-    for (const m of this.monitors.filter((x) => x.kind === 'agent')) this.log('info', `${m.name} 접속, 스크립트 전달`, m.name)
+    this.log('info', `Starting on ${c.agents} agent(s): ${this.monitors.filter((x) => x.kind === 'agent').map((x) => x.name).join(', ')} (${c.vusers_per_agent} vusers per agent)`)
+    for (const m of this.monitors.filter((x) => x.kind === 'agent')) this.log('info', `${m.name} connected, script sent`, m.name)
     if (c.ramp_up.enabled)
-      this.log('info', `램프업: ${c.ramp_up.initial}명에서 시작해 ${c.ramp_up.interval}마다 ${c.ramp_up.step}명씩 증가`)
-    if (c.ignore_samples > 0) this.log('info', `처음 ${c.ignore_samples}개 구간은 통계에서 제외`)
+      this.log('info', `Ramp-up: starts with ${c.ramp_up.initial}, adds ${c.ramp_up.step} every ${c.ramp_up.interval}`)
+    if (c.ignore_samples > 0) this.log('info', `First ${c.ignore_samples} intervals left out of the stats`)
   }
 
   /** sampling_interval 만큼 진행. 끝났으면 null. */
@@ -170,19 +170,19 @@ export class Simulator {
     )
     const active = perAgent.reduce((a, b) => a + b, 0)
     const target = this.stopping ? 0 : c.agents * c.vusers_per_agent
-    if (c.ramp_up.enabled && active !== this.lastActive && active > 0) this.log('info', `활성 vuser ${active}명`)
+    if (c.ramp_up.enabled && active !== this.lastActive && active > 0) this.log('info', `Active vusers: ${active}`)
     this.lastActive = active
 
     // 가끔 대상 서버가 느려지거나 5xx 를 냅니다.
     if (!this.incident && t > 5 && r() < 0.015 * dt) {
       const kinds = ['http_5xx', 'timeout', 'connect']
       this.incident = { to: t + 3 + Math.floor(r() * 8), kind: kinds[Math.floor(r() * kinds.length)] }
-      this.log('warn', `에러 증가: ${this.incident.kind}`)
+      this.log('warn', `Errors rising: ${this.incident.kind}`)
     }
     const inIncident = this.incident && t <= this.incident.to
     if (this.incident && t > this.incident.to) {
       this.incident = null
-      this.log('info', '에러율 정상으로 돌아옴')
+      this.log('info', 'Error rate back to normal')
     }
 
     const pool = c.agents * c.vusers_per_agent
@@ -286,22 +286,22 @@ export class Simulator {
     const breach = this.breach()
     if (this.stopping) {
       this.endReason = 'interrupted'
-      this.log('info', '사용자 요청으로 중지')
+      this.log('info', 'Stopped by the user')
     } else if (breach) {
       this.endReason = 'slo_breach'
       this.abortReason = breach
-      this.log('warn', `목표를 넘어 자동으로 중지합니다: ${breach}`)
+      this.log('warn', `Stopping automatically because a goal was missed: ${breach}`)
     } else if (!c.ignore_too_many_errors && this.highErrorStreak >= 10) {
       this.endReason = 'too_many_errors'
-      this.log('error', '10초 넘게 에러율이 50%를 넘어 테스트를 멈춤')
+      this.log('error', `Stopping because the error rate went over 50% (${this.total.errors} / ${this.total.count})`)
     } else if (o.iterations !== null && this.iterationsDone >= o.iterations * c.agents * c.vusers_per_agent) {
       this.endReason = 'iterations'
-      this.log('info', '반복 횟수를 모두 채움')
+      this.log('info', 'All iterations finished')
     } else if (this.duration > 0 && t >= this.duration) {
       this.endReason = 'duration'
-      this.log('info', '설정한 시간이 끝남')
+      this.log('info', 'The set time ran out')
     }
-    if (this.endReason) this.log('info', `테스트 종료: 요청 ${this.total.count}건, 에러 ${this.total.errors}건`)
+    if (this.endReason) this.log('info', `Finished: ${this.total.count} requests, ${this.total.errors} errors, ${this.elapsed.toFixed(1)} s`)
     return tick
   }
 
@@ -317,9 +317,9 @@ export class Simulator {
     const err = w.reduce((a, x) => a + x.errors, 0)
     const rate = (err * 100) / req
     if (slo.max_error_rate_pct != null && rate > slo.max_error_rate_pct)
-      return `최근 ${n}초 에러율 ${rate.toFixed(1)}% > 목표 ${slo.max_error_rate_pct}% 이하`
+      return `error rate over the last ${n} s was ${rate.toFixed(1)}%, goal is ${slo.max_error_rate_pct}% or less`
     const p95 = Math.max(...w.map((x) => x.p95))
-    if (slo.max_p95_ms != null && p95 > slo.max_p95_ms) return `최근 ${n}초 p95 ${Math.round(p95)} ms > 목표 ${slo.max_p95_ms} ms 이하`
+    if (slo.max_p95_ms != null && p95 > slo.max_p95_ms) return `p95 over the last ${n} s was ${Math.round(p95)} ms, goal is ${slo.max_p95_ms} ms or less`
     return null
   }
 

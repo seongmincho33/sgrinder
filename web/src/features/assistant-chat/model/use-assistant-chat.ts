@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { assistantApi, type AssistantMessage, type ChatEvent, type ChatRequest, type ConfirmItem, type PageContext } from '@/shared/api'
+import { languageCode, tx } from '@/shared/i18n'
 import { appendLive, type ChatItem } from './history'
 
 const STORAGE = 'sgrinder.assistant.v1'
@@ -64,7 +65,7 @@ export function useAssistantChat() {
                 id: e.id,
                 name: e.name,
                 input: i >= 0 && l[i].kind === 'tool' ? l[i].input : undefined,
-                status: e.ok ? 'ok' : /거부|승인하지 않고/.test(e.summary) ? 'rejected' : 'error',
+                status: e.ok ? 'ok' : /declined this action|without approving/.test(e.summary) ? 'rejected' : 'error',
                 summary: e.ok ? undefined : e.summary,
               }
               return i >= 0 ? l.map((x, j) => (j === i ? item : x)) : [...l, item]
@@ -88,7 +89,7 @@ export function useAssistantChat() {
       try {
         await assistantApi.chat({ ...req, messages: saved.messages }, onEvent, ctl.signal)
       } catch (e) {
-        if (ctl.signal.aborted) setLive([{ kind: 'notice', text: '응답을 중단했습니다. 이미 실행된 작업은 되돌려지지 않습니다.' }])
+        if (ctl.signal.aborted) setLive([{ kind: 'notice', text: tx('assistantChat.responseStoppedActionsThatAlready') }])
         else {
           setError(e instanceof Error ? e.message : String(e))
           setLive((l) => l.filter((x) => x.kind !== 'user'))
@@ -103,7 +104,7 @@ export function useAssistantChat() {
   )
 
   const send = useCallback(
-    (text: string, context: PageContext) => run({ input: text, context }, { kind: 'user', text, page: context.title }),
+    (text: string, context: PageContext) => run({ input: text, context: { ...context, language: languageCode() } }, { kind: 'user', text, page: context.title }),
     [run],
   )
 

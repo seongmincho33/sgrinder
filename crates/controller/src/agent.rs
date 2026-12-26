@@ -232,11 +232,11 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
             }
             ToAgent::Discover { request } => {
                 let refuse = if !cfg.allow_discovery {
-                    Some("이 에이전트는 --no-discovery 로 실행되어 탐색을 거절합니다")
+                    Some("This agent was started with --no-discovery and refuses scans")
                 } else if running.as_ref().is_some_and(|r| !r.cancel.is_cancelled()) {
-                    Some("부하 테스트 중에는 탐색하지 않습니다")
+                    Some("Scans don't run during a load test")
                 } else if scanning.as_ref().is_some_and(|(_, c)| !c.is_cancelled()) {
-                    Some("이미 탐색 중입니다")
+                    Some("A scan is already running")
                 } else {
                     None
                 };

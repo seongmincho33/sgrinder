@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { tr, tx } from '@/shared/i18n'
 import { Button, Card, TimeSeriesChart, type ChartSeries, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtInt, fmtMs } from '@/shared/lib'
 import type { TickSeries } from '../model/tick-series'
@@ -7,9 +8,9 @@ import './test-run.css'
 const S = {
   tps: [
     { label: 'TPS', color: '--series-1', fill: true },
-    { label: '성공/초', color: '--series-3', dash: [4, 4] },
+    { label: tx('testRun.successfulS'), color: '--series-3', dash: [4, 4] },
   ],
-  mtt: [{ label: '평균 응답 시간', color: '--series-1' }],
+  mtt: [{ label: tx('testRun.averageResponseTime'), color: '--series-1' }],
   mttfb: [{ label: 'MTTFB', color: '--series-2' }],
   pct: [
     { label: 'p50', color: '--series-1' },
@@ -17,14 +18,14 @@ const S = {
     { label: 'p99', color: '--series-3' },
   ],
   err: [
-    { label: '에러/초', color: '--critical' },
-    { label: '실패한 check/초', color: '--series-2', dash: [4, 4] },
+    { label: tx('testRun.errorsS'), color: '--critical' },
+    { label: tx('testRun.failedChecksS'), color: '--series-2', dash: [4, 4] },
   ],
   vu: [
-    { label: '활성 vuser', color: '--series-1', fill: true },
-    { label: '목표', color: '--text-3', dash: [4, 4] },
+    { label: tx('common.activeVusers'), color: '--series-1', fill: true },
+    { label: tx('testRun.target'), color: '--text-3', dash: [4, 4] },
   ],
-  bps: [{ label: '응답 바이트/초', color: '--series-1', fill: true }],
+  bps: [{ label: tx('testRun.responseBytesS'), color: '--series-1', fill: true }],
 } satisfies Record<string, ChartSeries[]>
 
 const fmtBps = (v: number) => `${fmtBytes(v)}/s`
@@ -56,14 +57,14 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
   return (
     <div>
       <div className="timeline-charts__bar">
-        <h2 className="section-head">시간에 따른 변화</h2>
+        <h2 className="section-head">{tx('testRun.overTime')}</h2>
         {!table && (
           <Button size="sm" variant="ghost" onClick={() => setAll((v) => !v)} aria-expanded={all}>
-            {all ? '주요 차트 4개만' : '차트 7개 모두 보기'}
+            {all ? tx('testRun.showOnlyThe4Main') : tx('testRun.showAll7Charts')}
           </Button>
         )}
         <Button size="sm" variant="ghost" onClick={() => setTable((v) => !v)} aria-pressed={table}>
-          {table ? '차트로 보기' : '표로 보기'}
+          {table ? tx('testRun.viewAsCharts') : tx('testRun.viewAsTable')}
         </Button>
       </div>
       {table ? (
@@ -72,27 +73,27 @@ export function TimelineCharts({ series, version, syncKey }: { series: TickSerie
         </Card>
       ) : (
         <div className="timeline-charts">
-          <Card title={<Term id="tps">TPS</Term>} sub="초당 완료된 요청과 그중 성공">
+          <Card title={<Term id="tps">TPS</Term>} sub={tx('testRun.completedRequestsPerSecondAnd')}>
             <TimeSeriesChart data={d.tps} series={S.tps} formatY={fmtCompact} {...common} />
           </Card>
-          <Card title={<>응답 시간 <Term id="percentile">백분위</Term></>} sub={<><Term id="p50">p50</Term> / <Term id="p95">p95</Term> / <Term id="p99">p99</Term></>}>
+          <Card title={<>{tr('testRun.responseTime', { term: <Term id="percentile">{tx('testRun.percentiles')}</Term> })}</>} sub={<><Term id="p50">p50</Term> / <Term id="p95">p95</Term> / <Term id="p99">p99</Term></>}>
             <TimeSeriesChart data={d.pct} series={S.pct} formatY={fmtMs} {...common} />
           </Card>
-          <Card title={<Term id="error-rate">에러</Term>} sub={<>초당 실패한 요청과 <Term id="check">check</Term></>}>
+          <Card title={<Term id="error-rate">{tx('common.errors')}</Term>} sub={<>{tr('testRun.failedRequestsPerSecondAnd', { term: <Term id="check">check</Term> })}</>}>
             <TimeSeriesChart data={d.err} series={S.err} formatY={fmtInt} integer {...common} />
           </Card>
-          <Card title={<Term id="vuser">가상 사용자</Term>} sub={<>활성 vuser 와 목표 (<Term id="ramp-up">램프업</Term>)</>}>
+          <Card title={<Term id="vuser">{tx('testRun.virtualUsers')}</Term>} sub={<>{tr('testRun.activeVusersAndTarget', { term: <Term id="ramp-up">{tx('testRun.rampUp')}</Term> })}</>}>
             <TimeSeriesChart data={d.vu} series={S.vu} formatY={fmtInt} integer {...common} />
           </Card>
           {all && (
             <>
-            <Card title={<Term id="mtt">평균 응답 시간 (MTT)</Term>} sub="구간별 평균">
+            <Card title={<Term id="mtt">{tx('common.averageResponseTimeMtt')}</Term>} sub={tx('testRun.averagePerInterval')}>
               <TimeSeriesChart data={d.mtt} series={S.mtt} formatY={fmtMs} {...common} />
             </Card>
-            <Card title={<Term id="mttfb">첫 바이트까지 시간 (MTTFB)</Term>} sub="구간별 평균">
+            <Card title={<Term id="mttfb">{tx('testRun.timeToFirstByteMttfb')}</Term>} sub={tx('testRun.averagePerInterval')}>
               <TimeSeriesChart data={d.mttfb} series={S.mttfb} formatY={fmtMs} {...common} />
             </Card>
-            <Card title={<Term id="bandwidth">응답 바이트</Term>} sub="초당 받은 응답 크기">
+            <Card title={<Term id="bandwidth">{tx('testRun.responseBytes')}</Term>} sub={tx('testRun.responseSizeReceivedPerSecond')}>
               <TimeSeriesChart data={d.bps} series={S.bps} formatY={fmtBps} {...common} />
             </Card>
             </>
@@ -113,21 +114,21 @@ function TickTable({ series }: { series: TickSeries }) {
   const c = series.cols
   return (
     <div className="table-wrap timeline-charts__table">
-      {step > 1 && <p className="card__sub">{n}개 구간 중 {step}개마다 하나씩 표시합니다. 전체는 CSV 로 받을 수 있습니다.</p>}
+      {step > 1 && <p className="card__sub">{tx('testRun.showingOneOfEveryIntervals', { n, step })}</p>}
       <table className="table">
         <thead>
           <tr>
-            <th>경과</th>
+            <th>{tx('common.elapsed')}</th>
             <th className="num">TPS</th>
             <th className="num">MTT</th>
             <th className="num">MTTFB</th>
             <th className="num">p50</th>
             <th className="num">p95</th>
             <th className="num">p99</th>
-            <th className="num">에러/초</th>
-            <th className="num">실패 check/초</th>
-            <th className="num">활성 vuser</th>
-            <th className="num">응답 바이트/초</th>
+            <th className="num">{tx('testRun.errorsS')}</th>
+            <th className="num">{tx('testRun.failedChecksS2')}</th>
+            <th className="num">{tx('common.activeVusers')}</th>
+            <th className="num">{tx('testRun.responseBytesS')}</th>
           </tr>
         </thead>
         <tbody>

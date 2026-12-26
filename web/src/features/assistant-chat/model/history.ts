@@ -1,4 +1,5 @@
 import type { AssistantBlock, AssistantMessage } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 
 export type ToolStatus = 'running' | 'ok' | 'error' | 'rejected' | 'waiting'
 
@@ -10,24 +11,24 @@ export type ChatItem =
   | { kind: 'notice'; text: string; tone?: 'critical' }
 
 export const TOOL_LABELS: Record<string, string> = {
-  list_agents: '에이전트 목록 조회',
-  list_tests: '테스트 목록 조회',
-  get_test: '테스트 결과 읽기',
-  get_live_stats: '실시간 통계 읽기',
-  stop_test: '테스트 중지',
-  list_scripts: '스크립트 목록 조회',
-  read_script: '스크립트 읽기',
-  save_script: '스크립트 저장 (대상 서버 등록)',
-  validate_script: '스크립트 검증 실행',
-  create_test: '부하 테스트 시작',
-  list_nearby_services: '주변 서버 탐색 결과 읽기',
-  discover_nearby: '주변 서버 탐색 (승인 필요)',
+  list_agents: tx('assistantChat.listAgents'),
+  list_tests: tx('assistantChat.listTests'),
+  get_test: tx('assistantChat.readTestResult'),
+  get_live_stats: tx('assistantChat.readLiveStats'),
+  stop_test: tx('common.stopTest'),
+  list_scripts: tx('assistantChat.listScripts'),
+  read_script: tx('assistantChat.readScript'),
+  save_script: tx('assistantChat.saveScriptRegistersTheTarget'),
+  validate_script: tx('assistantChat.validateScript'),
+  create_test: tx('assistantChat.startLoadTest'),
+  list_nearby_services: tx('assistantChat.readNearbyServerScan'),
+  discover_nearby: tx('assistantChat.scanForNearbyServersNeeds'),
 }
 
 const blocksOf = (m: AssistantMessage): AssistantBlock[] =>
   typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content
 
-const PAGE_RE = /^<page_context>\n화면: (.*?) \(/
+const PAGE_RE = /^<page_context>\nPage: (.*?) \(/
 
 /** 대화 기록(Claude 형식)을 화면에 그릴 항목으로 바꿉니다. 도구 호출은 결과와 짝지어 상태를 붙입니다. */
 export function toChatItems(messages: AssistantMessage[], pending = false): ChatItem[] {
@@ -74,7 +75,7 @@ export function toChatItems(messages: AssistantMessage[], pending = false): Chat
         let summary: string | undefined
         if (!r) status = pending && isLast ? 'waiting' : 'error'
         else if (r.is_error) {
-          status = /거부|승인하지 않고/.test(r.content) ? 'rejected' : 'error'
+          status = /declined this action|without approving/.test(r.content) ? 'rejected' : 'error'
           summary = r.content
         }
         items.push({ kind: 'tool', id: u.id, name: u.name, input: u.input, status, summary })

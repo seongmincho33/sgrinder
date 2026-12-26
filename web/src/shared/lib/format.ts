@@ -1,6 +1,8 @@
-const nf0 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
-const nf1 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
-const nf2 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
+import { languageCode } from '@/shared/i18n'
+
+const nf0 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 0 })
+const nf1 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 2 })
 
 export const fmtInt = (v: number) => nf0.format(v)
 
@@ -48,7 +50,7 @@ export function fmtClock(secs: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`
 }
 
-const dtf = new Intl.DateTimeFormat('ko-KR', {
+const dtf = new Intl.DateTimeFormat(languageCode(), {
   month: 'numeric',
   day: 'numeric',
   hour: '2-digit',

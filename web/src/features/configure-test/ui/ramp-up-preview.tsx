@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import type { TestConfig } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { TimeSeriesChart, type ChartSeries } from '@/shared/ui'
 import { fmtClock, fmtInt, parseDurationSecs } from '@/shared/lib'
 
-const SERIES: ChartSeries[] = [{ label: '활성 vuser', color: '--series-1', fill: true }]
-const RATE_SERIES: ChartSeries[] = [{ label: '초당 반복', color: '--series-1', fill: true }]
+const SERIES: ChartSeries[] = [{ label: tx('common.activeVusers'), color: '--series-1', fill: true }]
+const RATE_SERIES: ChartSeries[] = [{ label: tx('configureTest.iterationsPerSecond'), color: '--series-1', fill: true }]
 
 /** 설정대로라면 시간에 따라 vuser 가 어떻게 늘어나는지 (nGrinder 의 램프업 그래프). */
 export function RampUpPreview({ config: c }: { config: TestConfig }) {

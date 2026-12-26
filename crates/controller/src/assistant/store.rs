@@ -20,14 +20,23 @@ use std::sync::Mutex;
 pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
 /// Models offered in the settings page. Any other Claude model ID can be typed in.
 pub const MODELS: &[(&str, &str)] = &[
-    ("claude-sonnet-5-6", "Claude Sonnet 5.6 (최신, 빠르고 저렴)"),
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (기본)"),
-    ("claude-opus-5-6", "Claude Opus 5.6 (최신, 더 깊은 분석)"),
+    (
+        "claude-sonnet-5-6",
+        "Claude Sonnet 5.6 (latest, fast and affordable)",
+    ),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5 (default)"),
+    (
+        "claude-opus-5-6",
+        "Claude Opus 5.6 (latest, deeper analysis)",
+    ),
     ("claude-opus-5-5", "Claude Opus 5.5"),
-    ("claude-haiku-5-5", "Claude Haiku 5.5 (가장 빠르고 저렴)"),
+    (
+        "claude-haiku-5-5",
+        "Claude Haiku 5.5 (fastest and cheapest)",
+    ),
     (
         "claude-fable-5-2",
-        "Claude Fable 5.2 (가장 어려운 분석, 가장 비쌈)",
+        "Claude Fable 5.2 (hardest analysis, most expensive)",
     ),
 ];
 const AAD: &[u8] = b"sgrinder-assistant-api-key-v1";
@@ -116,10 +125,10 @@ pub(crate) fn master_key(dir: Option<&Path>) -> Result<[u8; 32]> {
                 .collect::<Result<Vec<u8>, _>>()?
         } else {
             B64.decode(v)
-                .context("SGRINDER_SECRET_KEY 는 base64 또는 hex 여야 합니다")?
+                .context("SGRINDER_SECRET_KEY must be base64 or hex")?
         };
         let Ok(k) = <[u8; 32]>::try_from(bytes.as_slice()) else {
-            bail!("SGRINDER_SECRET_KEY 는 32바이트여야 합니다 (openssl rand -base64 32)");
+            bail!("SGRINDER_SECRET_KEY must be 32 bytes (openssl rand -base64 32)");
         };
         return Ok(k);
     }
@@ -130,7 +139,7 @@ pub(crate) fn master_key(dir: Option<&Path>) -> Result<[u8; 32]> {
     let path = dir.join("secret.key");
     if let Ok(b) = std::fs::read(&path) {
         let Ok(k) = <[u8; 32]>::try_from(b.as_slice()) else {
-            bail!("{} 가 32바이트가 아닙니다", path.display());
+            bail!("{} is not 32 bytes", path.display());
         };
         return Ok(k);
     }
@@ -178,7 +187,7 @@ impl Store {
                             state.api_key = Some(k);
                         }
                         Err(e) => eprintln!(
-                            "AI 도우미 API 키를 복호화하지 못했습니다 (암호화 키가 바뀌었나요?): {e:#}. 설정에서 다시 입력하세요"
+                            "Couldn't decrypt the AI assistant's API key (did the encryption key change?): {e:#}. Enter it again in settings"
                         ),
                     }
                 }
@@ -234,7 +243,7 @@ impl Store {
         let mut next = st.clone();
         if let Some(m) = model {
             if !is_valid_model_id(m) {
-                bail!("올바른 Claude 모델 ID 가 아닙니다: {m}");
+                bail!("Not a valid Claude model ID: {m}");
             }
             next.model = Some(m.to_string());
         }
@@ -278,7 +287,7 @@ pub(crate) fn seal(c: &ChaCha20Poly1305, plain: &str) -> Result<Sealed> {
                 aad: AAD,
             },
         )
-        .map_err(|_| anyhow::anyhow!("암호화 실패"))?;
+        .map_err(|_| anyhow::anyhow!("encryption failed"))?;
     Ok(Sealed {
         nonce: B64.encode(nonce),
         ciphertext: B64.encode(ct),
@@ -293,7 +302,7 @@ pub(crate) fn open_sealed(c: &ChaCha20Poly1305, s: &Sealed) -> Result<String> {
     let ct = B64.decode(&s.ciphertext)?;
     let plain = c
         .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: AAD })
-        .map_err(|_| anyhow::anyhow!("복호화 실패"))?;
+        .map_err(|_| anyhow::anyhow!("decryption failed"))?;
     Ok(String::from_utf8(plain)?)
 }
 

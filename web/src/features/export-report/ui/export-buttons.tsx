@@ -1,4 +1,5 @@
 import type { TestRun } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { timelineCsv } from '../model/csv'
 
@@ -31,12 +32,8 @@ export function ExportButtons({ test }: { test: TestRun }) {
       <Button size="sm" onClick={() => download(`${base}.csv`, timelineCsv(test), 'text/csv')}>
         CSV
       </Button>
-      <Button size="sm" onClick={logs}>
-        로그
-      </Button>
-      <Button size="sm" onClick={() => window.print()}>
-        인쇄 / PDF
-      </Button>
+      <Button size="sm" onClick={logs}>{tx('exportReport.log')}</Button>
+      <Button size="sm" onClick={() => window.print()}>{tx('exportReport.printPdf')}</Button>
     </span>
   )
 }

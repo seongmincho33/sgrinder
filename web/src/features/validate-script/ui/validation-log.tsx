@@ -1,18 +1,16 @@
 import type { ScriptValidation } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { Alert } from '@/shared/ui'
 
 export function ValidationLog({ result, error }: { result?: ScriptValidation; error?: Error | null }) {
-  if (error) return <Alert tone="critical">검증 요청 실패: {error.message}</Alert>
+  if (error) return <Alert tone="critical">{tx('validateScript.validationRequestFailed', { message: error.message })}</Alert>
   if (!result) return null
   return (
     <Alert tone={result.ok ? 'good' : 'critical'}>
       <div style={{ minWidth: 0 }}>
-        <strong>{result.ok ? '검증 통과' : '검증 실패'}</strong>
+        <strong>{result.ok ? tx('validateScript.validationPassed') : tx('validateScript.validationFailed')}</strong>
         {result.options && (
-          <span className="card__sub">
-            {' '}
-            · 스크립트 options: vuser {result.options.vusers}명, 시간 {result.options.duration}
-          </span>
+          <span className="card__sub">{tx('validateScript.scriptOptionsVusersDuration', { vusers: result.options.vusers, duration: result.options.duration })}</span>
         )}
         <pre style={{ marginTop: 6 }}>{result.log.join('\n')}</pre>
       </div>

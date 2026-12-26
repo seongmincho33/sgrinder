@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { useCreateFolder, useDeleteScripts, useUploadFiles } from '../model/mutations'
 
@@ -26,8 +27,8 @@ export function ScriptFileActions({ folder, selected, onDeleted }: { folder: str
           <input
             className="input"
             autoFocus
-            placeholder="폴더 이름"
-            aria-label="폴더 이름"
+            placeholder={tx('scriptFiles.folderName')}
+            aria-label={tx('scriptFiles.folderName')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -36,17 +37,13 @@ export function ScriptFileActions({ folder, selected, onDeleted }: { folder: str
               if (e.key === 'Escape') setNaming(false)
             }}
           />
-          <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>
-            취소
-          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>{tx('common.cancel')}</Button>
         </>
       ) : (
-        <Button size="sm" onClick={() => setNaming(true)}>
-          폴더 만들기
-        </Button>
+        <Button size="sm" onClick={() => setNaming(true)}>{tx('scriptFiles.createFolder')}</Button>
       )}
       <Button size="sm" disabled={up.isPending} onClick={() => file.current?.click()}>
-        {up.isPending ? '올리는 중…' : '파일 올리기'}
+        {up.isPending ? tx('scriptFiles.uploading') : tx('scriptFiles.uploadFiles')}
       </Button>
       <input
         ref={file}
@@ -65,7 +62,7 @@ export function ScriptFileActions({ folder, selected, onDeleted }: { folder: str
         disabled={!selected.length || del.isPending}
         onClick={() => (armed ? (setArmed(false), del.mutate(selected, { onSuccess: onDeleted })) : setArmed(true))}
       >
-        {armed ? `${selected.length}개 정말 삭제` : `선택 삭제${selected.length ? ` (${selected.length})` : ''}`}
+        {armed ? tx('common.reallyDelete', { n: selected.length }) : tx('common.deleteSelected', { n: selected.length ? ` (${selected.length})` : '' })}
       </Button>
     </span>
   )

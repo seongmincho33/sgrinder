@@ -1,11 +1,12 @@
 import type { AgentState } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { StateBadge, type StateIconKind, type StateTone } from '@/shared/ui'
 
 const LOOK: Record<AgentState, [string, StateIconKind, StateTone]> = {
-  ready: ['대기', 'hollow', 'good'],
-  busy: ['테스트 중', 'pulse', 'active'],
-  offline: ['연결 끊김', 'slash', 'neutral'],
-  updating: ['업데이트 중', 'sync', 'warning'],
+  ready: [tx('agent.idle'), 'hollow', 'good'],
+  busy: [tx('agent.runningATest'), 'pulse', 'active'],
+  offline: [tx('agent.disconnected'), 'slash', 'neutral'],
+  updating: [tx('agent.updating'), 'sync', 'warning'],
 }
 
 export function AgentStateBadge({ state }: { state: AgentState }) {

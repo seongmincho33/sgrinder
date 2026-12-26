@@ -94,7 +94,7 @@ async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) 
     if !store::is_valid_model_id(&model) {
         return api_error(
             StatusCode::BAD_REQUEST,
-            "Claude 모델 ID 는 claude- 로 시작하고 영문, 숫자, -, ., _ 만 쓸 수 있습니다 (예: claude-opus-5-6)",
+            "A Claude model ID starts with claude- and can contain only letters, digits, -, . and _ (for example claude-opus-5-6)",
         );
     }
     let key = b
@@ -107,7 +107,7 @@ async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) 
         if !k.starts_with("sk-ant-") {
             return api_error(
                 StatusCode::BAD_REQUEST,
-                "Claude API 키는 sk-ant- 로 시작합니다. Claude Console(platform.claude.com)의 API Keys 에서 만드세요",
+                "A Claude API key starts with sk-ant-. Create one under API Keys in Claude Console (platform.claude.com)",
             );
         }
         match claude::check_key(&a.http, k, &model).await {
@@ -158,6 +158,8 @@ struct Decision {
 #[derive(Deserialize, Default)]
 struct PageContext {
     path: String,
+    /// UI language code (`en`, `ko`, …). Decides the reply language when the message itself doesn't.
+    language: Option<String>,
     title: Option<String>,
     test_id: Option<String>,
     script_path: Option<String>,
@@ -167,21 +169,39 @@ struct PageContext {
 impl PageContext {
     fn render(&self) -> String {
         let mut s = format!(
-            "<page_context>\n화면: {} ({})",
+            "<page_context>\nPage: {} ({})",
             self.title.as_deref().unwrap_or("-"),
             self.path
         );
+        if let Some(l) = self.language.as_deref().and_then(language_name) {
+            s += &format!("\nUI language: {l}");
+        }
         if let Some(t) = &self.test_id {
-            s += &format!("\n보고 있는 테스트 ID: {t}");
+            s += &format!("\nTest ID on screen: {t}");
         }
         if let Some(p) = &self.script_path {
-            s += &format!("\n보고 있는 스크립트: {p}");
+            s += &format!("\nScript on screen: {p}");
         }
         if let Some(a) = &self.agent_id {
-            s += &format!("\n보고 있는 에이전트 ID: {a}");
+            s += &format!("\nAgent ID on screen: {a}");
         }
         s + "\n</page_context>"
     }
+}
+
+/// Languages the web UI offers. Anything else is ignored rather than passed to Claude.
+fn language_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "en" => "English",
+        "ko" => "Korean",
+        "ja" => "Japanese",
+        "zh-CN" => "Simplified Chinese",
+        "es" => "Spanish",
+        "pt-BR" => "Brazilian Portuguese",
+        "fr" => "French",
+        "de" => "German",
+        _ => return None,
+    })
 }
 
 fn tools_json() -> &'static Value {
@@ -206,7 +226,7 @@ async fn chat(State(app): State<Arc<App>>, Json(b): Json<ChatBody>) -> Response 
     let Some((key, model)) = app.assistant.store.credentials() else {
         return api_error(
             StatusCode::PRECONDITION_FAILED,
-            "Claude API 키가 없습니다. 설정 화면에서 키를 넣으세요",
+            "There is no Claude API key. Add one on the settings page",
         );
     };
     if let Err(msg) = check_history(&b.messages) {
@@ -253,19 +273,19 @@ async fn chat(State(app): State<Arc<App>>, Json(b): Json<ChatBody>) -> Response 
 fn check_history(m: &[Value]) -> Result<(), String> {
     let size = serde_json::to_vec(m).map(|v| v.len()).unwrap_or(usize::MAX);
     if size > MAX_HISTORY_BYTES {
-        return Err("대화가 너무 깁니다. 새 대화를 시작하세요".into());
+        return Err("The conversation is too long. Start a new chat".into());
     }
     for (i, msg) in m.iter().enumerate() {
         let role = msg["role"].as_str().unwrap_or("");
         if role != "user" && role != "assistant" {
-            return Err(format!("messages[{i}] 의 role 이 올바르지 않습니다"));
+            return Err(format!("messages[{i}] has an invalid role"));
         }
         if !msg["content"].is_array() && !msg["content"].is_string() {
-            return Err(format!("messages[{i}] 의 content 가 올바르지 않습니다"));
+            return Err(format!("messages[{i}] has invalid content"));
         }
     }
     if m.first().is_some_and(|f| f["role"] != "user") {
-        return Err("대화는 사용자 메시지로 시작해야 합니다".into());
+        return Err("The conversation must start with a user message".into());
     }
     Ok(())
 }
@@ -296,7 +316,7 @@ fn result_block(id: &str, r: Result<Value, String>) -> Value {
                     cut -= 1;
                 }
                 s.truncate(cut);
-                s.push_str("…(잘림)");
+                s.push_str("…(truncated)");
             }
             json!({ "type": "tool_result", "tool_use_id": id, "content": s })
         }
@@ -308,7 +328,7 @@ fn result_block(id: &str, r: Result<Value, String>) -> Value {
 
 fn summarize(r: &Result<Value, String>) -> String {
     match r {
-        Ok(_) => "완료".into(),
+        Ok(_) => "done".into(),
         Err(e) => e.chars().take(200).collect(),
     }
 }
@@ -358,7 +378,7 @@ async fn run_chat(
         .map(tool_uses)
         .unwrap_or_default();
     if pending.is_empty() && !decisions.is_empty() {
-        return Err("승인을 기다리는 작업이 없습니다".into());
+        return Err("Nothing is waiting for approval".into());
     }
     for (id, name, input) in &pending {
         if tools::needs_confirmation(name) {
@@ -369,8 +389,11 @@ async fn run_chat(
                         content.push(run_tool(app, out, id, name, input).await);
                         continue;
                     }
-                    Some(_) => Err("사용자가 이 작업을 거부했습니다".to_string()),
-                    None => Err("사용자가 승인하지 않고 새 메시지를 보냈습니다. 이 작업은 실행되지 않았습니다".to_string()),
+                    Some(_) => Err("The user declined this action".to_string()),
+                    None => Err(
+                        "The user sent a new message without approving. This action did not run"
+                            .to_string(),
+                    ),
                 },
             };
             out.send(json!({ "type": "tool_end", "id": id, "name": name, "ok": false, "summary": summarize(&r) }));
@@ -391,7 +414,7 @@ async fn run_chat(
         content.push(json!({ "type": "text", "text": text }));
     }
     if content.is_empty() {
-        return Err("보낼 메시지가 없습니다".into());
+        return Err("There is no message to send".into());
     }
     push_user(messages, content);
 
@@ -421,15 +444,15 @@ async fn run_chat(
 
         if turn.stop_reason == "refusal" {
             // Nothing usable to keep; the user's message stays so they can rephrase.
-            out.send(json!({ "type": "notice", "message": "Claude 가 이 요청에 답하지 않았습니다. 다르게 물어보세요" }));
+            out.send(json!({ "type": "notice", "message": "Claude didn't answer this request. Try asking differently" }));
             return Ok(false);
         }
         if !turn.model.is_empty() && turn.model != model && !claude::is_dated(model, &turn.model) {
-            out.send(json!({ "type": "notice", "message": format!("이번 답은 {} 모델이 대신 했습니다", turn.model) }));
+            out.send(json!({ "type": "notice", "message": format!("This answer came from the {} model instead", turn.model) }));
         }
         let content = claude::clean_fallback(turn.content);
         if content.is_empty() {
-            return Err("빈 응답을 받았습니다".into());
+            return Err("The response was empty".into());
         }
         let msg = json!({ "role": "assistant", "content": content });
         let uses = tool_uses(&msg);
@@ -439,13 +462,13 @@ async fn run_chat(
             "tool_use" if !uses.is_empty() => {}
             "pause_turn" => continue,
             "max_tokens" => {
-                out.send(json!({ "type": "notice", "message": "답이 너무 길어 중간에 끊겼습니다. \"계속\" 이라고 보내 주세요" }));
+                out.send(json!({ "type": "notice", "message": "The answer was too long and got cut off. Send \"continue\" to go on" }));
                 // Unanswered tool calls in a cut-off turn cannot run.
                 if !uses.is_empty() {
                     let results = uses
                         .iter()
                         .map(|(id, _, _)| {
-                            result_block(id, Err("응답이 잘려 실행하지 않았습니다".into()))
+                            result_block(id, Err("Not run because the response was cut off".into()))
                         })
                         .collect();
                     push_user(messages, results);
@@ -476,13 +499,13 @@ async fn run_chat(
                     .await
                     .map(|_| Value::Null);
                 out.send(json!({ "type": "tool_end", "id": id, "name": name, "ok": false, "summary": summarize(&r) }));
-                results.push(result_block(id, r.and(Err("실행하지 않았습니다".into()))));
+                results.push(result_block(id, r.and(Err("Not run".into()))));
             } else {
                 results.push(run_tool(app, out, id, name, input).await);
             }
         }
         push_user(messages, results);
     }
-    out.send(json!({ "type": "notice", "message": "작업 단계가 너무 많아 여기서 멈췄습니다. 이어서 하려면 \"계속\" 이라고 보내 주세요" }));
+    out.send(json!({ "type": "notice", "message": "Stopped here because there were too many steps. Send \"continue\" to go on" }));
     Ok(false)
 }
