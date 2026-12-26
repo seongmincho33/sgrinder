@@ -32,6 +32,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::{poll_fn, Future};
 use std::io::{ErrorKind, IoSlice};
+use std::net::{IpAddr, SocketAddr};
 use std::pin::{pin, Pin};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::task::{ready, Context, Poll, Waker};
@@ -67,6 +68,15 @@ pub struct Failure {
     pub detail: String,
 }
 
+/// How long a request took, from just before sending (connecting included).
+#[derive(Clone, Copy)]
+pub struct Timing {
+    /// Until the last body byte, or until it failed.
+    pub total: Duration,
+    /// Until the response headers had arrived; `None` if they never did.
+    pub first_byte: Option<Duration>,
+}
+
 /// One request as the script wrote it.
 pub struct Call<'a> {
     pub method: Method,
@@ -89,7 +99,10 @@ pub struct Client {
     tls: ClientConfig,
     connector: HttpConnector,
     connect_timeout: Duration,
-    proxies: Matcher,
+    /// `None` when hosts are pinned: a proxy would resolve the name itself.
+    proxies: Option<Matcher>,
+    /// Host names to connect to at a fixed address, in lower case.
+    hosts: HashMap<String, IpAddr>,
     /// By URL as written in the script. `None`: has to go through reqwest.
     urls: RwLock<HashMap<Box<str>, Option<Arc<Target>>>>,
 }
@@ -124,7 +137,7 @@ struct Target {
 }
 
 impl Client {
-    pub fn new(opts: &Options) -> Result<Self> {
+    pub fn new(opts: &Options, hosts: &[(String, IpAddr)]) -> Result<Self> {
         let connect_timeout = opts.timeout.min(Duration::from_secs(10));
         let tls = tls::config(opts.insecure).context("failed to set up TLS")?;
         // Same socket options as reqwest's defaults.
@@ -141,23 +154,27 @@ impl Client {
             tls,
             connector,
             connect_timeout,
-            proxies: Matcher::from_system(),
+            proxies: hosts.is_empty().then(Matcher::from_system),
+            hosts: hosts
+                .iter()
+                .map(|(h, ip)| (h.to_ascii_lowercase(), *ip))
+                .collect(),
             urls: RwLock::default(),
         })
     }
 
-    /// Sends the request, follows redirects and reads the whole body. The returned
-    /// duration runs from just before sending (connecting included) to the last body byte.
+    /// Sends the request, follows redirects and reads the whole body.
     pub async fn send(
         &self,
         session: &Session,
         call: Call<'_>,
-    ) -> (Duration, Result<Reply, Failure>) {
+    ) -> (Timing, Result<Reply, Failure>) {
         let Some((target, req)) = self.prepare(&call) else {
             return self.send_fallback(session, call).await;
         };
         let start = Instant::now();
-        let work = self.follow(session, target, req);
+        let mut head_at = None;
+        let work = self.follow(session, target, req, &mut head_at);
         let out = match with_deadline(&session.timer, start + call.timeout.min(MAX_TIMEOUT), work)
             .await
         {
@@ -170,7 +187,7 @@ impl Client {
                 ),
             }),
         };
-        (start.elapsed(), out)
+        (timing(start, head_at, &out), out)
     }
 
     /// `None` when the request has to go through reqwest.
@@ -228,7 +245,7 @@ impl Client {
             return None;
         }
         let full: Uri = url.as_str().parse().ok()?;
-        if self.proxies.intercept(&full).is_some() {
+        if (self.proxies.as_ref()).is_some_and(|p| p.intercept(&full).is_some()) {
             return None;
         }
         let host = url.host_str()?;
@@ -245,8 +262,12 @@ impl Client {
             Some(p) => format!("{host}:{p}"),
             None => host.to_string(),
         };
+        let connect_to = match self.hosts.get(host) {
+            Some(ip) => SocketAddr::new(*ip, url.port_or_known_default()?).to_string(),
+            None => authority.clone(),
+        };
         let mut target = Target {
-            origin: format!("{}://{authority}/", url.scheme()).parse().ok()?,
+            origin: format!("{}://{connect_to}/", url.scheme()).parse().ok()?,
             path: full.path_and_query()?.as_str().to_string(),
             pool_key: format!("{}://{authority}", url.scheme()).into(),
             host: authority,
@@ -263,10 +284,11 @@ impl Client {
         session: &Session,
         mut target: Arc<Target>,
         mut req: Outgoing,
+        head_at: &mut Option<Instant>,
     ) -> Result<Reply, Failure> {
         let mut redirects = 0;
         loop {
-            let reply = self.exchange(session, &target, &req).await?;
+            let reply = self.exchange(session, &target, &req, head_at).await?;
             let Some(next) = redirect_location(&reply, &target.url) else {
                 return Ok(reply);
             };
@@ -315,7 +337,7 @@ impl Client {
             }
             match self.target(next.clone()) {
                 Some(t) => target = t,
-                None => return self.hand_over(session, next, req).await,
+                None => return self.hand_over(session, next, req, head_at).await,
             }
         }
     }
@@ -331,14 +353,20 @@ impl Client {
         if let Some(c) = session.fallback.get() {
             return Ok(c);
         }
-        let client = reqwest::Client::builder()
+        let mut client = reqwest::Client::builder()
             .tcp_nodelay(true)
             .pool_idle_timeout(IDLE_TIMEOUT)
             .connect_timeout(self.connect_timeout)
             .tls_backend_preconfigured(ClientConfig::clone(self.tls(session)))
-            .user_agent(USER_AGENT)
-            .build()
-            .map_err(failure)?;
+            .user_agent(USER_AGENT);
+        if self.proxies.is_none() {
+            client = client.no_proxy();
+        }
+        for (host, ip) in &self.hosts {
+            // Port 0: keep the port of the URL.
+            client = client.resolve(host, SocketAddr::new(*ip, 0));
+        }
+        let client = client.build().map_err(failure)?;
         Ok(session.fallback.get_or_init(|| client))
     }
 
@@ -348,23 +376,30 @@ impl Client {
         session: &Session,
         url: Url,
         req: Outgoing,
+        head_at: &mut Option<Instant>,
     ) -> Result<Reply, Failure> {
         let client = self.fallback(session)?;
         let mut r = client.request(req.method, url).headers(req.headers);
         if let Some(b) = req.body {
             r = r.body(b);
         }
-        read_reqwest(r).await
+        read_reqwest(r, head_at).await
     }
 
     async fn send_fallback(
         &self,
         session: &Session,
         call: Call<'_>,
-    ) -> (Duration, Result<Reply, Failure>) {
+    ) -> (Timing, Result<Reply, Failure>) {
         let client = match self.fallback(session) {
             Ok(c) => c,
-            Err(e) => return (Duration::ZERO, Err(e)),
+            Err(e) => {
+                let never = Timing {
+                    total: Duration::ZERO,
+                    first_byte: None,
+                };
+                return (never, Err(e));
+            }
         };
         let mut req = client.request(call.method, call.url).timeout(call.timeout);
         for (k, v) in call.headers {
@@ -374,8 +409,9 @@ impl Client {
             req = req.body(b);
         }
         let start = Instant::now();
-        let out = read_reqwest(req).await;
-        (start.elapsed(), out)
+        let mut head_at = None;
+        let out = read_reqwest(req, &mut head_at).await;
+        (timing(start, head_at, &out), out)
     }
 
     /// One request and its complete response, without redirects.
@@ -384,7 +420,10 @@ impl Client {
         session: &Session,
         target: &Target,
         req: &Outgoing,
+        head_at: &mut Option<Instant>,
     ) -> Result<Reply, Failure> {
+        // Only the last response of a redirect chain counts.
+        *head_at = None;
         let mut conn = match session.checkout(&target.pool_key) {
             Some(c) => c,
             None => self.connect(session, target).await?,
@@ -398,7 +437,7 @@ impl Client {
         };
         let body = req.body.as_deref().unwrap_or_default();
         let (reply, reusable) = conn
-            .exchange(head, body, req.method == Method::HEAD)
+            .exchange(head, body, req.method == Method::HEAD, head_at)
             .await
             .map_err(|e| {
                 let (kind, what) = if e.in_body {
@@ -544,6 +583,7 @@ impl Conn {
         head: &[u8],
         body: &[u8],
         head_request: bool,
+        head_at: &mut Option<Instant>,
     ) -> Result<(Reply, bool), Broken> {
         let mut out = [IoSlice::new(head), IoSlice::new(body)];
         let mut out = &mut out[..];
@@ -576,7 +616,12 @@ impl Conn {
             }
             match self.poll_receive(cx, &mut decoder) {
                 Poll::Ready(Ok(true)) => return Poll::Ready(Ok(())),
-                Poll::Ready(Ok(false)) => progress = true,
+                Poll::Ready(Ok(false)) => {
+                    progress = true;
+                    if head_at.is_none() && decoder.head_done() {
+                        *head_at = Some(Instant::now());
+                    }
+                }
                 Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
                 Poll::Pending => {}
             }
@@ -742,9 +787,26 @@ fn redirect_location(reply: &Reply, base: &Url) -> Option<Url> {
     base.join(std::str::from_utf8(loc).ok()?).ok()
 }
 
-async fn read_reqwest(req: reqwest::RequestBuilder) -> Result<Reply, Failure> {
+/// `head_at` is only set if the body arrived separately from the headers.
+fn timing(start: Instant, head_at: Option<Instant>, out: &Result<Reply, Failure>) -> Timing {
+    let total = start.elapsed();
+    Timing {
+        total,
+        first_byte: match head_at {
+            Some(t) => Some(t - start),
+            None => out.is_ok().then_some(total),
+        },
+    }
+}
+
+async fn read_reqwest(
+    req: reqwest::RequestBuilder,
+    head_at: &mut Option<Instant>,
+) -> Result<Reply, Failure> {
+    *head_at = None;
     let read = async {
         let mut resp = req.send().await?;
+        *head_at = Some(Instant::now());
         let status = resp.status().as_u16();
         let headers = std::mem::take(resp.headers_mut());
         Ok(Reply::from_parts(status, &headers, &resp.bytes().await?))

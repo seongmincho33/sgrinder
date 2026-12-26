@@ -159,7 +159,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
               disabled={!file.data || validate.isPending}
               onClick={() =>
                 file.data &&
-                validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env })
+                validate.mutate({ content: file.data.content, hosts: config.target_hosts, path: config.script_path, env: config.env, param: config.param })
               }
             >
               {validate.isPending ? tx('common.validating') : tx('testComposer.validateScript')}

@@ -71,6 +71,9 @@ pub struct Report {
     pub checks: BTreeMap<String, CheckSummary>,
     pub script_errors: BTreeMap<String, u64>,
     pub dropped_iterations: u64,
+    /// Requests cut off at the end before they had waited for the graceful-stop time.
+    /// They are in no other number; longer waits are errors of kind "no response".
+    pub unfinished_requests: u64,
     pub error_samples: Vec<ErrorSample>,
     pub timeline: Vec<Tick>,
 }
@@ -123,8 +126,8 @@ pub async fn run_with_intervals(
 
     let mut vusers = JoinSet::new();
     for i in 0..opts.vusers {
-        let offset = if opts.vusers > 1 && gate.is_none() {
-            opts.ramp_up.mul_f64(i as f64 / opts.vusers as f64)
+        let offset = if gate.is_none() {
+            opts.start_offset(i)
         } else {
             Duration::ZERO
         };
@@ -336,6 +339,7 @@ pub async fn run_with_intervals(
             .collect(),
         script_errors: total.script_errors.clone(),
         dropped_iterations: total.dropped_iterations,
+        unfinished_requests: total.unfinished_requests,
         error_samples: total.error_samples.clone(),
         timeline,
     })

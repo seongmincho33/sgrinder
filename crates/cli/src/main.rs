@@ -6,7 +6,8 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
-use sgrinder_engine::{parse_duration, run, script::read_options, Report, RunConfig, Tick};
+use sgrinder_engine::script::{read_options, NO_RESPONSE};
+use sgrinder_engine::{parse_duration, run, Report, RunConfig, Tick};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -379,6 +380,21 @@ fn print_report(r: &Report) {
         err_pct,
         bytes(t.bytes)
     );
+    if t.mttfb_ms > 0.0 {
+        println!("time to first byte {} on average", ms(t.mttfb_ms));
+    }
+    if let Some(n) = t.error_kinds.get(NO_RESPONSE) {
+        println!(
+            "{} requests got no response before the test ended (counted as errors)",
+            group(*n)
+        );
+    }
+    if r.unfinished_requests > 0 {
+        println!(
+            "{} requests were still in progress when the test was cut off (not counted)",
+            group(r.unfinished_requests)
+        );
+    }
     println!();
     println!(
         "{:<40} {:>10} {:>8} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",

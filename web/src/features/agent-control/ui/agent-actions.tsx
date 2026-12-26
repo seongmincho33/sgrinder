@@ -23,15 +23,12 @@ export function ApproveToggle({ id, approved, name }: { id: string; approved: bo
   )
 }
 
-/** 선택한 에이전트 중지 / 최신 버전으로 업데이트 */
+/** 선택한 에이전트 중지 */
 export function AgentBulkActions({ ids, single }: { ids: string[]; single?: boolean }) {
-  const { stop, update } = useAgentControl()
+  const { stop } = useAgentControl()
   const n = single ? '' : ids.length ? ` (${ids.length})` : ''
   return (
     <span className="toolbar">
-      <Button size="sm" disabled={!ids.length || update.isPending} onClick={() => update.mutate(ids)}>
-        {single ? tx('agentControl.updateToTheLatestVersion') : tx('agentControl.updateSelected', { n })}
-      </Button>
       <Button size="sm" disabled={!ids.length || stop.isPending} onClick={() => stop.mutate(ids)}>
         {single ? tx('agentControl.stopAgent') : tx('agentControl.stopSelected', { n })}
       </Button>

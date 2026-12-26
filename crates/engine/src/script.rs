@@ -15,7 +15,7 @@
 //! end
 //! ```
 
-use crate::http::{parse_method, Call, Client, Failure, Reply, Session};
+use crate::http::{parse_method, Call, Client, Failure, Reply, Session, Timing};
 use crate::options::{parse_duration, Options};
 use crate::stats::{ErrorSample, Recorder, Sample, BODY_LIMIT};
 use anyhow::{anyhow, Context, Result};
@@ -26,10 +26,11 @@ use mlua::{
     HookTriggers, IntoLuaMulti, LightUserData, Lua, LuaSerdeExt, MultiValue, Table, Value, VmState,
 };
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// What a script can read besides its own source: `env.NAME` values, data files for
 /// `data.csv` / `data.text` / `data.json`, and which values must never show up in
@@ -47,6 +48,11 @@ pub struct ScriptEnv {
     /// This process's slot among the agents of one test: (index, count). Lets
     /// `dataset:next()` hand out different rows on every agent.
     pub partition: (u64, u64),
+    /// Exposed to the script as the global string `param`.
+    pub param: String,
+    /// Host names pinned to an address, like lines in a hosts file. The Host header and
+    /// TLS server name stay the original name.
+    pub hosts: Vec<(String, IpAddr)>,
 }
 
 /// Longest `sleep` or request timeout a script can ask for (one day).
@@ -96,6 +102,8 @@ pub struct Shared {
     /// Set when no new iterations may start. Vusers check this before every iteration, so
     /// it is not a `CancellationToken`, whose check takes a lock shared by all of them.
     pub stopping: AtomicBool,
+    /// How long a request must have waited to count as failed when it is cut off.
+    graceful_stop: Duration,
     /// Set when the graceful-stop window is over; running Lua code is interrupted.
     pub hard_stop: AtomicBool,
     pub senv: ScriptEnv,
@@ -110,9 +118,10 @@ impl Shared {
     pub fn with_env(recorder: Arc<Recorder>, opts: &Options, senv: ScriptEnv) -> Result<Self> {
         Ok(Self {
             recorder,
-            client: Client::new(opts)?,
+            client: Client::new(opts, &senv.hosts)?,
             default_timeout: opts.timeout,
             stopping: AtomicBool::new(false),
+            graceful_stop: opts.graceful_stop,
             hard_stop: AtomicBool::new(false),
             senv,
             datasets: Mutex::new(HashMap::new()),
@@ -378,6 +387,7 @@ fn install_stub_api(lua: &Lua) -> mlua::Result<()> {
     mt.set("__index", lua.create_function(|_, _: MultiValue| Ok(""))?)?;
     env.set_metatable(Some(mt))?;
     g.set("env", env)?;
+    g.set("param", "")?;
     let data = lua.create_table()?;
     let empty_ds = lua.create_function(|lua, _: MultiValue| {
         let t = lua.create_table()?;
@@ -545,8 +555,8 @@ impl Vm {
         loop {
             yielded = match self.vuser.take_wait() {
                 Some(Wait::Http(req)) => {
-                    let (elapsed, outcome) = self.vuser.send(&req).await;
-                    co.resume(self.vuser.finish(&self.lua, &req, elapsed, &outcome)?)?
+                    let (time, outcome) = self.vuser.send(&req).await;
+                    co.resume(self.vuser.finish(&self.lua, &req, time, &outcome)?)?
                 }
                 Some(Wait::Sleep(d)) => {
                     tokio::time::sleep(d).await;
@@ -827,6 +837,7 @@ fn install_api(lua: &Lua, vuser: Arc<Vuser>) -> mlua::Result<mlua::Function> {
     mt.set("__index", env)?;
     ro.set_metatable(Some(mt))?;
     g.set("env", ro)?;
+    g.set("param", shared.senv.param.as_str())?;
 
     install_data(lua, shared.clone())?;
 
@@ -891,6 +902,56 @@ impl HttpRequest {
     }
 }
 
+/// Error kind of a request that was still waiting when the test cut it off.
+pub const NO_RESPONSE: &str = "no response";
+
+/// Records a request that is dropped before it completes, which happens when the
+/// graceful-stop window after the end of the test is over. Without this, a server that
+/// stops answering would vanish from the report and the test would look healthy.
+///
+/// A request that waited at least the graceful-stop time counts as failed, with the time
+/// it waited as its latency (the real one is longer). A shorter wait proves nothing
+/// about the server, so it is only counted as unfinished.
+struct CutOff<'a> {
+    armed: bool,
+    start: Instant,
+    vuser: &'a Vuser,
+    req: &'a HttpRequest,
+}
+
+impl Drop for CutOff<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let (vuser, req, waited) = (self.vuser, self.req, self.start.elapsed());
+        let sh = &*vuser.shared;
+        if sh.graceful_stop.is_zero() || waited < sh.graceful_stop {
+            sh.recorder.unfinished(vuser.id);
+            return;
+        }
+        sh.recorder
+            .error_sample(&req.name, NO_RESPONSE, || ErrorSample {
+                detail: format!(
+                    "still waiting after {:.1} s when the test ended",
+                    waited.as_secs_f64()
+                ),
+                ..vuser.sample(req, 0, NO_RESPONSE, waited)
+            });
+        sh.recorder.request(
+            vuser.id,
+            Sample {
+                name: &req.name,
+                latency_us: waited.as_micros() as u64,
+                ttfb_us: None,
+                status: 0,
+                bytes: 0,
+                error: Some(NO_RESPONSE),
+            },
+        );
+    }
+}
+
 impl Vuser {
     fn take_wait(&self) -> Option<Wait> {
         let mut w = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
@@ -901,7 +962,7 @@ impl Vuser {
         *self.waiting.lock().unwrap_or_else(|p| p.into_inner()) = Some(w);
     }
 
-    async fn send(&self, req: &HttpRequest) -> (Duration, Result<Reply, Failure>) {
+    async fn send(&self, req: &HttpRequest) -> (Timing, Result<Reply, Failure>) {
         let call = Call {
             method: req.verb.clone(),
             url: &req.url,
@@ -909,7 +970,44 @@ impl Vuser {
             body: req.body.clone(),
             timeout: req.timeout,
         };
-        self.shared.client.send(&self.http, call).await
+        let mut cut_off = CutOff {
+            armed: true,
+            start: Instant::now(),
+            vuser: self,
+            req,
+        };
+        let out = self.shared.client.send(&self.http, call).await;
+        cut_off.armed = false;
+        out
+    }
+
+    /// Everything an error sample needs except what the response adds.
+    fn sample(
+        &self,
+        req: &HttpRequest,
+        status: u16,
+        error: &str,
+        duration: Duration,
+    ) -> ErrorSample {
+        let senv = &self.shared.senv;
+        ErrorSample {
+            at_unix_ms: now_unix_ms(),
+            vu: self.id,
+            name: req.name.clone(),
+            method: req.method.to_ascii_uppercase(),
+            url: senv.mask(&req.url),
+            status,
+            error: error.to_string(),
+            duration_ms: duration.as_secs_f64() * 1000.0,
+            request_headers: mask_headers(senv, &req.headers),
+            request_body: req
+                .body
+                .as_deref()
+                .map(|b| clip_body(senv, b))
+                .unwrap_or_default(),
+            request_bytes: req.body.as_ref().map_or(0, |b| b.len() as u64),
+            ..Default::default()
+        }
     }
 
     /// Records the outcome and prepares the result for the script.
@@ -917,31 +1015,13 @@ impl Vuser {
         &self,
         lua: &Lua,
         req: &HttpRequest,
-        elapsed: Duration,
+        time: Timing,
         outcome: &'a Result<Reply, Failure>,
     ) -> mlua::Result<HttpResult<'a>> {
         let sh = &*self.shared;
-        let latency_us = elapsed.as_micros() as u64;
-        let duration_ms = elapsed.as_secs_f64() * 1000.0;
-        // Everything an error sample needs except what the response adds.
-        let sample = |status, error: &str| ErrorSample {
-            at_unix_ms: now_unix_ms(),
-            vu: self.id,
-            name: req.name.clone(),
-            method: req.method.to_ascii_uppercase(),
-            url: sh.senv.mask(&req.url),
-            status,
-            error: error.to_string(),
-            duration_ms,
-            request_headers: mask_headers(&sh.senv, &req.headers),
-            request_body: req
-                .body
-                .as_deref()
-                .map(|b| clip_body(&sh.senv, b))
-                .unwrap_or_default(),
-            request_bytes: req.body.as_ref().map_or(0, |b| b.len() as u64),
-            ..Default::default()
-        };
+        let latency_us = time.total.as_micros() as u64;
+        let ttfb_us = time.first_byte.map(|t| t.as_micros() as u64);
+        let duration_ms = time.total.as_secs_f64() * 1000.0;
 
         match outcome {
             Ok(reply) => {
@@ -952,7 +1032,7 @@ impl Vuser {
                         response_headers: mask_headers(&sh.senv, &header_pairs(reply)),
                         response_body: clip_body(&sh.senv, body),
                         response_bytes: body.len() as u64,
-                        ..sample(status, error)
+                        ..self.sample(req, status, error, time.total)
                     });
                 }
                 sh.recorder.request(
@@ -960,6 +1040,7 @@ impl Vuser {
                     Sample {
                         name: &req.name,
                         latency_us,
+                        ttfb_us,
                         status,
                         bytes: body.len() as u64,
                         error: error.as_deref(),
@@ -976,13 +1057,14 @@ impl Vuser {
             Err(e) => {
                 sh.recorder.error_sample(&req.name, e.kind, || ErrorSample {
                     detail: sh.senv.mask(&e.detail),
-                    ..sample(0, e.kind)
+                    ..self.sample(req, 0, e.kind, time.total)
                 });
                 sh.recorder.request(
                     self.id,
                     Sample {
                         name: &req.name,
                         latency_us,
+                        ttfb_us,
                         status: 0,
                         bytes: 0,
                         error: Some(e.kind),
