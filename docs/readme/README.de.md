@@ -13,24 +13,27 @@ sgrinder ist ein in Rust geschriebenes Werkzeug für Lasttests. Sie schreiben Te
 ## Warum sgrinder
 
 - **Genau.** In unseren Tests stimmten alle von sgrinder gemeldeten Anfragen und Fehler mit der Zählung des Zielservers überein. Die Latenz lag nur etwa 0,3 ms über der eigenen Messung des Servers, selbst bei 400 virtuellen Nutzern ohne Pause.
-- **Sparsam.** 100 virtuelle Nutzer mit voller Geschwindigkeit auf einem Kern brauchten 26 MB Arbeitsspeicher. Es gibt keine JVM, die installiert oder abgestimmt werden muss.
+- **Sparsam.** 100 virtuelle Nutzer mit voller Geschwindigkeit auf einem Kern brauchten 22 MB Arbeitsspeicher. Es gibt keine JVM, die installiert oder abgestimmt werden muss.
 - **Tests enden immer.** Weder ein Server, der nicht antwortet, noch ein Skript in einer Endlosschleife kann einen Test offen halten. Verliert ein Agent die Verbindung zum Controller, sendet er keine Last mehr.
 - **Fehler zeigen sich früh und deutlich.** Schlägt die Vorbereitung eines Tests immer wieder fehl, stoppt er sofort. Verbindungsfehler, Zeitüberschreitungen, HTTP-Fehler und Skriptfehler werden getrennt gezählt.
 - **Echte Perzentile.** Die Agenten senden vollständige Histogramme, die der Controller zusammenführt. p95 und p99 sind also nie Durchschnitte von Durchschnitten.
 
 ## Vergleich mit anderen Werkzeugen
 
-Am 2026-12-18 haben wir mit fünf Werkzeugen dasselbe Szenario auf derselben Maschine mit 4 Kernen ausgeführt. Bei Anfragen pro Sekunde ist mehr besser, bei p99 gewinnt der Wert, der dem wahren am nächsten kommt, und sonst ist weniger besser.
+Am 2026-12-26 haben wir mit sgrinder und [Gatling](https://gatling.io) dieselben Szenarien auf derselben Maschine mit 4 Kernen ausgeführt. Beide öffneten eine Verbindung pro virtuellem Nutzer.
 
-| | sgrinder | Gatling | k6 | JMeter | Locust |
-|---|---|---|---|---|---|
-| p99-Latenz bei 400 Nutzern (wahrer Wert: 100 ms) | **100,35 ms** | 103 ms | 115,16 ms | 104 ms | **100 ms** |
-| CPU-Zeit, 2.000 Nutzer für 60 s | **13,3 s** | 18,7 s | 19,9 s | 28,5 s | 19,4 s |
-| Arbeitsspeicher, 100 Nutzer mit voller Geschwindigkeit | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
-| Anfragen pro Sekunde auf einem Kern | 24.345 | **60.819** | 12.627 | 12.636 | 8.920 |
-| Arbeitsspeicher, 10.000 Nutzer | 1.609 MB | **429 MB** | 2.586 MB | 2.196 MB | 445 MB |
+| | sgrinder | Gatling |
+|---|---|---|
+| p99-Latenz bei 400 Nutzern (eigene Messung des Servers: 100,01 ms) | **100,22 ms** | 101 ms |
+| CPU-Zeit, 2.000 Nutzer für 60 s | **5,6 s** | 19,3 s |
+| Arbeitsspeicher, 2.000 Nutzer | **141 MB** | 244 MB |
+| CPU-Zeit, 10.000 Nutzer für 60 s | **25 s** | 41 s |
+| Arbeitsspeicher, 10.000 Nutzer | 594 MB | **386 MB** |
+| Anfragen pro Sekunde auf einem Kern, nach dem Aufwärmen | 75.361 | 76.613 |
 
-Gatling liegt beim Durchsatz pro Kern und beim Arbeitsspeicher mit 10.000 Nutzern vorn. Die Zahlen gelten für den sgrinder-Commit `f27a022`. Seitdem ist der Speicherbedarf bei 10.000 Nutzern auf etwa die Hälfte gesunken, und wir arbeiten weiter an der Engine. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
+Beim maximalen Durchsatz pro Kern herrscht Gleichstand: Der Unterschied liegt innerhalb der Messgenauigkeit. Wenn Nutzer wie echte Menschen zwischen den Anfragen pausieren, braucht sgrinder weniger CPU. Gatling braucht bei 10.000 Nutzern weniger Arbeitsspeicher.
+
+Die Zahlen gelten für den sgrinder-Commit `2d35631`, gebaut wie das Docker-Image. Mit einem einfachen `cargo build --release` ist der maximale Durchsatz etwa 10 % niedriger. Eine ältere Version haben wir auch mit k6, JMeter und Locust verglichen. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
 
 ## Schnellstart
 
