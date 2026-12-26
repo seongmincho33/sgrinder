@@ -15,16 +15,19 @@
 //! end
 //! ```
 
+use crate::http::{parse_method, Call, Client, Failure, Reply, Session, Timing};
 use crate::options::{parse_duration, Options};
 use crate::stats::{ErrorSample, Recorder, Sample, BODY_LIMIT};
 use anyhow::{anyhow, Context, Result};
+use bstr::BStr;
 use bytes::Bytes;
+use hyper::Method;
 use mlua::{
-    chunk::ChunkMode, HookTriggers, Lua, LuaOptions, LuaSerdeExt, MultiValue, StdLib, Table, Value,
-    VmState,
+    chunk::ChunkMode, HookTriggers, IntoLuaMulti, LightUserData, Lua, LuaOptions, LuaSerdeExt,
+    MultiValue, StdLib, Table, Value, VmState,
 };
 use std::collections::{BTreeMap, HashMap};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -53,6 +56,8 @@ pub struct ScriptEnv {
     pub hosts: Vec<(String, IpAddr)>,
 }
 
+/// Longest `sleep` or request timeout a script can ask for (one day).
+const MAX_WAIT_SECS: f64 = 86_400.0;
 const MASK: &str = "••••";
 
 impl ScriptEnv {
@@ -93,8 +98,11 @@ pub struct Dataset {
 /// State shared by every vuser in one process.
 pub struct Shared {
     pub recorder: Arc<Recorder>,
-    pub client: reqwest::Client,
+    pub client: Client,
     pub default_timeout: Duration,
+    /// Set when no new iterations may start. Vusers check this before every iteration, so
+    /// it is not a `CancellationToken`, whose check takes a lock shared by all of them.
+    pub stopping: AtomicBool,
     /// How long a request must have waited to count as failed when it is cut off.
     graceful_stop: Duration,
     /// Set when the graceful-stop window is over; running Lua code is interrupted.
@@ -109,26 +117,11 @@ impl Shared {
     }
 
     pub fn with_env(recorder: Arc<Recorder>, opts: &Options, senv: ScriptEnv) -> Result<Self> {
-        let mut client = reqwest::Client::builder()
-            .tcp_nodelay(true)
-            .pool_max_idle_per_host(opts.vusers.min(100_000) as usize)
-            .pool_idle_timeout(Duration::from_secs(90))
-            .connect_timeout(opts.timeout.min(Duration::from_secs(10)))
-            .tls_danger_accept_invalid_certs(opts.insecure)
-            .user_agent(concat!("sgrinder/", env!("CARGO_PKG_VERSION")));
-        if !senv.hosts.is_empty() {
-            // A proxy would resolve the name itself and undo the pin.
-            client = client.no_proxy();
-        }
-        for (host, ip) in &senv.hosts {
-            // Port 0: keep the port of the URL.
-            client = client.resolve(&host.to_ascii_lowercase(), SocketAddr::new(*ip, 0));
-        }
-        let client = client.build().context("failed to build HTTP client")?;
         Ok(Self {
             recorder,
-            client,
+            client: Client::new(opts, &senv.hosts)?,
             default_timeout: opts.timeout,
+            stopping: AtomicBool::new(false),
             graceful_stop: opts.graceful_stop,
             hard_stop: AtomicBool::new(false),
             senv,
@@ -261,14 +254,9 @@ fn is_sensitive_header(name: &str) -> bool {
 }
 
 /// Owned name/value pairs, only built for the rare error sample.
-fn header_pairs(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
-    h.iter()
-        .map(|(k, v)| {
-            (
-                k.as_str().to_string(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
+fn header_pairs(r: &Reply) -> Vec<(String, String)> {
+    r.headers()
+        .map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v).into_owned()))
         .collect()
 }
 
@@ -289,6 +277,38 @@ fn clip_body(senv: &ScriptEnv, b: &[u8]) -> String {
     let cut = &b[..b.len().min(BODY_LIMIT)];
     senv.mask(&String::from_utf8_lossy(cut))
 }
+
+/// What the API functions of one vuser need.
+struct Vuser {
+    id: u64,
+    shared: Arc<Shared>,
+    http: Session,
+    /// The operation the script is waiting for, see [`Vm::drive`].
+    waiting: Mutex<Option<Wait>>,
+}
+
+/// Something that takes time. The script's coroutine yields until it is done.
+enum Wait {
+    Http(HttpRequest),
+    Sleep(Duration),
+}
+
+struct HttpRequest {
+    /// As written in the script; `verb` is the parsed form.
+    method: String,
+    verb: Method,
+    url: String,
+    name: String,
+    headers: Vec<(String, String)>,
+    // `Bytes` lets an error sample keep the body without a second copy.
+    body: Option<Bytes>,
+    timeout: Duration,
+    discard_body: bool,
+}
+
+/// What an HTTP call hands back to the script, in the order `send` in [`API`] takes it:
+/// duration_ms, status, headers, body, size, error.
+type HttpResult<'a> = (f64, u16, Table, Option<&'a BStr>, usize, Option<String>);
 
 /// A Lua VM that cannot start programs, open files or load native code. Scripts reach the
 /// outside world only through the API installed on top of it (`http`, `data`, `env`).
@@ -544,15 +564,175 @@ fn percent_encode(bytes: &[u8]) -> String {
 
 /// A ready-to-run vuser VM.
 pub struct Vm {
-    pub lua: Lua,
-    pub vu: Table,
-    pub init: Option<mlua::Function>,
-    pub run: mlua::Function,
+    lua: Lua,
+    vuser: Arc<Vuser>,
+    vu: Table,
+    init: Option<mlua::Function>,
+    run: mlua::Function,
+    /// `iterate` in [`API`].
+    iterate: mlua::Function,
+    /// The coroutine that ran the previous iteration, waiting to run the next one.
+    coroutine: Option<mlua::Thread>,
 }
+
+/// What a coroutine yields when it has something to wait for, and when an iteration is
+/// over. Only the addresses matter; scripts cannot create these values, so they cannot
+/// fake them.
+fn signals() -> [LightUserData; 2] {
+    static SIGNALS: [u8; 2] = [0; 2];
+    [0, 1].map(|i| LightUserData(std::ptr::from_ref(&SIGNALS[i]).cast_mut().cast()))
+}
+
+impl Vm {
+    /// Calls the script's `init(vu)`, if it has one.
+    pub async fn init(&mut self) -> mlua::Result<()> {
+        let Some(init) = &self.init else {
+            return Ok(());
+        };
+        let co = self.lua.create_thread(self.iterate.clone())?;
+        self.drive(&co, (init, &self.vu, 0)).await
+    }
+
+    /// Calls the script's `run(vu)`.
+    pub async fn run(&mut self, iteration: u64) -> mlua::Result<()> {
+        // Taken out, so a coroutine that failed or was abandoned is never used again.
+        let co = match self.coroutine.take() {
+            Some(co) => {
+                self.drive(&co, iteration).await?;
+                co
+            }
+            None => {
+                let co = self.lua.create_thread(self.iterate.clone())?;
+                self.drive(&co, (&self.run, &self.vu, iteration)).await?;
+                co
+            }
+        };
+        self.coroutine = Some(co);
+        Ok(())
+    }
+
+    /// Resumes the coroutine until the iteration is over. When the script does something
+    /// that takes time, the API function stores it in `waiting` and yields; it is carried
+    /// out here and the coroutine is resumed with the result. Lua is therefore entered
+    /// only when there is something for the script to do, not on every wake-up of the
+    /// task.
+    async fn drive(&self, co: &mlua::Thread, args: impl IntoLuaMulti) -> mlua::Result<()> {
+        let [_, done] = signals();
+        self.vuser.take_wait();
+        let mut yielded: Value = co.resume(args)?;
+        loop {
+            yielded = match self.vuser.take_wait() {
+                Some(Wait::Http(req)) => {
+                    let (time, outcome) = self.vuser.send(&req).await;
+                    co.resume(self.vuser.finish(&self.lua, &req, time, &outcome)?)?
+                }
+                Some(Wait::Sleep(d)) => {
+                    tokio::time::sleep(d).await;
+                    co.resume(())?
+                }
+                None if matches!(yielded, Value::LightUserData(p) if p == done) => {
+                    return Ok(());
+                }
+                // The script itself called `coroutine.yield()` outside of any coroutine
+                // of its own: let other vusers run, then go on.
+                None => {
+                    tokio::task::yield_now().await;
+                    co.resume(())?
+                }
+            };
+        }
+    }
+}
+
+/// The Lua side of the API functions that wait. They run in the script's coroutine:
+/// `http_start` and `sleep_start` check the arguments and note what to wait for, then
+/// `yield` hands control to [`Vm::drive`].
+///
+/// A script may call these functions inside a coroutine of its own. The yield then
+/// arrives at the script's `coroutine.resume`, so `resume` and `wrap` are replaced with
+/// versions that pass it on to the vuser's coroutine.
+const API: &str = r#"
+local http_start, sleep_start, WAIT, DONE = ...
+local yield, resume, create = coroutine.yield, coroutine.resume, coroutine.create
+local error, type, pack, unpack = error, type, table.pack, table.unpack
+
+local function send(method, url, body, opts)
+  local name
+  if opts == nil then
+    name = http_start(url, body, method)
+  elseif type(opts) == "table" then
+    name = opts.name
+    -- Returns the name in use, or nothing if that is the string passed in.
+    name = http_start(url, body, method, name, opts.timeout, opts.discard_body, opts.headers) or name
+  else
+    error("http: options must be a table, got " .. type(opts), 3)
+  end
+  local ms, status, headers, body, size, err = yield(WAIT)
+  return {
+    status = status, ok = status ~= 0 and status < 400, body = body, headers = headers,
+    duration_ms = ms, size = size, error = err, name = name, method = method, url = url,
+  }
+end
+
+http = {
+  get = function(url, opts) return (send("GET", url, nil, opts)) end,
+  head = function(url, opts) return (send("HEAD", url, nil, opts)) end,
+  delete = function(url, opts) return (send("DELETE", url, nil, opts)) end,
+  post = function(url, body, opts) return (send("POST", url, body, opts)) end,
+  put = function(url, body, opts) return (send("PUT", url, body, opts)) end,
+  patch = function(url, body, opts) return (send("PATCH", url, body, opts)) end,
+  -- http.request{ method=, url=, body=, headers=, name=, timeout=, discard_body= }
+  request = function(t)
+    if type(t) ~= "table" then error("http.request: expected a table", 2) end
+    if t.url == nil then error("http.request: `url` is required", 2) end
+    return (send(t.method or "GET", t.url, t.body, t))
+  end,
+}
+
+function sleep(seconds)
+  sleep_start(seconds)
+  yield(WAIT)
+end
+
+local function pass_on(co, ok, first, ...)
+  if ok and first == WAIT then
+    return pass_on(co, resume(co, yield(WAIT)))
+  end
+  return ok, first, ...
+end
+
+function coroutine.resume(co, ...)
+  return pass_on(co, resume(co, ...))
+end
+
+function coroutine.wrap(f)
+  local co = create(f)
+  return function(...)
+    local r = pack(pass_on(co, resume(co, ...)))
+    if not r[1] then error(r[2], 2) end
+    return unpack(r, 2, r.n)
+  end
+end
+
+-- The body of a vuser's coroutine: one iteration per resume.
+return function(f, vu, iteration)
+  while true do
+    vu.iteration = iteration
+    f(vu)
+    iteration = yield(DONE)
+  end
+end
+"#;
 
 pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -> Result<Vm> {
     let lua = sandboxed_lua()?;
-    install_api(&lua, shared.clone(), vu_id)?;
+    let vuser = Arc::new(Vuser {
+        id: vu_id,
+        shared: shared.clone(),
+        http: Session::default(),
+        waiting: Mutex::new(None),
+    });
+    let iterate = install_api(&lua, vuser.clone())?;
 
     // Lets a hard stop interrupt scripts stuck in a tight loop.
     let sh = shared.clone();
@@ -575,7 +755,7 @@ pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -
     // Every request leaves short-lived garbage (response table, body string). The default
     // incremental GC lets each VM's heap grow to twice its live size before collecting,
     // which at 10k vusers was ~800 MB of garbage; generational mode cut peak RSS by ~40%.
-    // Switched only after the script has loaded: set right after `Lua::new()` it had no
+    // Switched only after the script has loaded: set right after creating the VM it had no
     // measurable effect on peak RSS.
     lua.gc_set_mode(mlua::prelude::LuaGcMode::Generational(
         mlua::prelude::LuaGcGenParams::default(),
@@ -587,57 +767,67 @@ pub fn new_vm(source: &str, chunk_name: &str, shared: Arc<Shared>, vu_id: u64) -
     let init: Option<mlua::Function> = g.get("init")?;
     let vu = lua.create_table()?;
     vu.set("id", vu_id)?;
-    vu.set("iteration", 0)?;
-    Ok(Vm { lua, vu, init, run })
+    Ok(Vm {
+        lua,
+        vuser,
+        vu,
+        init,
+        run,
+        iterate,
+        coroutine: None,
+    })
 }
 
-fn install_api(lua: &Lua, shared: Arc<Shared>, vu_id: u64) -> mlua::Result<()> {
+/// Installs the API and returns the function that runs iterations.
+fn install_api(lua: &Lua, vuser: Arc<Vuser>) -> mlua::Result<mlua::Function> {
     let g = lua.globals();
-    let http = lua.create_table()?;
+    let shared = vuser.shared.clone();
+    let vu_id = vuser.id;
 
-    // http.request{ method=, url=, body=, headers=, name=, timeout=, discard_body= }
-    let sh = shared.clone();
-    let request = lua.create_async_function(move |lua, t: Table| {
-        let sh = sh.clone();
-        async move {
-            let method: String = t
-                .get::<Option<String>>("method")?
-                .unwrap_or_else(|| "GET".into());
-            let url: String = t
-                .get::<Option<String>>("url")?
-                .ok_or_else(|| mlua::Error::runtime("http.request: `url` is required"))?;
-            let body: Option<mlua::LuaString> = t.get("body")?;
-            let opts: Table = t.clone();
-            do_request(&lua, &sh, vu_id, &method, &url, body, Some(opts)).await
-        }
-    })?;
-    http.set("request", request)?;
-
-    for (fname, method, has_body) in [
-        ("get", "GET", false),
-        ("head", "HEAD", false),
-        ("delete", "DELETE", false),
-        ("post", "POST", true),
-        ("put", "PUT", true),
-        ("patch", "PATCH", true),
-    ] {
-        let sh = shared.clone();
-        let f = if has_body {
-            lua.create_async_function(
-                move |lua, (url, body, opts): (String, Option<mlua::LuaString>, Option<Table>)| {
-                    let sh = sh.clone();
-                    async move { do_request(&lua, &sh, vu_id, method, &url, body, opts).await }
+    let vu = vuser.clone();
+    let http_start = lua.create_function(
+        move |lua,
+              (url, body, method, name, timeout, discard_body, headers): (
+            String,
+            Option<mlua::LuaString>,
+            String,
+            Value,
+            Value,
+            Option<bool>,
+            Value,
+        )| {
+            let named = name.is_string();
+            let req = HttpRequest::new(
+                method,
+                url,
+                body,
+                HttpOptions {
+                    name: option(lua, "name", name)?,
+                    timeout: option(lua, "timeout", timeout)?,
+                    discard_body: discard_body.unwrap_or(false),
+                    headers: option(lua, "headers", headers)?,
                 },
-            )?
-        } else {
-            lua.create_async_function(move |lua, (url, opts): (String, Option<Table>)| {
-                let sh = sh.clone();
-                async move { do_request(&lua, &sh, vu_id, method, &url, None, opts).await }
-            })?
-        };
-        http.set(fname, f)?;
-    }
-    g.set("http", http)?;
+                vu.shared.default_timeout,
+            )?;
+            // The script already has the string it passed in.
+            let name = (!named).then(|| req.name.clone());
+            vu.wait_for(Wait::Http(req));
+            Ok(name)
+        },
+    )?;
+    // sleep(seconds)
+    let sleep_start = lua.create_function(move |_, secs: f64| {
+        let secs = if secs.is_finite() { secs } else { 0.0 };
+        vuser.wait_for(Wait::Sleep(Duration::from_secs_f64(
+            secs.clamp(0.0, MAX_WAIT_SECS),
+        )));
+        Ok(())
+    })?;
+    let [wait, done] = signals();
+    let iterate =
+        lua.load(API)
+            .set_name("=sgrinder")
+            .call((http_start, sleep_start, wait, done))?;
 
     // check(condition, name, res?) -> condition as boolean. When it fails and the
     // response is given, the response is kept as an error sample.
@@ -720,19 +910,8 @@ fn install_api(lua: &Lua, shared: Arc<Shared>, vu_id: u64) -> mlua::Result<()> {
 
     install_data(lua, shared.clone())?;
 
-    // sleep(seconds)
-    g.set(
-        "sleep",
-        lua.create_async_function(|_, secs: f64| async move {
-            if secs.is_finite() && secs > 0.0 {
-                tokio::time::sleep(Duration::from_secs_f64(secs.min(86_400.0))).await;
-            }
-            Ok(())
-        })?,
-    )?;
-
     install_json(lua)?;
-    Ok(())
+    Ok(iterate)
 }
 
 /// Request name used in reports when the script does not give one: method + URL without query.
@@ -741,32 +920,55 @@ fn default_name(method: &str, url: &str) -> String {
     format!("{method} {base}")
 }
 
-fn classify(e: &reqwest::Error) -> &'static str {
-    if e.is_timeout() {
-        "timeout"
-    } else if e.is_connect() {
-        "connection failed"
-    } else if e.is_builder() {
-        "invalid request"
-    } else if e.is_body() || e.is_decode() {
-        "response body error"
-    } else if e.is_redirect() {
-        "redirect error"
-    } else {
-        "request error"
+/// Converts an entry of the options table, naming it if it has the wrong type.
+fn option<T: mlua::FromLua>(lua: &Lua, key: &str, v: Value) -> mlua::Result<Option<T>> {
+    if v.is_nil() {
+        return Ok(None);
     }
+    T::from_lua(v, lua)
+        .map(Some)
+        .map_err(|e| mlua::Error::runtime(format!("http option `{key}`: {e}")))
 }
 
-/// Error detail including the source chain, for the script.
-fn describe(e: &reqwest::Error) -> String {
-    let mut s = e.to_string();
-    let mut src = std::error::Error::source(e);
-    while let Some(c) = src {
-        s.push_str(": ");
-        s.push_str(&c.to_string());
-        src = c.source();
+struct HttpOptions {
+    name: Option<String>,
+    timeout: Option<f64>,
+    discard_body: bool,
+    headers: Option<Table>,
+}
+
+impl HttpRequest {
+    fn new(
+        method: String,
+        url: String,
+        body: Option<mlua::LuaString>,
+        opts: HttpOptions,
+        default_timeout: Duration,
+    ) -> mlua::Result<Self> {
+        let verb = parse_method(&method)
+            .ok_or_else(|| mlua::Error::runtime(format!("invalid HTTP method `{method}`")))?;
+        let mut headers: Vec<(String, String)> = Vec::new();
+        if let Some(h) = opts.headers {
+            for p in h.pairs::<String, String>() {
+                headers.push(p?);
+            }
+        }
+        Ok(Self {
+            verb,
+            name: opts.name.unwrap_or_else(|| default_name(&method, &url)),
+            headers,
+            body: body.map(|b| Bytes::from(b.as_bytes().to_vec())),
+            timeout: match opts.timeout {
+                Some(t) if t.is_finite() && t > 0.0 => {
+                    Duration::from_secs_f64(t.min(MAX_WAIT_SECS))
+                }
+                _ => default_timeout,
+            },
+            discard_body: opts.discard_body,
+            method,
+            url,
+        })
     }
-    s
 }
 
 /// Error kind of a request that was still waiting when the test cut it off.
@@ -782,13 +984,8 @@ pub const NO_RESPONSE: &str = "no response";
 struct CutOff<'a> {
     armed: bool,
     start: Instant,
-    sh: &'a Shared,
-    vu_id: u64,
-    name: &'a str,
-    method: &'a str,
-    url: &'a str,
-    headers: &'a [(String, String)],
-    body: Option<&'a Bytes>,
+    vuser: &'a Vuser,
+    req: &'a HttpRequest,
 }
 
 impl Drop for CutOff<'_> {
@@ -796,36 +993,24 @@ impl Drop for CutOff<'_> {
         if !self.armed {
             return;
         }
-        let (sh, waited) = (self.sh, self.start.elapsed());
+        let (vuser, req, waited) = (self.vuser, self.req, self.start.elapsed());
+        let sh = &*vuser.shared;
         if sh.graceful_stop.is_zero() || waited < sh.graceful_stop {
-            sh.recorder.unfinished(self.vu_id);
+            sh.recorder.unfinished(vuser.id);
             return;
         }
         sh.recorder
-            .error_sample(self.name, NO_RESPONSE, || ErrorSample {
-                at_unix_ms: now_unix_ms(),
-                vu: self.vu_id,
-                name: self.name.to_string(),
-                method: self.method.to_ascii_uppercase(),
-                url: sh.senv.mask(self.url),
-                error: NO_RESPONSE.to_string(),
+            .error_sample(&req.name, NO_RESPONSE, || ErrorSample {
                 detail: format!(
                     "still waiting after {:.1} s when the test ended",
                     waited.as_secs_f64()
                 ),
-                duration_ms: waited.as_secs_f64() * 1000.0,
-                request_headers: mask_headers(&sh.senv, self.headers),
-                request_body: self
-                    .body
-                    .map(|b| clip_body(&sh.senv, b))
-                    .unwrap_or_default(),
-                request_bytes: self.body.map_or(0, |b| b.len() as u64),
-                ..Default::default()
+                ..vuser.sample(req, 0, NO_RESPONSE, waited)
             });
         sh.recorder.request(
-            self.vu_id,
+            vuser.id,
             Sample {
-                name: self.name,
+                name: &req.name,
                 latency_us: waited.as_micros() as u64,
                 ttfb_us: None,
                 status: 0,
@@ -836,169 +1021,130 @@ impl Drop for CutOff<'_> {
     }
 }
 
-async fn do_request(
-    lua: &Lua,
-    sh: &Shared,
-    vu_id: u64,
-    method: &str,
-    url: &str,
-    body: Option<mlua::LuaString>,
-    opts: Option<Table>,
-) -> mlua::Result<Table> {
-    let mut name: Option<String> = None;
-    let mut timeout = sh.default_timeout;
-    let mut discard_body = false;
-    let mut headers: Vec<(String, String)> = Vec::new();
-    if let Some(o) = &opts {
-        name = o.get("name")?;
-        if let Some(t) = o.get::<Option<f64>>("timeout")? {
-            if t.is_finite() && t > 0.0 {
-                timeout = Duration::from_secs_f64(t);
-            }
+impl Vuser {
+    fn take_wait(&self) -> Option<Wait> {
+        let mut w = self.waiting.lock().unwrap_or_else(|p| p.into_inner());
+        w.take()
+    }
+
+    fn wait_for(&self, w: Wait) {
+        *self.waiting.lock().unwrap_or_else(|p| p.into_inner()) = Some(w);
+    }
+
+    async fn send(&self, req: &HttpRequest) -> (Timing, Result<Reply, Failure>) {
+        let call = Call {
+            method: req.verb.clone(),
+            url: &req.url,
+            headers: &req.headers,
+            body: req.body.clone(),
+            timeout: req.timeout,
+        };
+        let mut cut_off = CutOff {
+            armed: true,
+            start: Instant::now(),
+            vuser: self,
+            req,
+        };
+        let out = self.shared.client.send(&self.http, call).await;
+        cut_off.armed = false;
+        out
+    }
+
+    /// Everything an error sample needs except what the response adds.
+    fn sample(
+        &self,
+        req: &HttpRequest,
+        status: u16,
+        error: &str,
+        duration: Duration,
+    ) -> ErrorSample {
+        let senv = &self.shared.senv;
+        ErrorSample {
+            at_unix_ms: now_unix_ms(),
+            vu: self.id,
+            name: req.name.clone(),
+            method: req.method.to_ascii_uppercase(),
+            url: senv.mask(&req.url),
+            status,
+            error: error.to_string(),
+            duration_ms: duration.as_secs_f64() * 1000.0,
+            request_headers: mask_headers(senv, &req.headers),
+            request_body: req
+                .body
+                .as_deref()
+                .map(|b| clip_body(senv, b))
+                .unwrap_or_default(),
+            request_bytes: req.body.as_ref().map_or(0, |b| b.len() as u64),
+            ..Default::default()
         }
-        discard_body = o.get::<Option<bool>>("discard_body")?.unwrap_or(false);
-        if let Some(h) = o.get::<Option<Table>>("headers")? {
-            for p in h.pairs::<String, String>() {
-                headers.push(p?);
+    }
+
+    /// Records the outcome and prepares the result for the script.
+    fn finish<'a>(
+        &self,
+        lua: &Lua,
+        req: &HttpRequest,
+        time: Timing,
+        outcome: &'a Result<Reply, Failure>,
+    ) -> mlua::Result<HttpResult<'a>> {
+        let sh = &*self.shared;
+        let latency_us = time.total.as_micros() as u64;
+        let ttfb_us = time.first_byte.map(|t| t.as_micros() as u64);
+        let duration_ms = time.total.as_secs_f64() * 1000.0;
+
+        match outcome {
+            Ok(reply) => {
+                let (status, body) = (reply.status, reply.body());
+                let error = (status >= 400).then(|| format!("HTTP {status}"));
+                if let Some(error) = &error {
+                    sh.recorder.error_sample(&req.name, error, || ErrorSample {
+                        response_headers: mask_headers(&sh.senv, &header_pairs(reply)),
+                        response_body: clip_body(&sh.senv, body),
+                        response_bytes: body.len() as u64,
+                        ..self.sample(req, status, error, time.total)
+                    });
+                }
+                sh.recorder.request(
+                    self.id,
+                    Sample {
+                        name: &req.name,
+                        latency_us,
+                        ttfb_us,
+                        status,
+                        bytes: body.len() as u64,
+                        error: error.as_deref(),
+                    },
+                );
+                let headers = lua.create_table_from(
+                    reply
+                        .headers()
+                        .map(|(k, v)| (k, String::from_utf8_lossy(v))),
+                )?;
+                let text = (!req.discard_body).then(|| BStr::new(body));
+                Ok((duration_ms, status, headers, text, body.len(), None))
             }
-        }
-    }
-    let name = name.unwrap_or_else(|| default_name(method, url));
-
-    let res = lua.create_table()?;
-    let method_parsed = reqwest::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
-        .map_err(|_| mlua::Error::runtime(format!("invalid HTTP method `{method}`")))?;
-    let mut req = sh.client.request(method_parsed, url).timeout(timeout);
-    for (k, v) in &headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    // `Bytes` lets an error sample keep the body without a second copy.
-    let body: Option<Bytes> = body.map(|b| Bytes::from(b.as_bytes().to_vec()));
-    if let Some(b) = &body {
-        req = req.body(b.clone());
-    }
-
-    let start = Instant::now();
-    let mut cut_off = CutOff {
-        armed: true,
-        start,
-        sh,
-        vu_id,
-        name: &name,
-        method,
-        url,
-        headers: &headers,
-        body: body.as_ref(),
-    };
-    let mut ttfb_us = None;
-    let outcome = async {
-        let resp = req.send().await?;
-        ttfb_us = Some(start.elapsed().as_micros() as u64);
-        let status = resp.status().as_u16();
-        let mut resp = resp;
-        let hdrs = std::mem::take(resp.headers_mut());
-        let bytes = resp.bytes().await?;
-        Ok::<_, reqwest::Error>((status, hdrs, bytes))
-    }
-    .await;
-    cut_off.armed = false;
-    let elapsed = start.elapsed();
-    let latency_us = elapsed.as_micros() as u64;
-    res.set("duration_ms", elapsed.as_secs_f64() * 1000.0)?;
-    res.set("name", name.as_str())?;
-    res.set("method", method)?;
-    res.set("url", url)?;
-
-    match outcome {
-        Ok((status, hdrs, bytes)) => {
-            let err_label = (status >= 400).then(|| format!("HTTP {status}"));
-            if let Some(err) = &err_label {
-                sh.recorder.error_sample(&name, err, || ErrorSample {
-                    at_unix_ms: now_unix_ms(),
-                    vu: vu_id,
-                    name: name.clone(),
-                    method: method.to_ascii_uppercase(),
-                    url: sh.senv.mask(url),
-                    status,
-                    error: err.clone(),
-                    detail: String::new(),
-                    duration_ms: elapsed.as_secs_f64() * 1000.0,
-                    request_headers: mask_headers(&sh.senv, &headers),
-                    request_body: body
-                        .as_deref()
-                        .map(|b| clip_body(&sh.senv, b))
-                        .unwrap_or_default(),
-                    request_bytes: body.as_ref().map_or(0, |b| b.len() as u64),
-                    response_headers: mask_headers(&sh.senv, &header_pairs(&hdrs)),
-                    response_body: clip_body(&sh.senv, &bytes),
-                    response_bytes: bytes.len() as u64,
+            Err(e) => {
+                sh.recorder.error_sample(&req.name, e.kind, || ErrorSample {
+                    detail: sh.senv.mask(&e.detail),
+                    ..self.sample(req, 0, e.kind, time.total)
                 });
+                sh.recorder.request(
+                    self.id,
+                    Sample {
+                        name: &req.name,
+                        latency_us,
+                        ttfb_us,
+                        status: 0,
+                        bytes: 0,
+                        error: Some(e.kind),
+                    },
+                );
+                let error = format!("{}: {}", e.kind, e.detail);
+                let body = Some(BStr::new(""));
+                Ok((duration_ms, 0, lua.create_table()?, body, 0, Some(error)))
             }
-            sh.recorder.request(
-                vu_id,
-                Sample {
-                    name: &name,
-                    latency_us,
-                    ttfb_us,
-                    status,
-                    bytes: bytes.len() as u64,
-                    error: err_label.as_deref(),
-                },
-            );
-            res.set("status", status)?;
-            res.set("ok", status < 400)?;
-            let ht = lua.create_table()?;
-            for (k, v) in hdrs.iter() {
-                ht.set(k.as_str(), String::from_utf8_lossy(v.as_bytes()).as_ref())?;
-            }
-            res.set("headers", ht)?;
-            if !discard_body {
-                res.set("body", lua.create_string(&bytes)?)?;
-            }
-            res.set("size", bytes.len())?;
-        }
-        Err(e) => {
-            let kind = classify(&e);
-            sh.recorder.error_sample(&name, kind, || ErrorSample {
-                at_unix_ms: now_unix_ms(),
-                vu: vu_id,
-                name: name.clone(),
-                method: method.to_ascii_uppercase(),
-                url: sh.senv.mask(url),
-                status: 0,
-                error: kind.to_string(),
-                detail: sh.senv.mask(&describe(&e)),
-                duration_ms: elapsed.as_secs_f64() * 1000.0,
-                request_headers: mask_headers(&sh.senv, &headers),
-                request_body: body
-                    .as_deref()
-                    .map(|b| clip_body(&sh.senv, b))
-                    .unwrap_or_default(),
-                request_bytes: body.as_ref().map_or(0, |b| b.len() as u64),
-                response_headers: vec![],
-                response_body: String::new(),
-                response_bytes: 0,
-            });
-            sh.recorder.request(
-                vu_id,
-                Sample {
-                    name: &name,
-                    latency_us,
-                    ttfb_us,
-                    status: 0,
-                    bytes: 0,
-                    error: Some(kind),
-                },
-            );
-            res.set("status", 0)?;
-            res.set("ok", false)?;
-            res.set("error", format!("{kind}: {}", describe(&e)))?;
-            res.set("headers", lua.create_table()?)?;
-            res.set("body", "")?;
-            res.set("size", 0)?;
         }
     }
-    Ok(res)
 }
 
 /// `data.csv(name, {header = true})`, `data.text(name)`, `data.json(name)`.
