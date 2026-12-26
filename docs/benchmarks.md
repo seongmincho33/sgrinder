@@ -1,16 +1,86 @@
 # Benchmarks
 
-We compared sgrinder with k6, Gatling, JMeter and Locust on 2026-12-18. This page lists the full results, including the ones where sgrinder loses.
+This page has two sets of results. Do not compare numbers between them, because the machine sessions and sgrinder versions differ.
 
-## Setup
+- [December 26, 2026](#sgrinder-and-gatling-december-26-2026): sgrinder after its engine was rewritten, against Gatling
+- [December 18, 2026](#five-tools-december-18-2026): an older sgrinder against k6, Gatling, JMeter and Locust
+
+We build sgrinder, so treat these results as a starting point and measure with your own workload.
+
+## sgrinder and Gatling, December 26, 2026
+
+### How we measured
+
+- One cloud container with 4 cores. The load generator and a Go `net/http` target server ran on separate cores.
+- sgrinder commit `2d35631`, built with `scripts/build-pgo.sh` like the Docker image. Gatling 3.15.1 on JDK 21.
+- Every virtual user had its own connection in both tools. We checked this by counting connections on the server.
+- CPU time and peak memory cover the whole process tree.
+
+### Accuracy
+
+The target held each request for 1 to 100 ms and returned status 500 for 1% of them, while keeping its own records. 30 seconds, load generator limited to 2 cores, 400 virtual users:
+
+| | Requests reported | Requests the server received | p50 (ms) | p95 (ms) | p99 (ms) | CPU time |
+|---|---|---|---|---|---|---|
+| Server's own timing | | | 51.01 | 96.01 | 100.01 | |
+| sgrinder | 234,231 | 234,231 | 51.20 | 96.19 | 100.22 | **9.7 s** |
+| Gatling | 231,938 | 231,938 | 52 | 97 | 101 | 25.8 s |
+
+Both tools also counted every error correctly. Gatling reports whole milliseconds, and the requests per second it reports are about 3% low because start-up and shutdown time are included.
+
+### Maximum throughput
+
+100 virtual users, no pause, load generator limited to 1 core. After a 40 second warm-up for Gatling, the tools took turns in random order for 1.5 seconds each, 110 times. The server counted the requests.
+
+| | Requests/s (median) | Compared with Gatling |
+|---|---|---|
+| Gatling | 76,613 | 1 |
+| sgrinder | 75,361 | 0.985 (95% interval 0.970 to 1.006) |
+
+This is a tie. In separate 60 second runs, sgrinder reported 72,668 and Gatling 53,017 requests per second (median of 3), but those runs include the time the JVM needs to warm up. In the same runs, peak memory was 22 MB for sgrinder and 267 MB for Gatling.
+
+### 2,000 virtual users
+
+1 second pause, 60 seconds, load generator limited to 2 cores. Median of 3 runs.
+
+| | Requests | p50 (ms) | p95 (ms) | p99 (ms) | CPU time | Peak memory |
+|---|---|---|---|---|---|---|
+| sgrinder | 120,000 | 0.44 | 1.51 | 38.88 | **5.6 s** | **141 MB** |
+| Gatling | 120,000 | 0 | 1 | 193 | 19.3 s | 244 MB |
+
+p99 is high because all users start at the same moment and then send in bursts.
+
+### 10,000 virtual users
+
+1 second pause, 60 seconds, load generator limited to 2 cores. Both runs are shown.
+
+| | Requests/s | p50 (ms) | p95 (ms) | p99 (ms) | CPU time | Peak memory |
+|---|---|---|---|---|---|---|
+| sgrinder | 9,749 and 9,766 | 0.43 to 0.50 | 1.6 to 2.1 | 22 to 33 | **25.5 s and 24.5 s** | 594 MB and 593 MB |
+| Gatling | 9,516 and 9,372 | 0 | 2 to 4 | 1,223 to 1,225 | 41.1 s and 40.7 s | **415 MB and 357 MB** |
+
+Gatling needs less memory here because every sgrinder virtual user has its own Lua environment.
+
+### Limits
+
+- The load generator and the target shared one machine and used the loopback network. A real network adds latency and variation.
+- HTTPS and proxy performance were not measured.
+- CPU time for Gatling includes JVM start-up and report generation.
+- A plain `cargo build --release` gives about 10% less maximum throughput than the build measured here.
+
+## Five tools, December 18, 2026
+
+**Correction:** an earlier version of this page said that every virtual user kept its own connection. That was wrong for sgrinder. Commit `f27a022` shared connections between virtual users and could open fewer of them than there were users. The CPU and memory results for sgrinder with 2,000 and 10,000 virtual users were therefore not measured under the same conditions as the other tools. Current versions open one connection for each virtual user.
+
+### How we measured the five tools
 
 - One cloud container with 4 cores and 15 GB of memory. The load generator and the target server ran on separate cores (`taskset`).
 - Target: a Go `net/http` server that returns 98 bytes of JSON.
-- Every tool did the same thing: `GET /`, check for status 200, then an optional pause. Each virtual user kept one connection open. There was no ramp-up.
+- Every tool did the same thing: `GET /`, check for status 200, then an optional pause. There was no ramp-up. sgrinder shared connections between virtual users at that time, see the note above.
 - Versions: sgrinder commit `f27a022`, k6 1.4.2, Gatling 3.15.1 (JDK 21), JMeter 5.6.3 (non-GUI), Locust 2.48 (`FastHttpUser`).
 - Requests per second and latency are what each tool reported about itself. CPU time and peak memory cover the whole process tree.
 
-## Accuracy
+### Accuracy
 
 The target held each request for 1 to 100 ms, evenly spread, and returned status 500 for exactly 1% of them. The true p99 is therefore about 100 ms. The server also kept its own count. The load generator had 2 cores.
 
@@ -29,7 +99,7 @@ With 400 virtual users:
 - Locust, JMeter and Gatling report whole milliseconds.
 - Gatling's mean throughput includes start-up and shutdown time, which explains most of its gap.
 
-## Maximum throughput
+### Maximum throughput
 
 100 virtual users, no pause, 60 seconds, load generator limited to 1 core. Median of 3 runs.
 
@@ -43,13 +113,13 @@ With 400 virtual users:
 
 Gatling produced about 2.5 times as much load per core as sgrinder.
 
-## 2,000 virtual users
+### 2,000 virtual users
 
 1 second pause, 60 seconds, load generator limited to 2 cores. Median of 3 runs.
 
 | Tool | Requests | p50 (ms) | p95 (ms) | p99 (ms) | CPU time | Peak memory |
 |---|---|---|---|---|---|---|
-| sgrinder | 120,000 | 0.46 | 2.5 | 81 | **13.3 s** | 345 MB |
+| sgrinder | 120,000 | 0.46 | 2.5 | 81 | 13.3 s | 345 MB |
 | Gatling | 120,000 | 0 | 1 | 140 | 18.7 s | 252 MB |
 | Locust | 120,000 | 2 | 6 | 180 | 19.4 s | **204 MB** |
 | k6 | 119,092 | 1.26 | 37.6 | 132 | 19.9 s | 578 MB |
@@ -57,7 +127,7 @@ Gatling produced about 2.5 times as much load per core as sgrinder.
 
 p99 is high for most tools because all users start at the same moment and then send in bursts.
 
-## 10,000 virtual users
+### 10,000 virtual users
 
 1 second pause, 60 seconds, load generator limited to 2 cores. One run.
 
@@ -71,21 +141,8 @@ p99 is high for most tools because all users start at the same moment and then s
 
 Gatling was the most efficient tool at this size.
 
-## Since then
+### Limits
 
-[#13](https://github.com/seongmincho33/sgrinder/pull/13) changed the memory allocator and Lua garbage collection. In a before-and-after test of sgrinder alone:
-
-| | Before | After |
-|---|---|---|
-| Requests/s, 100 virtual users, 1 core | 29,300 | 37,700 |
-| Peak memory, 10,000 virtual users | 1,613 MB | 739 MB |
-| p99, 10,000 virtual users | 858 ms | 14 ms |
-
-The "before" throughput is higher than the 24,345 above because it comes from a different session. Compare numbers only within the same table. The other tools have not been measured again yet.
-
-## Limits
-
-- The load generator and the target shared one machine and used the loopback network. A real network adds latency and variation.
+- The load generator and the target shared one machine and used the loopback network.
 - CPU time for the JVM tools includes start-up and report generation.
 - The accuracy and 10,000 user tests ran once.
-- We build sgrinder, so treat this as a starting point and measure with your own workload.
