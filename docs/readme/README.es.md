@@ -13,24 +13,27 @@ sgrinder es una herramienta de pruebas de carga escrita en Rust. Escribes las pr
 ## Por qué sgrinder
 
 - **Precisa.** En nuestras pruebas, todas las peticiones y errores que informó sgrinder coincidieron con el recuento del propio servidor. La latencia se mantuvo a unos 0,3 ms de la medida por el servidor, incluso con 400 usuarios virtuales enviando sin pausa.
-- **Ligera.** Con 100 usuarios virtuales a toda velocidad en un solo núcleo, usó 26 MB de memoria. No hay ninguna JVM que instalar ni ajustar.
+- **Ligera.** Con 100 usuarios virtuales a toda velocidad en un solo núcleo, usó 22 MB de memoria. No hay ninguna JVM que instalar ni ajustar.
 - **Las pruebas siempre terminan.** Ni un servidor que no responde ni un script atascado en un bucle pueden dejar una prueba abierta. Si un agente pierde la conexión con el controlador, deja de enviar carga.
 - **Falla pronto y con claridad.** Si la preparación de una prueba falla una y otra vez, la prueba se detiene enseguida. Los errores de conexión, los tiempos de espera agotados, los errores HTTP y los errores de script se cuentan por separado.
 - **Percentiles reales.** Los agentes envían histogramas completos y el controlador los combina, así que p95 y p99 nunca son promedios de promedios.
 
 ## Comparación con otras herramientas
 
-El 2026-12-18 ejecutamos el mismo escenario con cinco herramientas en la misma máquina de 4 núcleos. En peticiones por segundo, más es mejor; en p99, gana el valor más cercano al real; en lo demás, menos es mejor.
+El 2026-12-26 ejecutamos los mismos escenarios con sgrinder y [Gatling](https://gatling.io) en la misma máquina de 4 núcleos. Ambos abrieron una conexión por usuario virtual.
 
-| | sgrinder | Gatling | k6 | JMeter | Locust |
-|---|---|---|---|---|---|
-| Latencia p99 con 400 usuarios (valor real: 100 ms) | **100,35 ms** | 103 ms | 115,16 ms | 104 ms | **100 ms** |
-| Tiempo de CPU, 2.000 usuarios durante 60 s | **13,3 s** | 18,7 s | 19,9 s | 28,5 s | 19,4 s |
-| Memoria, 100 usuarios a toda velocidad | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
-| Peticiones por segundo en un núcleo | 24.345 | **60.819** | 12.627 | 12.636 | 8.920 |
-| Memoria, 10.000 usuarios | 1.609 MB | **429 MB** | 2.586 MB | 2.196 MB | 445 MB |
+| | sgrinder | Gatling |
+|---|---|---|
+| Latencia p99 con 400 usuarios (medida por el servidor: 100,01 ms) | **100,22 ms** | 101 ms |
+| Tiempo de CPU, 2.000 usuarios durante 60 s | **5,6 s** | 19,3 s |
+| Memoria, 2.000 usuarios | **141 MB** | 244 MB |
+| Tiempo de CPU, 10.000 usuarios durante 60 s | **25 s** | 41 s |
+| Memoria, 10.000 usuarios | 594 MB | **386 MB** |
+| Peticiones por segundo en un núcleo, tras el calentamiento | 75.361 | 76.613 |
 
-Gatling va por delante en rendimiento por núcleo y en memoria con 10.000 usuarios. Estas cifras corresponden al commit `f27a022` de sgrinder. Desde entonces, la memoria con 10.000 usuarios se ha reducido a cerca de la mitad, y seguimos mejorando el motor. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
+El rendimiento máximo por núcleo es un empate: la diferencia está dentro del error de medición. Cuando los usuarios hacen pausas entre peticiones, como las personas reales, sgrinder necesita menos CPU. Gatling usa menos memoria con 10.000 usuarios.
+
+Estas cifras corresponden al commit `2d35631` de sgrinder, compilado igual que la imagen de Docker. Con un simple `cargo build --release`, el rendimiento máximo es cerca de un 10 % menor. También comparamos una versión anterior con k6, JMeter y Locust. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
 
 ## Inicio rápido
 
