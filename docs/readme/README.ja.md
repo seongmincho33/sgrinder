@@ -37,7 +37,27 @@ sgrinder は Rust で書かれた負荷テストツールです。テストは L
 
 ## クイックスタート
 
-### Docker で Web UI を使う
+### インストールして始める
+
+Linux または macOS:
+
+```bash
+curl -fsSL https://github.com/seongmincho33/sgrinder/releases/latest/download/install.sh | sh
+sgrinder start
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/seongmincho33/sgrinder/releases/latest/download/install.ps1 | iex
+sgrinder start
+```
+
+<http://localhost:7777> で Web UI が開き、エージェント 1 つがすぐ使える状態になります。アクセスできるのは自分のコンピューターだけです。インストールに管理者権限は不要です。`sgrinder` が見つからない場合は、新しいターミナルを開くか、インストーラーが表示した案内に従ってください。
+
+負荷テストが初めてなら、ホーム画面の**チュートリアルを始める**を押してください。約5分で最初のテストまで案内します。APIキーは不要です。
+
+### Docker で複数のエージェントを動かす
 
 Docker と Compose が必要です。
 
@@ -49,23 +69,26 @@ docker compose --profile demo up -d --build --scale agent=3
 
 <http://localhost:7777> を開き、スクリプト `examples/basic.lua` でテストを作成して開始してください。demo プロファイルには練習用サーバーが含まれているので、実際のシステムに触れずにすべて試せます。
 
-負荷テストが初めてなら、ホーム画面の**チュートリアルを始める**を押してください。約5分で最初のテストまで案内します。APIキーは不要です。
-
 コントローラーにはまだログイン機能がありません。ポート 7777 は信頼できるネットワーク内だけで公開してください。
 
 ### コマンドライン
 
-[Rust ツールチェーン](https://rustup.rs)と C コンパイラーが必要です。次の例では、1 つ目のターミナルで練習用サーバーを起動し、2 つ目のターミナルから仮想ユーザー 200 人で 1 分間テストします。
+上の手順でインストールし、次の内容を `first.lua` として保存します。
+
+```lua
+function run()
+  http.get("http://127.0.0.1:8080/")
+end
+```
+
+1 つ目のターミナルで練習用サーバーを起動し、2 つ目のターミナルから仮想ユーザー 200 人で 1 分間テストします。
 
 ```bash
-cargo build --release
-
-# Terminal 1: a practice server
-./target/release/sgrinder target
-
-# Terminal 2: 200 virtual users for one minute
-./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+sgrinder target                                  # terminal 1
+sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
+
+ソースからビルドする場合は、[Rust ツールチェーン](https://rustup.rs)と C コンパイラーを用意して `cargo build --release` を実行してください。
 
 ## テストを書く
 
@@ -91,7 +114,7 @@ end
 ```
 
 ```bash
-./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+sgrinder run login.lua -e BASE_URL=https://staging.example.com
 ```
 
 `--rate 500` を付けると、サーバーがどれだけ遅くなっても毎秒 500 回の反復を開始します。詳しくは[スクリプトリファレンス (英語)](../guide.md#scripts-lua-54)をご覧ください。

@@ -37,7 +37,27 @@ sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写
 
 ## 快速开始
 
-### 使用 Docker 运行 Web 界面
+### 安装并启动
+
+Linux 或 macOS：
+
+```bash
+curl -fsSL https://github.com/seongmincho33/sgrinder/releases/latest/download/install.sh | sh
+sgrinder start
+```
+
+Windows（PowerShell）：
+
+```powershell
+irm https://github.com/seongmincho33/sgrinder/releases/latest/download/install.ps1 | iex
+sgrinder start
+```
+
+Web 界面会在 <http://localhost:7777> 打开，并已准备好一个代理。只有您自己的电脑可以访问。安装不需要管理员权限。如果提示找不到 `sgrinder`，请打开新的终端，或按照安装程序给出的提示操作。
+
+第一次做负载测试？在首页点击**开始教程**，约 5 分钟带您完成第一次测试，无需 API 密钥。
+
+### 使用 Docker 运行多个代理
 
 需要 Docker 和 Compose。
 
@@ -49,23 +69,26 @@ docker compose --profile demo up -d --build --scale agent=3
 
 打开 <http://localhost:7777>，用脚本 `examples/basic.lua` 创建测试并启动。demo 配置自带一个练习服务器，因此您无需接触真实系统就能试用全部功能。
 
-第一次做负载测试？在首页点击**开始教程**，约 5 分钟带您完成第一次测试，无需 API 密钥。
-
 控制器目前还没有登录功能。请只在可信的网络中开放 7777 端口。
 
 ### 命令行
 
-需要 [Rust 工具链](https://rustup.rs)和 C 编译器。下面的例子在第一个终端启动练习服务器，在第二个终端用 200 个虚拟用户测试一分钟。
+按上面的方法安装，然后把以下内容保存为 `first.lua`：
+
+```lua
+function run()
+  http.get("http://127.0.0.1:8080/")
+end
+```
+
+在一个终端启动练习服务器，在另一个终端用 200 个虚拟用户测试一分钟：
 
 ```bash
-cargo build --release
-
-# Terminal 1: a practice server
-./target/release/sgrinder target
-
-# Terminal 2: 200 virtual users for one minute
-./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+sgrinder target                                  # terminal 1
+sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
+
+如需从源代码构建，请准备 [Rust 工具链](https://rustup.rs)和 C 编译器，然后运行 `cargo build --release`。
 
 ## 编写测试
 
@@ -91,7 +114,7 @@ end
 ```
 
 ```bash
-./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+sgrinder run login.lua -e BASE_URL=https://staging.example.com
 ```
 
 加上 `--rate 500` 后，无论服务器变得多慢，每秒都会启动 500 次迭代。详见[脚本参考（英文）](../guide.md#scripts-lua-54)。

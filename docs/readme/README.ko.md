@@ -37,7 +37,27 @@ sgrinder는 Rust로 만든 부하 테스트 도구입니다. 테스트를 Lua로
 
 ## 빠른 시작
 
-### Docker로 웹 화면 띄우기
+### 설치하고 시작하기
+
+Linux 또는 macOS:
+
+```bash
+curl -fsSL https://github.com/seongmincho33/sgrinder/releases/latest/download/install.sh | sh
+sgrinder start
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/seongmincho33/sgrinder/releases/latest/download/install.ps1 | iex
+sgrinder start
+```
+
+<http://localhost:7777>에 웹 화면이 열리고, 에이전트 하나가 바로 쓸 수 있게 준비됩니다. 내 컴퓨터에서만 접속됩니다. 설치에 관리자 권한은 필요 없습니다. `sgrinder`를 찾을 수 없다고 나오면 새 터미널을 열거나 설치 프로그램이 알려 준 안내를 따르세요.
+
+부하 테스트가 처음이라면 홈 화면의 **튜토리얼 시작**을 누르세요. 5분쯤이면 첫 테스트를 끝까지 해 볼 수 있고, API 키는 필요 없습니다.
+
+### Docker로 에이전트 여러 개 띄우기
 
 Docker와 Compose가 필요합니다.
 
@@ -49,23 +69,26 @@ docker compose --profile demo up -d --build --scale agent=3
 
 <http://localhost:7777>을 열고 `examples/basic.lua` 스크립트로 테스트를 만들어 시작하세요. demo 프로필에 연습용 서버가 들어 있어서 실제 시스템을 건드리지 않고 모든 기능을 써 볼 수 있습니다.
 
-부하 테스트가 처음이라면 홈 화면의 **튜토리얼 시작**을 누르세요. 5분쯤이면 첫 테스트를 끝까지 해 볼 수 있고, API 키는 필요 없습니다.
-
 컨트롤러에는 아직 로그인이 없습니다. 7777 포트는 믿을 수 있는 네트워크에서만 여세요.
 
 ### 명령줄
 
-[Rust 툴체인](https://rustup.rs)과 C 컴파일러가 필요합니다. 아래 예는 터미널 하나에서 연습용 서버를 띄우고, 다른 터미널에서 가상 사용자 200명으로 1분 동안 테스트합니다.
+위와 같이 설치하고 아래 내용을 `first.lua`로 저장합니다.
+
+```lua
+function run()
+  http.get("http://127.0.0.1:8080/")
+end
+```
+
+터미널 하나에서 연습용 서버를 띄우고, 다른 터미널에서 가상 사용자 200명으로 1분 동안 테스트합니다.
 
 ```bash
-cargo build --release
-
-# Terminal 1: a practice server
-./target/release/sgrinder target
-
-# Terminal 2: 200 virtual users for one minute
-./target/release/sgrinder run examples/basic.lua -u 200 -d 1m --ramp-up 10s --out report.json
+sgrinder target                                  # terminal 1
+sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
+
+소스에서 직접 빌드하려면 [Rust 툴체인](https://rustup.rs)과 C 컴파일러를 준비하고 `cargo build --release`를 실행하세요.
 
 ## 테스트 작성
 
@@ -91,7 +114,7 @@ end
 ```
 
 ```bash
-./target/release/sgrinder run login.lua -e BASE_URL=https://staging.example.com
+sgrinder run login.lua -e BASE_URL=https://staging.example.com
 ```
 
 `--rate 500`을 붙이면 서버가 아무리 느려져도 초당 500번씩 반복을 시작합니다. 자세한 내용은 [스크립트 문서](../guide.ko.md#스크립트-lua-54)에 있습니다.
