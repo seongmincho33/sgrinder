@@ -117,6 +117,8 @@ sgrinder ist noch jung (Version 0.1.0). Probieren Sie es zuerst auf einem Stagin
 
 Haben Sie einen Fehler, eine falsche Zahl oder eine holprige Übersetzung gefunden? [Eröffnen Sie ein Issue](https://github.com/seongmincho33/sgrinder/issues), gern in jeder Sprache.
 
+Möchten Sie mithelfen? Alle sind willkommen: siehe [CONTRIBUTING.md](../../CONTRIBUTING.md) (auf Englisch). Sicherheitsprobleme bitte [vertraulich melden](../../SECURITY.md).
+
 Testen Sie nur Systeme, die Ihnen gehören oder für die Sie eine Erlaubnis haben.
 
 ## Lizenz
