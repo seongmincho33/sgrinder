@@ -7,6 +7,7 @@ import { wholeNetwork } from '../model/map'
 import { checkCidr, parsePorts } from '../model/ports'
 import { useStartScan } from '../model/queries'
 import { scanLabel } from '../model/scan-label'
+import { NetworkConfirm, type Permission } from './network-confirm'
 
 /** Choose an agent and a range, confirm the scope, and start the scan */
 export function ScanForm({ overview, onStarted }: { overview: DiscoveryOverview; onStarted(id: string): void }) {
@@ -23,13 +24,14 @@ export function ScanForm({ overview, onStarted }: { overview: DiscoveryOverview;
   const [ports, setPorts] = useState(overview.default_ports.join(', '))
   const [plan, setPlan] = useState<ScanPlan | null>(null)
   const [authorized, setAuthorized] = useState(false)
+  const [permission, setPermission] = useState<Permission | null>(null)
 
   const cidrErr = scope === 'network' && cidr.trim() ? checkCidr(cidr) : null
   const whole = !cidrErr && wholeNetwork(cidr)
   const parsed = parsePorts(ports)
   const portsErr = parsed.bad ? tx('nearbyDiscovery.notAPort', { bad: parsed.bad }) : parsed.ports.length > 16 ? tx('nearbyDiscovery.upTo16Ports') : null
   const input = { agent_id: agentId || undefined, scope, cidr: scope === 'network' ? cidr.trim() : undefined, ports: parsed.ports }
-  const check = useMutation({ mutationFn: discoveryApi.plan, onSuccess: (p) => { setPlan(p); setAuthorized(false) } })
+  const check = useMutation({ mutationFn: discoveryApi.plan, onSuccess: (p) => { setPlan(p); setAuthorized(false); setPermission(null) } })
   const start = useStartScan()
 
   if (!agents.length) {
@@ -150,16 +152,26 @@ export function ScanForm({ overview, onStarted }: { overview: DiscoveryOverview;
             <div><dt>{tx('nearbyDiscovery.speed')}</dt><dd>{tx('nearbyDiscovery.connectionAttemptsPerSecondPort', { rate: plan.rate, secs: plan.estimated_secs })}</dd></div>
             <div><dt>{tx('nearbyDiscovery.whatIsSent')}</dt><dd>{tx('nearbyMap.whatIsSent')}</dd></div>
           </dl>
-          <Checkbox
-            checked={authorized}
-            onChange={setAuthorized}
-            label={tx('nearbyDiscovery.iManageThisNetworkRange')}
-          />
+          {plan.cidr ? (
+            <NetworkConfirm
+              plan={plan}
+              networks={agent?.networks ?? []}
+              value={permission}
+              onChange={setPermission}
+              onOnlyThisComputer={canSelf ? () => { setPicked('computer'); setPlan(null) } : undefined}
+            />
+          ) : (
+            <Checkbox
+              checked={authorized}
+              onChange={setAuthorized}
+              label={tx('nearbyDiscovery.iManageThisNetworkRange')}
+            />
+          )}
           <div className="confirm-card__actions">
             <Button
               variant="primary"
               size="sm"
-              disabled={!authorized || start.isPending}
+              disabled={!(plan.cidr ? permission === 'manage' || permission === 'allowed' : authorized) || start.isPending}
               onClick={() => start.mutate(input, { onSuccess: (s) => { setPlan(null); onStarted(s.id) } })}
             >{tx('nearbyDiscovery.startScan')}</Button>
             <Button size="sm" onClick={() => setPlan(null)}>{tx('common.cancel')}</Button>

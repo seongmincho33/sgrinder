@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 import { discoveryApi, type DiscoveryOverview, type Scan } from '@/shared/api'
 import { languageCode, serverText, tx } from '@/shared/i18n'
 import { Alert, Button, Card } from '@/shared/ui'
-import { doorKey, isContainerRange } from '../model/map'
+import { doorKey, isContainerRange, zones } from '../model/map'
 import { HINT_TEXT } from '../model/hint-text'
 import { useScan } from '../model/queries'
 import { scanLabel } from '../model/scan-label'
+import { DeviceDetail } from './device-detail'
 import { NetworkMap } from './network-map'
 import { ServerDetail } from './server-detail'
 
@@ -57,7 +58,10 @@ export function ScanResults({ id, agents, onAsk }: { id: string; agents: Discove
   const http = s.services.filter((x) => x.base_url)
   const other = s.services.length - http.length
   const svc = s.services.find((x) => doorKey(x) === selected)
-  const networks = agents.find((a) => a.id === s.agent_id)?.networks ?? []
+  const z = zones(s)
+  const quiet = [...z.network, ...z.docker].find((h) => h.device && h.ip === selected)
+  const agent = agents.find((a) => a.id === s.agent_id)
+  const networks = agent?.networks ?? []
   return (
     <>
       <Card
@@ -74,12 +78,13 @@ export function ScanResults({ id, agents, onAsk }: { id: string; agents: Discove
         <div className="discovery__results">
           {s.status === 'running' && <Progress s={s} />}
           {s.error && <Alert tone="critical">{serverText(s.error)}</Alert>}
-          <NetworkMap scan={s} containerRange={isContainerRange(s.cidr, networks)} selected={selected} onSelect={setSelected} />
+          <NetworkMap scan={s} agentName={agent?.name ?? s.agent_id} containerRange={isContainerRange(s.cidr, networks)} selected={selected} onSelect={setSelected} />
           <CheckSummary scan={s} onSelect={setSelected} />
         </div>
       </Card>
       <div ref={detail} className="discovery__chosen">
         {svc && <ServerDetail key={doorKey(svc)} svc={svc} onAsk={onAsk} />}
+        {quiet && <DeviceDetail key={quiet.ip} host={quiet} ports={s.ports} />}
       </div>
     </>
   )

@@ -114,6 +114,32 @@ export interface DiscoveredService {
   recommendation: Recommendation
 }
 
+/** Another device that is certainly there, and how each checked port without a server answered */
+export interface NearbyDevice {
+  host: string
+  /** open: a port was open. refused: it refused a connection. neighbor: seen on the network, but no port answered */
+  evidence: 'open' | 'refused' | 'neighbor'
+  reach: DiscoveredService['reach']
+  /** Nothing listens here */
+  closed: number[]
+  /** A firewall said "not allowed" */
+  rejected: number[]
+  /** No answer at all */
+  silent: number[]
+}
+
+export interface NetworkPresence {
+  devices: NearbyDevice[]
+  /** Addresses that may be empty, off or blocked */
+  unknown: number
+  /** Those of them that a router on the way turned down */
+  unreachable: number
+  /** The agent's computer is part of the scanned network */
+  on_link: boolean
+  /** Something in between refuses for nearly everyone, so refusals were ignored */
+  unreliable: boolean
+}
+
 export interface Scan {
   id: string
   agent_id: string
@@ -131,6 +157,8 @@ export interface Scan {
   total: number
   open: number
   services: DiscoveredService[]
+  /** null: not that far yet, no network was scanned, or an older agent */
+  presence: NetworkPresence | null
 }
 
 export interface ScanInput {

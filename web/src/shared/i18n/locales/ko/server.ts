@@ -169,6 +169,7 @@ export const server: ServerMessages = {
   "the agent's computer": '에이전트가 있는 컴퓨터',
   "the agent's computer + {range}": '에이전트가 있는 컴퓨터 + {range}',
   'Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open': '열린 웹 포트마다 작은 GET 요청 최대 17개, 컴퓨터 한 대에 초당 최대 10개. 데이터베이스 포트는 열려 있는지만 봅니다',
+  "This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school": '내 네트워크가 아니면 다른 사람의 기기까지 들여다보게 됩니다. 내가 관리하거나 허락받은 네트워크일 때만 승인하고, 도서관, 카페, 학교 같은 공공 와이파이에서는 승인하지 마세요',
   "The script may take its address from an environment variable (os.getenv). Depending on the agent's environment, requests may go to servers not listed above": '스크립트가 환경 변수(os.getenv)로 주소를 정할 수 있습니다. 에이전트의 환경 변수에 따라 위 목록과 다른 서버로 갈 수 있습니다',
   "Couldn't load the script: {error}": '스크립트를 불러오지 못했습니다: {error}',
   'No target URL was found in the script': '스크립트에서 대상 URL 을 찾지 못했습니다',

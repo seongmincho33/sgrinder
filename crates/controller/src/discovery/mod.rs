@@ -15,6 +15,7 @@
 
 pub mod hints;
 pub mod net;
+pub mod presence;
 pub mod recommend;
 pub mod scan;
 
@@ -88,11 +89,52 @@ pub enum AgentEvent {
         scan_id: String,
         service: Box<Service>,
     },
+    /// Sent once after the port check of a network.
+    Presence { scan_id: String, presence: Presence },
     Done {
         scan_id: String,
         error: Option<String>,
         cancelled: bool,
     },
+}
+
+/// Which devices are on a network, and what looks blocked. See [`presence`].
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Presence {
+    /// Every other device that is certainly there.
+    pub devices: Vec<Device>,
+    /// Addresses that may be empty or blocked: the agent can't tell.
+    pub unknown: u64,
+    /// Those of them for which a router on the way said "no way" or "not allowed".
+    pub unreachable: u64,
+    /// The agent's computer is itself part of the scanned network.
+    pub on_link: bool,
+    /// Something in between seems to refuse for everyone, so refusals were ignored.
+    pub unreliable: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Device {
+    pub host: String,
+    pub evidence: Evidence,
+    pub reach: Reach,
+    /// Ports that said "nothing listens here".
+    pub closed: Vec<u16>,
+    /// Ports where a firewall said "not allowed".
+    pub rejected: Vec<u16>,
+    /// Ports that said nothing at all.
+    pub silent: Vec<u16>,
+}
+
+/// How the agent knows that a device exists.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Evidence {
+    Open,
+    /// It refused a connection.
+    Refused,
+    /// The agent's computer knows its hardware address, but no port answered.
+    Neighbor,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -186,6 +228,8 @@ pub struct Scan {
     pub total: u64,
     pub open: u64,
     pub services: Vec<Service>,
+    /// `None`: the scan is not that far, no network was scanned, or the agent is too old.
+    pub presence: Option<Presence>,
     #[serde(skip)]
     last_event: Option<Instant>,
 }
@@ -315,6 +359,13 @@ impl Discovery {
                     s.last_event = Some(Instant::now());
                 }
             }
+            AgentEvent::Presence { scan_id, presence } => {
+                if let Some(i) = scan(&mut st, &scan_id) {
+                    let s = &mut st.scans[i];
+                    s.presence = Some(presence);
+                    s.last_event = Some(Instant::now());
+                }
+            }
             AgentEvent::Done {
                 scan_id,
                 error,
@@ -355,21 +406,21 @@ impl Discovery {
 
 // ── planning and starting a scan ───────────────────────────────────────
 
-#[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     /// Only the computer the agent runs on.
     Computer,
     /// That computer and a private range.
-    #[default]
     Network,
 }
 
 #[derive(Deserialize, Default, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ScanInput {
-    #[serde(default)]
-    pub scope: Scope,
+    /// Left out: the network when a range is given, else only the agent's computer, so
+    /// that nobody looks around a network without having asked for it.
+    pub scope: Option<Scope>,
     pub agent_id: Option<String>,
     pub cidr: Option<String>,
     pub ports: Option<Vec<u16>>,
@@ -399,6 +450,15 @@ fn agent_view(a: &Agent, n: Option<&AgentNet>) -> Value {
         "computer": n.and_then(|n| n.computer.clone()),
         "networks": n.map(|n| n.networks.clone()).unwrap_or_default(),
     })
+}
+
+impl ScanInput {
+    pub fn scope(&self) -> Scope {
+        self.scope.unwrap_or(match self.cidr {
+            Some(_) => Scope::Network,
+            None => Scope::Computer,
+        })
+    }
 }
 
 /// Works out what a scan would do, or why it cannot run.
@@ -455,7 +515,7 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
         return Err("This agent is already scanning".into());
     }
     let computer = net.computer.clone().unwrap_or_default();
-    let range = match (i.scope, &i.cidr) {
+    let range = match (i.scope(), &i.cidr) {
         (Scope::Computer, _) if net.computer.is_none() => {
             return Err(
                 "This agent is an older version that can't scan its own computer. Update the agent"
@@ -521,6 +581,7 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
             total: p.hosts * p.ports.len() as u64,
             open: 0,
             services: vec![],
+            presence: None,
             last_event: Some(Instant::now()),
         };
         st.scans.insert(0, scan.clone());
@@ -588,6 +649,7 @@ pub fn latest_for_tool(app: &App) -> Value {
                     "kind": r.kind, "reason": r.reason, "suggested_script_path": r.script_path, "suggested_script": r.script,
                 })
             }).collect::<Vec<_>>(),
+            "presence": s.presence,
         }
     })
 }
@@ -655,8 +717,7 @@ struct StartBody {
 
 #[derive(Deserialize)]
 struct ScanInputLoose {
-    #[serde(default)]
-    scope: Scope,
+    scope: Option<Scope>,
     agent_id: Option<String>,
     cidr: Option<String>,
     ports: Option<Vec<u16>>,
@@ -713,6 +774,14 @@ async fn cancel_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_is_only_scanned_when_asked_for() {
+        let scope = |v: Value| serde_json::from_value::<ScanInput>(v).unwrap().scope();
+        assert_eq!(scope(json!({})), Scope::Computer);
+        assert_eq!(scope(json!({ "cidr": "10.0.1.0/24" })), Scope::Network);
+        assert_eq!(scope(json!({ "scope": "network" })), Scope::Network);
+    }
     use crate::server::{build, ServeConfig};
     use std::net::SocketAddr;
 
@@ -764,7 +833,7 @@ mod tests {
         }
 
         let input = ScanInput {
-            scope: Scope::Network,
+            scope: Some(Scope::Network),
             agent_id: Some("a1".into()),
             cidr: Some("127.0.0.1/32".into()),
             ports: Some(vec![api_port]),
@@ -785,6 +854,10 @@ mod tests {
         assert_eq!(s.id, scan.id);
         assert_eq!(s.status, ScanStatus::Done, "{:?}", s.error);
         assert_eq!(s.services.len(), 1);
+        assert_eq!(
+            s.presence.as_ref().map(|p| (p.devices.len(), p.unknown)),
+            Some((0, 0))
+        );
         let v = scan_view(&s);
         let rec = &v["services"][0]["recommendation"];
         assert_eq!(rec["kind"], "API server (OpenAPI)");

@@ -144,16 +144,16 @@ pub fn definitions() -> Value {
         },
         {
             "name": "list_nearby_services",
-            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script, and `security_hints`: things worth checking that were visible anyway. `reach` says who can reach it: network, local_only (only that computer), docker_host (the computer running Docker, unknown who else), docker (a container network). While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
+            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script, and `security_hints`: things worth checking that were visible anyway. `presence` tells which other devices exist, also without an open port (evidence: open, refused = it refused a connection, neighbor = seen on the network but no port answered). For each, `closed` ports have nothing listening, `rejected` ports were turned down by a firewall and `silent` ports gave no answer, most likely a firewall that drops requests. `unknown` counts addresses that may be empty or blocked, `unreachable` those a router turned down. `reach` says who can reach it: network, local_only (only that computer), docker_host (the computer running Docker, unknown who else), docker (a container network). While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "discover_nearby",
-            "description": "An agent slowly checks common web ports and a few database ports on its own computer and private range (by default the /24 of its network) at about 50 per second over all addresses, and reads the home page, /health and the OpenAPI document of web servers that answer. It puts no load on anything and tries no logins, but it does send real requests, so the user has to approve it, and scanning must be turned on first. After starting it, open `/agents/discover`, where the servers appear on a map, and see the results with list_nearby_services.",
+            "description": "An agent slowly checks common web ports and a few database ports on its own computer, or also on a private range, at about 50 per second over all addresses, and reads the home page, /health and the OpenAPI document of web servers that answer. It puts no load on anything and tries no logins, but it does send real requests, so the user has to approve it, and scanning must be turned on first. Before scanning a network, ask whether the user manages it or was allowed to check it, and never scan public Wi-Fi such as a library, café, school or hotel. After starting it, open `/agents/discover`, where the servers appear on a map, and see the results with list_nearby_services.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "scope": {"type": "string", "enum": ["computer", "network"], "description": "computer: only the computer the agent runs on, a good start for beginners. network (default): that computer and a private range"},
+                    "scope": {"type": "string", "enum": ["computer", "network"], "description": "computer: only the computer the agent runs on, a good start for beginners. network: that computer and a private range. If omitted: network when cidr is given, else computer"},
                     "agent_id": {"type": "string", "description": "The first available agent if omitted"},
                     "cidr": {"type": "string", "description": "For example 10.0.1.0/24. A private range no larger than /22. Picked from the agent's network if omitted"},
                     "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "maxItems": 16}
@@ -507,6 +507,9 @@ pub async fn confirmation(
                 "Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open".into(),
             ));
             item.targets = vec![range];
+            if !p.cidr.is_empty() {
+                item.warnings.push("This also looks at other people's devices if the network isn't yours. Approve it only for a network you manage or were allowed to check, never for public Wi-Fi such as a library, café or school".into());
+            }
         }
         _ => return Err(format!("This tool needs no confirmation: {name}")),
     }
