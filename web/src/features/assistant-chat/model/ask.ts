@@ -3,8 +3,8 @@ import { useSyncExternalStore } from 'react'
 /** A question handed to the assistant from a button on another screen. Call it only when a person pressed the button. */
 export interface Ask {
   text: string
-  /** Tell it that this test is being viewed */
-  testId: string
+  /** Tell it that this test is being viewed. Without it, the question is about the page that is open */
+  testId?: string
 }
 
 let ask: Ask | null = null

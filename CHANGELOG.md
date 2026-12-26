@@ -21,6 +21,7 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - `sgrinder start` runs the controller, the web UI and one agent with one command.
 - Installers for Linux, macOS and Windows, and a Windows build.
 - Goals for `sgrinder run`: `--max-error-rate`, `--max-p95`, `--max-p99` and `--min-rps`.
+- Nearby servers on a map: look at just this computer or the whole private network, see the network layers behind each open port, and get security hints with a way to fix them. Works for agents in Docker too. The scan is gentler than before and never puts load on a server.
 - Contribution guide, code of conduct, security policy, and forms for issues and pull requests.
 
 ### Changed

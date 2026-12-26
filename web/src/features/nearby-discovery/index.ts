@@ -1,5 +1,7 @@
 import './ui/discovery.css'
+import './ui/network-map.css'
 export { DiscoverySwitch } from './ui/discovery-switch'
 export { ScanForm } from './ui/scan-form'
 export { ScanResults } from './ui/scan-results'
+export { scanLabel } from './model/scan-label'
 export { useDiscoveryOverview } from './model/queries'

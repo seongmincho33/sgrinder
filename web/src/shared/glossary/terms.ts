@@ -86,7 +86,11 @@ const META: Record<TermId, TermMeta> = {
   baseline: { category: 'metric' },
   'error-sample': { category: 'error' },
   'agent-saturation': { category: 'monitoring', see: ['saturation'] },
-  cidr: { category: 'component', see: ['discovery'] },
+  cidr: { category: 'component', see: ['ip-address', 'discovery'] },
+  'ip-address': { category: 'component', see: ['port', 'cidr'] },
+  port: { category: 'component', see: ['ip-address', 'firewall'] },
+  tls: { category: 'component' },
+  firewall: { category: 'component', see: ['port'] },
   discovery: { category: 'component', see: ['cidr', 'openapi'] },
   openapi: { category: 'component' },
 }

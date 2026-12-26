@@ -423,9 +423,37 @@ Die [[discovery|Suche nach Servern in der Nähe]] umfasst nur private Bereiche (
   discovery: {
     title: 'Suche nach Servern in der Nähe',
     summary: 'Ein Agent findet HTTP-Server im selben privaten Netzwerk und schlägt Ziele und Skripte vor',
-    body: `Ein [[agent|Agent]] prüft langsam die Web-Ports (80, 443, 8080 usw.) in seinem eigenen Netzwerk-[[cidr|Bereich]], etwa 50 pro Sekunde, und liest Startseite, Health-Check (/health usw.) und [[openapi|OpenAPI-Dokument]] der antwortenden Server. Es werden keine Cloud-APIs verwendet, daher funktioniert es auf AWS, GCP, NCP oder anderswo gleich.
+    body: `Ein [[agent|Agent]] prüft langsam die Web-Ports (80, 443, 8080 usw.) und einige Datenbank-Ports in seinem eigenen Netzwerk-[[cidr|Bereich]], etwa 50 pro Sekunde, und liest Startseite, Health-Check (/health usw.) und [[openapi|OpenAPI-Dokument]] der antwortenden Server. Es werden keine Cloud-APIs verwendet, daher funktioniert es auf AWS, GCP, NCP oder anderswo gleich.
 
 Sicherheitstools können Portprüfungen als Angriff werten. Deshalb ist die Suche standardmäßig aus, und auch eingeschaltet musst du den Bereich bei jeder Suche bestätigen. Teste nur Server, die du belasten darfst, auch wenn die Suche sie gefunden hat.`,
+  },
+  'ip-address': {
+    title: 'IP-Adresse',
+    summary: 'Die Nummer, die sagt, mit welchem Computer im Netzwerk gesprochen wird',
+    body: `Jeder Computer in einem Netzwerk hat eine Adresse, zum Beispiel 192.168.0.23. Stell sie dir wie die Adresse eines Gebäudes vor: Eine Anfrage muss zuerst das richtige finden.
+
+Adressen, die mit 10, 172.16–31 oder 192.168 beginnen, sind privat und funktionieren nur in deinem eigenen Netzwerk. 127.0.0.1 bedeutet immer „dieser Computer selbst“.`,
+  },
+  port: {
+    title: 'Port',
+    summary: 'Eine nummerierte Tür des Computers. Jeder Server wartet hinter seiner eigenen',
+    body: `Auf einem Computer können viele Server laufen. Die Portnummer von 1 bis 65535 sagt, für welchen eine Anfrage ist. Ist die [[ip-address|IP-Adresse]] das Gebäude, dann ist der Port die Tür.
+
+Webserver nutzen meist 80 (HTTP) und 443 (HTTPS), Entwicklungsserver 3000, 5000 oder 8080. Ein Port ist „offen“, wenn ein Programm dort lauscht. Türen, die von außen niemand braucht, hältst du am besten mit einer [[firewall|Firewall]] geschlossen.`,
+  },
+  tls: {
+    title: 'Verschlüsselung (TLS)',
+    summary: 'Versiegelt das Gespräch, damit unterwegs niemand mitliest. Das s in https',
+    body: `Ohne TLS reist eine Anfrage wie eine Postkarte: Jeder unterwegs kann sie lesen, auch Passwörter. Mit TLS reist sie in einem verschlossenen Umschlag. Adressen mit https:// nutzen es.
+
+TLS kostet den Server bei jeder neuen Verbindung etwas Arbeit, deshalb zeigt es sich auch in einem Lasttest.`,
+  },
+  firewall: {
+    title: 'Firewall',
+    summary: 'Ein Wächter, der entscheidet, wer an welche Tür klopfen darf',
+    body: `Lässt Verbindungen je nach Adresse und [[port|Port]] durch oder blockiert sie. Dein Computer und dein Router haben eine, in der Cloud heißt sie oft Sicherheitsgruppe.
+
+Öffne nur, was andere brauchen, zum Beispiel 443 bei einem Webserver. Datenbanken und Verwaltungsseiten sollten nur die Server erreichen, die sie benutzen.`,
   },
   openapi: {
     title: 'OpenAPI-Dokument (Swagger)',

@@ -423,9 +423,37 @@ Le [[discovery|scan des serveurs proches]] ne couvre que les plages privées (10
   discovery: {
     title: 'Scan des serveurs proches',
     summary: 'Un agent trouve les serveurs HTTP du même réseau privé et suggère des cibles et des scripts',
-    body: `Un [[agent|agent]] sonde lentement les ports web (80, 443, 8080, etc.) de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
+    body: `Un [[agent|agent]] sonde lentement les ports web (80, 443, 8080, etc.) et quelques ports de bases de données de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
 
 Des outils de sécurité peuvent voir le sondage de ports comme une attaque : il est donc désactivé par défaut et, même activé, vous demande de confirmer la plage à chaque scan. Ne testez que les serveurs que vous êtes autorisé à charger, même si le scan les a trouvés.`,
+  },
+  'ip-address': {
+    title: 'Adresse IP',
+    summary: "Le numéro qui indique à quel ordinateur du réseau s'adresser",
+    body: `Chaque ordinateur d'un réseau a une adresse, comme 192.168.0.23. C'est comme l'adresse d'un immeuble : une requête doit d'abord trouver le bon.
+
+Les adresses qui commencent par 10, 172.16–31 ou 192.168 sont privées : elles ne fonctionnent que dans votre réseau. 127.0.0.1 désigne toujours « cet ordinateur lui-même ».`,
+  },
+  port: {
+    title: 'port',
+    summary: "Une porte numérotée de l'ordinateur. Chaque serveur attend derrière la sienne",
+    body: `Un ordinateur peut faire tourner plusieurs serveurs. Le numéro de port, de 1 à 65535, indique auquel s'adresse une requête. Si l'[[ip-address|adresse IP]] est l'immeuble, le port est la porte.
+
+Les serveurs web utilisent en général 80 (HTTP) et 443 (HTTPS), et ceux de développement 3000, 5000 ou 8080. Un port est « ouvert » quand un programme y écoute. Mieux vaut fermer avec un [[firewall|pare-feu]] les portes dont personne n'a besoin de l'extérieur.`,
+  },
+  tls: {
+    title: 'Chiffrement (TLS)',
+    summary: 'Scelle la conversation pour que personne ne puisse la lire en route. Le s de https',
+    body: `Sans TLS, une requête voyage comme une carte postale : n'importe qui en chemin peut la lire, mots de passe compris. Avec TLS, elle voyage dans une enveloppe fermée. Les adresses en https:// l'utilisent.
+
+Mettre en place TLS demande un peu de travail au serveur à chaque nouvelle connexion, ce qui se voit aussi dans un test de charge.`,
+  },
+  firewall: {
+    title: 'Pare-feu',
+    summary: 'Un gardien qui décide qui peut frapper à quelle porte',
+    body: `Laisse passer ou bloque les connexions selon l'adresse et le [[port|port]]. Votre ordinateur et votre box en ont un, et dans le cloud on parle souvent de groupe de sécurité.
+
+N'ouvrez que ce dont les autres ont besoin, par exemple le 443 d'un serveur web. Ne laissez accéder aux bases de données et aux pages d'administration que les serveurs qui les utilisent.`,
   },
   openapi: {
     title: 'Document OpenAPI (Swagger)',

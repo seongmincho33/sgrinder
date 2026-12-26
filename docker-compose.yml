@@ -49,6 +49,9 @@ services:
       TARGET_URL: ${TARGET_URL:-http://target:8080/}
     volumes:
       - agent-key:/agent-key:ro
+    # Lets a nearby-server scan find servers on this computer, not only in containers.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     sysctls:
       net.ipv4.ip_local_port_range: "1024 65535"
 
