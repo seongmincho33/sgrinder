@@ -215,6 +215,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
 dependencies = [
  "memchr",
+ "regex-automata",
  "serde_core",
 ]
 
@@ -1131,7 +1132,6 @@ dependencies = [
  "bstr",
  "either",
  "erased-serde",
- "futures-util",
  "libc",
  "maybe-dangling",
  "mlua-sys",
@@ -1466,6 +1466,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+
+[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1515,6 +1521,15 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rlimit"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f35ee2729c56bb610f6dba436bf78135f728b7373bdffae2ec815b2d3eb98cc3"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -1744,6 +1759,7 @@ dependencies = [
  "clap",
  "humantime",
  "mimalloc",
+ "rlimit",
  "serde",
  "serde_json",
  "sgrinder-controller",
@@ -1778,18 +1794,23 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "bstr",
  "bytes",
  "hdrhistogram",
  "http-body-util",
+ "httparse",
  "humantime",
  "hyper",
  "hyper-util",
  "mlua",
  "reqwest",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
+ "tower-service",
 ]
 
 [[package]]

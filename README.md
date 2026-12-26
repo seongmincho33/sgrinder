@@ -13,24 +13,27 @@ sgrinder is an open source load testing tool written in Rust. You write tests in
 ## Why sgrinder
 
 - **Accurate.** In our tests, every request and error sgrinder reported matched the target server's own count. Latency stayed within about 0.3 ms of the server's own timing, even with 400 busy virtual users.
-- **Light.** 100 virtual users at full speed on one core used 26 MB of memory. There is no JVM to install or tune.
+- **Light.** 100 virtual users at full speed on one core used 22 MB of memory. There is no JVM to install or tune.
 - **It always finishes.** A server that never answers or a script stuck in a loop cannot hold a test open. If an agent loses its controller, it stops sending load.
 - **It fails early and clearly.** A test whose setup keeps failing stops right away. Connection errors, timeouts, HTTP errors and script errors are counted separately.
 - **Percentiles are real.** Agents send full histograms and the controller merges them, so p95 and p99 are never averages of averages.
 
 ## How it compares
 
-Five tools ran the same scenario on the same 4-core machine on 2026-12-18. Lower is better, except for requests per second and p99, where closest to the true value wins.
+On 2026-12-26 we ran sgrinder and [Gatling](https://gatling.io) with the same scenarios on the same 4-core machine. Both opened one connection for each virtual user.
 
-| | sgrinder | Gatling | k6 | JMeter | Locust |
-|---|---|---|---|---|---|
-| p99 latency at 400 users (true value: 100 ms) | **100.35 ms** | 103 ms | 115.16 ms | 104 ms | **100 ms** |
-| CPU time, 2,000 users for 60 s | **13.3 s** | 18.7 s | 19.9 s | 28.5 s | 19.4 s |
-| Memory, 100 users at full speed | **26 MB** | 260 MB | 217 MB | 789 MB | 57 MB |
-| Requests per second on one core | 24,345 | **60,819** | 12,627 | 12,636 | 8,920 |
-| Memory, 10,000 users | 1,609 MB | **429 MB** | 2,586 MB | 2,196 MB | 445 MB |
+| | sgrinder | Gatling |
+|---|---|---|
+| p99 latency at 400 users (server's own timing: 100.01 ms) | **100.22 ms** | 101 ms |
+| CPU time, 2,000 users for 60 s | **5.6 s** | 19.3 s |
+| Memory, 2,000 users | **141 MB** | 244 MB |
+| CPU time, 10,000 users for 60 s | **25 s** | 41 s |
+| Memory, 10,000 users | 594 MB | **386 MB** |
+| Requests per second on one core, after warm-up | 75,361 | 76,613 |
 
-Gatling is ahead on raw throughput per core and on memory at 10,000 users. These figures are for sgrinder commit `f27a022`. Memory use at 10,000 users has dropped by about half since then, and more engine work is under way. [Benchmark details and limits](docs/benchmarks.md)
+Maximum throughput per core is a tie: the gap is within measurement error. When users pause between requests, as real people do, sgrinder needs less CPU. Gatling uses less memory at 10,000 users.
+
+The figures are for sgrinder commit `2d35631`, built the way the Docker image is. A plain `cargo build --release` is about 10% slower at maximum throughput. We also compared an older version with k6, JMeter and Locust. [Benchmark details and limits](docs/benchmarks.md)
 
 ## Quick start
 

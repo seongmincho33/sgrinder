@@ -13,24 +13,27 @@ sgrinder est un outil de test de charge écrit en Rust. Vous écrivez vos tests 
 ## Pourquoi sgrinder
 
 - **Précis.** Dans nos tests, toutes les requêtes et erreurs signalées par sgrinder correspondaient au décompte du serveur lui-même. La latence est restée à environ 0,3 ms de celle mesurée par le serveur, même avec 400 utilisateurs virtuels envoyant des requêtes sans pause.
-- **Léger.** Avec 100 utilisateurs virtuels à pleine vitesse sur un seul cœur, il a utilisé 26 Mo de mémoire. Aucune JVM à installer ni à régler.
+- **Léger.** Avec 100 utilisateurs virtuels à pleine vitesse sur un seul cœur, il a utilisé 22 Mo de mémoire. Aucune JVM à installer ni à régler.
 - **Un test se termine toujours.** Ni un serveur qui ne répond pas, ni un script bloqué dans une boucle ne peuvent maintenir un test ouvert. Un agent qui perd la connexion avec son contrôleur cesse d'envoyer de la charge.
 - **Il échoue vite et clairement.** Un test dont la préparation échoue en boucle s'arrête aussitôt. Les erreurs de connexion, les délais dépassés, les erreurs HTTP et les erreurs de script sont comptés séparément.
 - **De vrais percentiles.** Les agents envoient des histogrammes complets et le contrôleur les fusionne : p95 et p99 ne sont jamais des moyennes de moyennes.
 
 ## Comparaison avec d'autres outils
 
-Le 2026-12-18, nous avons exécuté le même scénario avec cinq outils sur la même machine à 4 cœurs. Pour les requêtes par seconde, plus c'est élevé, mieux c'est ; pour p99, la valeur la plus proche de la réalité l'emporte ; pour le reste, plus c'est bas, mieux c'est.
+Le 2026-12-26, nous avons exécuté les mêmes scénarios avec sgrinder et [Gatling](https://gatling.io) sur la même machine à 4 cœurs. Les deux outils ont ouvert une connexion par utilisateur virtuel.
 
-| | sgrinder | Gatling | k6 | JMeter | Locust |
-|---|---|---|---|---|---|
-| Latence p99 avec 400 utilisateurs (valeur réelle : 100 ms) | **100,35 ms** | 103 ms | 115,16 ms | 104 ms | **100 ms** |
-| Temps CPU, 2 000 utilisateurs pendant 60 s | **13,3 s** | 18,7 s | 19,9 s | 28,5 s | 19,4 s |
-| Mémoire, 100 utilisateurs à pleine vitesse | **26 Mo** | 260 Mo | 217 Mo | 789 Mo | 57 Mo |
-| Requêtes par seconde sur un cœur | 24 345 | **60 819** | 12 627 | 12 636 | 8 920 |
-| Mémoire, 10 000 utilisateurs | 1 609 Mo | **429 Mo** | 2 586 Mo | 2 196 Mo | 445 Mo |
+| | sgrinder | Gatling |
+|---|---|---|
+| Latence p99 avec 400 utilisateurs (mesurée par le serveur : 100,01 ms) | **100,22 ms** | 101 ms |
+| Temps CPU, 2 000 utilisateurs pendant 60 s | **5,6 s** | 19,3 s |
+| Mémoire, 2 000 utilisateurs | **141 Mo** | 244 Mo |
+| Temps CPU, 10 000 utilisateurs pendant 60 s | **25 s** | 41 s |
+| Mémoire, 10 000 utilisateurs | 594 Mo | **386 Mo** |
+| Requêtes par seconde sur un cœur, après préchauffage | 75 361 | 76 613 |
 
-Gatling est devant pour le débit par cœur et pour la mémoire avec 10 000 utilisateurs. Ces chiffres correspondent au commit `f27a022` de sgrinder. Depuis, la mémoire utilisée avec 10 000 utilisateurs a diminué d'environ la moitié, et nous continuons d'améliorer le moteur. [Détails et limites des mesures (en anglais)](../benchmarks.md)
+Le débit maximal par cœur est à égalité : l'écart reste dans la marge d'erreur. Quand les utilisateurs font des pauses entre les requêtes, comme de vraies personnes, sgrinder consomme moins de CPU. Gatling utilise moins de mémoire avec 10 000 utilisateurs.
+
+Ces chiffres correspondent au commit `2d35631` de sgrinder, compilé comme l'image Docker. Avec un simple `cargo build --release`, le débit maximal est inférieur d'environ 10 %. Nous avons aussi comparé une version antérieure avec k6, JMeter et Locust. [Détails et limites des mesures (en anglais)](../benchmarks.md)
 
 ## Démarrage rapide
 
