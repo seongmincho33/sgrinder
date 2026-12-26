@@ -7,6 +7,7 @@ import { doorKey, isContainerRange, zones } from '../model/map'
 import { HINT_TEXT } from '../model/hint-text'
 import { useScan } from '../model/queries'
 import { scanLabel } from '../model/scan-label'
+import { viewpointOf } from '../model/viewpoint'
 import { DeviceDetail } from './device-detail'
 import { NetworkMap } from './network-map'
 import { ServerDetail } from './server-detail'
@@ -78,7 +79,7 @@ export function ScanResults({ id, agents, flawsDate, onAsk }: { id: string; agen
         <div className="discovery__results">
           {s.status === 'running' && <Progress s={s} />}
           {s.error && <Alert tone="critical">{serverText(s.error)}</Alert>}
-          <NetworkMap scan={s} agentName={agent?.name ?? s.agent_id} containerRange={isContainerRange(s.cidr, networks)} selected={selected} onSelect={setSelected} />
+          <NetworkMap scan={s} agentName={agent?.name ?? s.agent_id} fromDocker={!!agent && viewpointOf(agent) === 'docker'} containerRange={isContainerRange(s.cidr, networks)} selected={selected} onSelect={setSelected} />
           <CheckSummary scan={s} onSelect={setSelected} />
         </div>
       </Card>
