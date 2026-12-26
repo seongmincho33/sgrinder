@@ -3,7 +3,7 @@ import { Term } from '@/shared/ui'
 import { fmtBytes, fmtCompact, fmtInt, fmtMs, fmtTtfb } from '@/shared/lib'
 import type { SamplingRow } from '../model/sampling'
 
-/** nGrinder 실행 화면의 샘플링 표: 테스트 ID, 이름, 성공, 에러, MTT, TPS, Peak TPS, MTTFB, 응답 바이트/초 */
+/** Sampling table of nGrinder's running screen: test ID, name, successes, errors, MTT, TPS, Peak TPS, MTTFB, response bytes/s */
 export function SamplingTable({ rows }: { rows: SamplingRow[] }) {
   if (!rows.length) return <p className="card__sub">{tx('testRun.noRequestsYet')}</p>
   return (

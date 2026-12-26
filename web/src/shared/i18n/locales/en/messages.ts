@@ -1,6 +1,6 @@
 /**
- * 화면 문구의 원문(영어). 키는 '슬라이스.내용' 이고, 여러 화면이 함께 쓰는 문구는 common 에 둡니다.
- * {name} 은 값, {n|agent|agents} 는 n 이 하나일 때와 아닐 때의 낱말입니다.
+ * Source of the UI text (English). Keys are 'slice.content', and text shared by several screens is under common.
+ * {name} is a value, and {n|agent|agents} the word for n being one or not.
  */
 export const en = {
   'common.name': 'Name',

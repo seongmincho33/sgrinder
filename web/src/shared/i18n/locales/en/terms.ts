@@ -1,4 +1,4 @@
-/** 용어 사전의 영어 글. 본문의 [[id]] / [[id|보일 글자]] 는 다른 용어로 가는 링크입니다. 분류와 '함께 보기'는 shared/glossary/terms.ts 에 있습니다. */
+/** English text of the glossary. [[id]] / [[id|shown text]] in a body links to another term. Categories and "see also" are in shared/glossary/terms.ts. */
 export const TERM_TEXTS = {
   tps: {
     title: 'TPS (transactions per second)',
