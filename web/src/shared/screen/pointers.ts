@@ -3,11 +3,11 @@ import { measureRange, type Measured } from './measure'
 import { chartOf, isShown, openAround, waitForTarget } from './targets'
 
 export interface PointRequest {
-  /** data-ui 이름 */
+  /** data-ui name */
   target: string
-  /** 요소 옆에 붙는 짧은 설명. 없으면 테두리만 (설명이 이미 다른 곳에 있을 때) */
+  /** Short explanation next to the element. Without it, only an outline (when the explanation is already elsewhere) */
   note?: string
-  /** 차트일 때: 경과 초 구간 */
+  /** For a chart: the stretch in elapsed seconds */
   from_secs?: number
   to_secs?: number
 }
@@ -17,7 +17,7 @@ export interface Pointer {
   target: string
   note?: string
   range?: { from: number; to: number }
-  /** 차트 구간의 엔진 측정값을 화면 표기로 */
+  /** Engine measurements for a stretch of a chart, formatted for the screen */
   measured?: string[]
 }
 
@@ -43,22 +43,22 @@ export const removePointer = (key: number) => emit(pointers.filter((p) => p.key 
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** 머리의 고정 막대와, 짚는 동안 아래쪽에 줄어드는 도우미 패널에 가리지 않게 */
+/** Not hidden by the fixed bar at the top or by the assistant panel, which shrinks to the lower part while pointing */
 const MARGIN = { top: '110px', bottom: '270px' }
 
 export function scrollTo(el: HTMLElement, block?: ScrollLogicalPosition) {
   el.style.scrollMarginTop = MARGIN.top
-  // nearest 는 주변 내용을 남기려는 것이므로 덜 움직임
+  // nearest is meant to keep the surroundings in view, so move less
   el.style.scrollMarginBottom = block === 'nearest' ? '160px' : MARGIN.bottom
-  // 화면보다 큰 요소는 가운데로 맞추면 머리가 잘리므로 위에 맞춤
+  // Centering an element taller than the screen would cut off its top, so align it to the top
   const tall = el.getBoundingClientRect().height > innerHeight * 0.5
   el.scrollIntoView({ block: block ?? (tall ? 'start' : 'center'), behavior: reducedMotion() ? 'auto' : 'smooth' })
 }
 
 /**
- * 화면 요소를 테두리와 말풍선으로 짚습니다. 앞서 짚은 것은 지웁니다.
- * 찾지 못한 것은 건너뛰고 이유를 돌려줍니다. 화면을 옮기거나 Esc 를 누르면 사라집니다.
- * block: 스크롤을 맞출 자리. 기본은 가운데 (큰 요소는 위)
+ * Points at screen elements with an outline and a bubble. Clears what was pointed at before.
+ * Skips what it cannot find and returns the reason. It disappears when the screen changes or Esc is pressed.
+ * block: where to scroll it to. The middle by default (the top for large elements)
  */
 export async function pointAt(items: PointRequest[], block?: ScrollLogicalPosition): Promise<PointResult[]> {
   const next: Pointer[] = []

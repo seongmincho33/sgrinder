@@ -13,8 +13,8 @@ const SAMPLING = [1, 2, 3, 4, 5, 10, 30, 60]
 type Errors = Partial<Record<string, string>>
 
 /**
- * nGrinder 의 Test Configuration 과 같은 항목. 순서대로 답하면 되도록
- * 무엇을(스크립트·대상) → 얼마나(규모·시간·램프업) → 목표 → 고급 옵션.
+ * The same items as nGrinder's Test Configuration, in an order that can be answered from top to bottom:
+ * what (script, target) → how much (size, time, ramp-up) → goals → advanced options.
  */
 export function TestConfigForm({
   value: c,
@@ -37,7 +37,7 @@ export function TestConfigForm({
 
   const slo = c.slo ?? { max_error_rate_pct: null, max_p95_ms: null, min_tps: null }
   const rate = c.load_model === 'rate'
-  /** 도착률 모델: 램프업은 "목표 초당 반복까지 올리는 시간" 하나. 엔진의 단계 램프업 한 단계로 표현 */
+  /** Arrival-rate model: ramp-up is a single "time to reach the target iterations per second". Expressed as one step of the engine's stepped ramp-up */
   const setModel = (m: 'vusers' | 'rate') =>
     onChange({
       ...c,
@@ -434,8 +434,8 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
 }
 
 /**
- * 스크립트가 읽는 데이터 파일과 env 값. 데이터 파일은 스크립트와 같은 폴더에서 찾고,
- * env 는 설정의 전역 값을 보여주고 이 테스트에서만 덮어쓸 수 있게 합니다.
+ * Data files and env values the script reads. Data files are looked up in the script's folder,
+ * and env shows the global values from the settings, which can be overridden for this test only.
  */
 function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): void; error?: string }) {
   const file = useScriptFile(c.script_path || null, c.script_revision ?? undefined)

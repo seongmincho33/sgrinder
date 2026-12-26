@@ -17,7 +17,7 @@ const fmtPct = (v: number) => `${Math.round(v)}%`
 const fmtGb = (v: number) => `${v.toFixed(v < 10 ? 2 : 1)} GB`
 const fmtBps = (v: number) => `${fmtBytes(v)}/s`
 
-/** CPU, 메모리, 네트워크(받음/보냄), 사용자 정의 지표. nGrinder 의 Monitor 화면과 같은 항목. */
+/** CPU, memory, network (received/sent) and custom metrics. The same items as nGrinder's Monitor screen. */
 export function MonitorCharts({
   samples,
   syncKey,

@@ -7,12 +7,12 @@ import { fmtClock, fmtInt, parseDurationSecs } from '@/shared/lib'
 const SERIES: ChartSeries[] = [{ label: tx('common.activeVusers'), color: '--series-1', fill: true }]
 const RATE_SERIES: ChartSeries[] = [{ label: tx('configureTest.iterationsPerSecond'), color: '--series-1', fill: true }]
 
-/** 설정대로라면 시간에 따라 vuser 가 어떻게 늘어나는지 (nGrinder 의 램프업 그래프). */
+/** How the number of vusers grows over time with these settings (nGrinder's ramp-up chart). */
 export function RampUpPreview({ config: c }: { config: TestConfig }) {
   const data = useMemo(() => {
     const r = c.ramp_up
     if (c.load_model === 'rate') {
-      // 도착률: 0 → 목표까지 한 번에 고르게 올라감 (엔진과 같은 규칙)
+      // Arrival rate: rises evenly from 0 to the target in one go (same rule as the engine)
       const ramp = r.enabled ? parseDurationSecs(r.interval) : 0
       const total = Math.max(parseDurationSecs(c.duration), 1)
       const target = c.rate ?? 0

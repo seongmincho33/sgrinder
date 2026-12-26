@@ -12,7 +12,7 @@ import { Alert, Button, Card, CodeEditor, Field, Labeled, Term } from '@/shared/
 import { fmtInt, parseDurationSecs, fmtClock } from '@/shared/lib'
 import './test-composer.css'
 
-/** 칸 이름 → 사람이 읽는 이름 (오류 목록용) */
+/** Field name → readable name (for the list of errors) */
 const FIELD_NAME: Record<string, string> = {
   script: tx('common.script'),
   agents: tx('common.agents'),
@@ -36,7 +36,7 @@ const FIELD_NAME: Record<string, string> = {
   env: tx('common.scriptVariables'),
 }
 
-/** 주소로 미리 채워 두는 값 (/tests/new?script=…&vusers=5&duration=30s) */
+/** Values filled in from the address (/tests/new?script=…&vusers=5&duration=30s) */
 export interface TestPreset {
   name?: string
   agents?: number
@@ -45,9 +45,9 @@ export interface TestPreset {
 }
 
 /**
- * 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 저장합니다. 요약과 버튼은 스크롤해도 보입니다.
- * 기본 동작은 "저장"(준비됨) → 테스트 화면에서 실행/예약. 익숙한 사람은 "저장하고 바로 실행".
- * edit 를 주면 저장만 해 둔 테스트를 고칩니다. patch 는 리포트가 제안한 다음 테스트에서 바꿀 값입니다.
+ * Fill in the left side from the top, check the summary on the right, and save. The summary and buttons stay visible while scrolling.
+ * The main action is "Save" (ready) → run or schedule on the test screen. For experienced users there is "Save and run now".
+ * With edit, it changes a test that was only saved. patch holds the values to change for the next test suggested by a report.
  */
 export function TestComposer({ from, edit, script, patch, preset }: { from?: TestRun; edit?: TestRun; script?: string; patch?: TestPatch; preset?: TestPreset }) {
   const base = edit ?? from
@@ -76,7 +76,7 @@ export function TestComposer({ from, edit, script, patch, preset }: { from?: Tes
   const mutationError = start.error ?? update.error ?? runSaved.error
   const validate = useValidateScript()
   const form = useRef<HTMLDivElement>(null)
-  // 스크립트를 아직 안 골랐으면 첫 번째 스크립트를 씀
+  // If no script has been chosen yet, use the first one
   const firstScript = scripts.data?.find((s) => s.kind === 'file' && s.path.endsWith('.lua'))?.path ?? ''
   const config = draft.script_path ? draft : { ...draft, script_path: firstScript }
   const file = useScriptFile(config.script_path || null, config.script_revision ?? undefined)
@@ -84,7 +84,7 @@ export function TestComposer({ from, edit, script, patch, preset }: { from?: Tes
   const free = agents.data
     ? agents.data.filter((a) => a.approved && a.state === 'ready' && (!config.region || a.region === config.region)).length
     : null
-  // 새 테스트의 에이전트 수는 지금 쓸 수 있는 대수로 시작 (사용자가 바꾸면 그대로 둠)
+  // A new test starts with the number of agents available now (kept if the user changes it)
   useEffect(() => {
     if (!agentsTouched.current && free && free > 0) setDraft((d) => ({ ...d, agents: free }))
   }, [free])
@@ -93,7 +93,7 @@ export function TestComposer({ from, edit, script, patch, preset }: { from?: Tes
     setDraft(c)
   }
 
-  // 같은 스크립트로 돌린 직전 테스트: 풀 크기·에이전트 포화 경고에 씀
+  // Previous test of the same script: used for warnings about pool size and agent saturation
   const runs = useScriptRuns(config.script_path || null, 1)
   const prevId = runs.data?.items.find((r) => r.id !== edit?.id)?.id
   const prev = useTest(prevId)

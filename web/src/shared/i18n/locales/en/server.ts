@@ -1,9 +1,9 @@
 /**
- * 컨트롤러(crates/controller)가 영어로 보내는, 화면에 보이는 문구들. {이름} 자리에는 값이 들어갑니다.
- * 러스트 쪽 문구를 고치면 여기도 같이 고쳐야 번역이 나옵니다(server-messages.test.ts 가 어긋난 것을 잡습니다).
+ * Messages that the controller (crates/controller) sends in English and the screen shows. Values go into the {name} slots.
+ * When a message changes in Rust, change it here too or it will not be translated (server-messages.test.ts catches mismatches).
  */
 export const SERVER_MESSAGES = [
-  // 테스트
+  // Tests
   'Test not found',
   'Agent not found',
   'Interrupted because the controller restarted',
@@ -28,7 +28,7 @@ export const SERVER_MESSAGES = [
   "A running test can't be deleted. Stop it first",
   'Only a finished test can be the baseline',
   "Agents can't update themselves yet. Restart them with the new image",
-  // 진행 로그
+  // Progress log
   'The schedule was canceled',
   'Not enough agents available (needed {need}, available {available})',
   'Starting on {n} agent(s): {names} ({vusers} vusers per agent)',
@@ -47,7 +47,7 @@ export const SERVER_MESSAGES = [
   'Lost the connection to the controller',
   'Failed: {error}',
   'Done ({reason})',
-  // 스크립트 검증
+  // Script validation
   'Running init() and run() once with 1 vuser',
   'Data file {name}: {n} bytes',
   'Data file {name} not found (upload it as {path})',
@@ -62,7 +62,7 @@ export const SERVER_MESSAGES = [
   'Failed request: {request} -> {response}',
   'Validation passed: no errors',
   'Validation failed',
-  // 스크립트 저장소, 환경 변수
+  // Script storage, environment variables
   'The path is empty',
   "The path can't contain . or ..",
   "{path} is a file, so it can't be used as a folder",
@@ -73,7 +73,7 @@ export const SERVER_MESSAGES = [
   "Variable names can use only letters, digits and underscores, and can't start with a digit: {name}",
   'The same name appears twice: {name}',
   'Enter a value for the secret {name}',
-  // 주변 서버 탐색
+  // Nearby-server discovery
   'The range has an invalid prefix: {range}',
   'Not an IPv4 range: {range} (for example 10.0.1.0/24)',
   '{range} is not a private range. Scans are only allowed inside 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16',
@@ -107,7 +107,7 @@ export const SERVER_MESSAGES = [
   'The home page answers with {status}, so only the health check can be called',
   'No API can be called without input, so this starts with the health check ({path})',
   "No GET endpoint can be called without input. You'll need to write the script yourself",
-  // AI 도우미
+  // AI assistant
   '{model} (latest, fast and affordable)',
   '{model} (default)',
   '{model} (latest, deeper analysis)',
@@ -143,7 +143,7 @@ export const SERVER_MESSAGES = [
   'Model {model} not found. Check the model ID (this API key may also not have access to it)',
   'The response stream was interrupted: {error}',
   'The response was cut off partway',
-  // 승인 카드
+  // Approval cards
   'Edit script: {path} (revision {from} → {to})',
   'Save new script: {path}',
   'Validate script: {path} (revision {n})',
