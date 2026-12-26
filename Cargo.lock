@@ -1524,6 +1524,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rlimit"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f35ee2729c56bb610f6dba436bf78135f728b7373bdffae2ec815b2d3eb98cc3"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1750,6 +1759,7 @@ dependencies = [
  "clap",
  "humantime",
  "mimalloc",
+ "rlimit",
  "serde_json",
  "sgrinder-controller",
  "sgrinder-engine",
@@ -1793,9 +1803,11 @@ dependencies = [
  "hyper-util",
  "mlua",
  "reqwest",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tower-service",
 ]

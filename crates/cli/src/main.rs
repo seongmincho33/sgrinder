@@ -104,6 +104,8 @@ struct RunArgs {
 
 fn main() {
     let cli = Cli::parse();
+    // Every vuser keeps connections of its own, and the usual default allows only 1,024.
+    let _ = rlimit::increase_nofile_limit(u64::MAX);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

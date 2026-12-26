@@ -1,19 +1,22 @@
 //! HTTP client for vusers.
 //!
-//! Plain `http://` requests are sent and read directly on the socket by the vuser's own
-//! task. That leaves out everything a general-purpose client does per request (parsing the
+//! Requests are sent and read directly on the connection by the vuser's own task. That leaves out everything a general-purpose client does per request (parsing the
 //! URL, building header maps, handing the request to a connection task and waiting to be
 //! woken by it), which used to cost more than the network system calls.
 //!
-//! Everything that needs more than that (`https://`, a proxy from the environment,
-//! `user:password@` URLs, headers that change the framing, requests that cannot be built)
-//! goes through reqwest, which also produces the error for invalid requests.
+//! Everything that needs more than that (a proxy from the environment, `user:password@`
+//! URLs, headers that change the framing, requests that cannot be built) goes through
+//! reqwest, which also produces the error for invalid requests.
 //!
-//! Both paths behave the same: HTTP/1.1, keep-alive connections shared by all vusers and
-//! reused most-recent-first, at most 10 redirects, and a timeout that covers everything
-//! from connecting to the last body byte.
+//! Both paths behave the same: HTTP/1.1, keep-alive, at most 10 redirects, and a timeout
+//! that covers everything from connecting to the last body byte.
+//!
+//! Every vuser has connections and TLS sessions of its own, like separate users do. If
+//! vusers shared them, a test with think time would open only a few connections, and the
+//! server would be spared most of the work that real users cause.
 
 mod response;
+mod tls;
 
 use crate::options::Options;
 use anyhow::{Context as _, Result};
@@ -26,16 +29,20 @@ use reqwest::Url;
 use response::Decoder;
 pub use response::Reply;
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::future::{poll_fn, Future};
 use std::io::{ErrorKind, IoSlice};
 use std::pin::{pin, Pin};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
-use std::task::{ready, Context, Poll};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
+use std::task::{ready, Context, Poll, Waker};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::time::Sleep;
+use tokio_rustls::client::TlsStream;
+use tokio_rustls::rustls::pki_types::ServerName;
+use tokio_rustls::rustls::ClientConfig;
+use tokio_rustls::TlsConnector;
 use tower_service::Service;
 
 const USER_AGENT: &str = concat!("sgrinder/", env!("CARGO_PKG_VERSION"));
@@ -79,23 +86,27 @@ struct Outgoing {
 
 /// Shared by every vuser of the process.
 pub struct Client {
-    fallback: reqwest::Client,
+    tls: ClientConfig,
     connector: HttpConnector,
     connect_timeout: Duration,
     proxies: Matcher,
     /// By URL as written in the script. `None`: has to go through reqwest.
     urls: RwLock<HashMap<Box<str>, Option<Arc<Target>>>>,
-    /// Idle connections by `host:port`, most recently used last.
-    idle: Mutex<HashMap<Arc<str>, VecDeque<Conn>>>,
 }
 
 /// Per-vuser state.
 #[derive(Default)]
 pub struct Session {
     timer: Mutex<Option<Pin<Box<Sleep>>>>,
+    /// Open connections by [`Target::pool_key`]. A vuser sends one request at a time, so
+    /// there is at most one for each server.
+    idle: Mutex<Vec<(Arc<str>, Conn)>>,
+    /// Created by the first request that needs it.
+    tls: OnceLock<Arc<ClientConfig>>,
+    fallback: OnceLock<reqwest::Client>,
 }
 
-/// A parsed `http://` URL.
+/// A parsed `http://` or `https://` URL.
 struct Target {
     url: Url,
     /// Where to connect.
@@ -104,6 +115,9 @@ struct Target {
     path: String,
     /// Value of the Host header.
     host: String,
+    /// Name to verify the certificate against; `None` for `http://`.
+    tls_name: Option<ServerName<'static>>,
+    /// Scheme, host and port.
     pool_key: Arc<str>,
     /// Ready-made head of a GET request without extra headers.
     plain_get: Vec<u8>,
@@ -112,17 +126,10 @@ struct Target {
 impl Client {
     pub fn new(opts: &Options) -> Result<Self> {
         let connect_timeout = opts.timeout.min(Duration::from_secs(10));
-        let fallback = reqwest::Client::builder()
-            .tcp_nodelay(true)
-            .pool_max_idle_per_host(opts.vusers.min(100_000) as usize)
-            .pool_idle_timeout(IDLE_TIMEOUT)
-            .connect_timeout(connect_timeout)
-            .tls_danger_accept_invalid_certs(opts.insecure)
-            .user_agent(USER_AGENT)
-            .build()
-            .context("failed to build HTTP client")?;
+        let tls = tls::config(opts.insecure).context("failed to set up TLS")?;
         // Same socket options as reqwest's defaults.
         let mut connector = HttpConnector::new();
+        connector.enforce_http(false);
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(connect_timeout));
         connector.set_keepalive(Some(Duration::from_secs(15)));
@@ -131,12 +138,11 @@ impl Client {
         #[cfg(target_os = "linux")]
         connector.set_tcp_user_timeout(Some(Duration::from_secs(30)));
         Ok(Self {
-            fallback,
+            tls,
             connector,
             connect_timeout,
             proxies: Matcher::from_system(),
             urls: RwLock::default(),
-            idle: Mutex::new(HashMap::new()),
         })
     }
 
@@ -148,10 +154,10 @@ impl Client {
         call: Call<'_>,
     ) -> (Duration, Result<Reply, Failure>) {
         let Some((target, req)) = self.prepare(&call) else {
-            return self.send_fallback(call).await;
+            return self.send_fallback(session, call).await;
         };
         let start = Instant::now();
-        let work = self.follow(target, req);
+        let work = self.follow(session, target, req);
         let out = match with_deadline(&session.timer, start + call.timeout.min(MAX_TIMEOUT), work)
             .await
         {
@@ -218,7 +224,7 @@ impl Client {
     }
 
     fn target(&self, url: Url) -> Option<Arc<Target>> {
-        if url.scheme() != "http" || !url.username().is_empty() || url.password().is_some() {
+        if !url.username().is_empty() || url.password().is_some() {
             return None;
         }
         let full: Uri = url.as_str().parse().ok()?;
@@ -226,16 +232,25 @@ impl Client {
             return None;
         }
         let host = url.host_str()?;
+        let tls_name = match url.scheme() {
+            "http" => None,
+            "https" => {
+                let bare = host.trim_start_matches('[').trim_end_matches(']');
+                Some(ServerName::try_from(bare.to_string()).ok()?)
+            }
+            _ => return None,
+        };
         // `Url` drops the default port, so this is what belongs in the Host header.
         let authority = match url.port() {
             Some(p) => format!("{host}:{p}"),
             None => host.to_string(),
         };
         let mut target = Target {
-            origin: format!("http://{authority}/").parse().ok()?,
+            origin: format!("{}://{authority}/", url.scheme()).parse().ok()?,
             path: full.path_and_query()?.as_str().to_string(),
-            pool_key: authority.as_str().into(),
+            pool_key: format!("{}://{authority}", url.scheme()).into(),
             host: authority,
+            tls_name,
             plain_get: Vec::new(),
             url,
         };
@@ -243,10 +258,15 @@ impl Client {
         Some(Arc::new(target))
     }
 
-    async fn follow(&self, mut target: Arc<Target>, mut req: Outgoing) -> Result<Reply, Failure> {
+    async fn follow(
+        &self,
+        session: &Session,
+        mut target: Arc<Target>,
+        mut req: Outgoing,
+    ) -> Result<Reply, Failure> {
         let mut redirects = 0;
         loop {
-            let reply = self.exchange(&target, &req).await?;
+            let reply = self.exchange(session, &target, &req).await?;
             let Some(next) = redirect_location(&reply, &target.url) else {
                 return Ok(reply);
             };
@@ -295,25 +315,58 @@ impl Client {
             }
             match self.target(next.clone()) {
                 Some(t) => target = t,
-                None => return self.hand_over(next, req).await,
+                None => return self.hand_over(session, next, req).await,
             }
         }
     }
 
-    /// Continues a redirect chain with reqwest, e.g. from `http://` to `https://`.
-    async fn hand_over(&self, url: Url, req: Outgoing) -> Result<Reply, Failure> {
-        let mut r = self.fallback.request(req.method, url).headers(req.headers);
+    /// The vuser's TLS settings. A vuser resumes its own TLS sessions, not those of others.
+    fn tls<'a>(&self, session: &'a Session) -> &'a Arc<ClientConfig> {
+        session
+            .tls
+            .get_or_init(|| Arc::new(tls::with_own_sessions(&self.tls)))
+    }
+
+    fn fallback<'a>(&self, session: &'a Session) -> Result<&'a reqwest::Client, Failure> {
+        if let Some(c) = session.fallback.get() {
+            return Ok(c);
+        }
+        let client = reqwest::Client::builder()
+            .tcp_nodelay(true)
+            .pool_idle_timeout(IDLE_TIMEOUT)
+            .connect_timeout(self.connect_timeout)
+            .tls_backend_preconfigured(ClientConfig::clone(self.tls(session)))
+            .user_agent(USER_AGENT)
+            .build()
+            .map_err(failure)?;
+        Ok(session.fallback.get_or_init(|| client))
+    }
+
+    /// Continues a redirect chain with reqwest, e.g. to a URL that needs a proxy.
+    async fn hand_over(
+        &self,
+        session: &Session,
+        url: Url,
+        req: Outgoing,
+    ) -> Result<Reply, Failure> {
+        let client = self.fallback(session)?;
+        let mut r = client.request(req.method, url).headers(req.headers);
         if let Some(b) = req.body {
             r = r.body(b);
         }
         read_reqwest(r).await
     }
 
-    async fn send_fallback(&self, call: Call<'_>) -> (Duration, Result<Reply, Failure>) {
-        let mut req = self
-            .fallback
-            .request(call.method, call.url)
-            .timeout(call.timeout);
+    async fn send_fallback(
+        &self,
+        session: &Session,
+        call: Call<'_>,
+    ) -> (Duration, Result<Reply, Failure>) {
+        let client = match self.fallback(session) {
+            Ok(c) => c,
+            Err(e) => return (Duration::ZERO, Err(e)),
+        };
+        let mut req = client.request(call.method, call.url).timeout(call.timeout);
         for (k, v) in call.headers {
             req = req.header(k.as_str(), v.as_str());
         }
@@ -326,10 +379,15 @@ impl Client {
     }
 
     /// One request and its complete response, without redirects.
-    async fn exchange(&self, target: &Target, req: &Outgoing) -> Result<Reply, Failure> {
-        let mut conn = match self.checkout(&target.pool_key) {
+    async fn exchange(
+        &self,
+        session: &Session,
+        target: &Target,
+        req: &Outgoing,
+    ) -> Result<Reply, Failure> {
+        let mut conn = match session.checkout(&target.pool_key) {
             Some(c) => c,
-            None => self.connect(target).await?,
+            None => self.connect(session, target).await?,
         };
         let built;
         let head = if req.method == Method::GET && req.headers.is_empty() && req.body.is_none() {
@@ -354,41 +412,12 @@ impl Client {
                 }
             })?;
         if reusable {
-            self.release(&target.pool_key, conn);
+            session.release(&target.pool_key, conn);
         }
         Ok(reply)
     }
 
-    /// Takes the most recently used idle connection that is still open.
-    fn checkout(&self, key: &str) -> Option<Conn> {
-        loop {
-            let conn = lock(&self.idle).get_mut(key)?.pop_back()?;
-            if conn.idle_since.elapsed() < IDLE_TIMEOUT && conn.is_open() {
-                return Some(conn);
-            }
-        }
-    }
-
-    fn release(&self, key: &Arc<str>, mut conn: Conn) {
-        conn.idle_since = Instant::now();
-        let mut expired = Vec::new();
-        let mut idle = lock(&self.idle);
-        let list = match idle.get_mut(key) {
-            Some(l) => l,
-            None => idle.entry(key.clone()).or_default(),
-        };
-        while list
-            .front()
-            .is_some_and(|c| conn.idle_since - c.idle_since >= IDLE_TIMEOUT)
-        {
-            expired.extend(list.pop_front());
-        }
-        list.push_back(conn);
-        // Sockets in `expired` are closed after the lock is released.
-        drop(idle);
-    }
-
-    async fn connect(&self, target: &Target) -> Result<Conn, Failure> {
+    async fn connect(&self, session: &Session, target: &Target) -> Result<Conn, Failure> {
         let failure = |kind, reason: String| Failure {
             kind,
             detail: format!(
@@ -397,23 +426,52 @@ impl Client {
             ),
         };
         let mut connector = self.connector.clone();
-        // The connector's own timeout does not cover name resolution; this one does.
-        let stream =
-            tokio::time::timeout(self.connect_timeout, connector.call(target.origin.clone()))
+        let open = async {
+            let tcp = connector.call(target.origin.clone()).await.map_err(|e| {
+                let kind = if timed_out(&e) {
+                    "timeout"
+                } else {
+                    "connection failed"
+                };
+                failure(kind, chain(&e))
+            })?;
+            let tcp = tcp.into_inner();
+            let Some(name) = &target.tls_name else {
+                return Ok(Stream::Plain(tcp));
+            };
+            TlsConnector::from(self.tls(session).clone())
+                .connect(name.clone(), tcp)
                 .await
-                .map_err(|_| failure("timeout", "operation timed out".into()))?
-                .map_err(|e| {
-                    let kind = if timed_out(&e) {
-                        "timeout"
-                    } else {
-                        "connection failed"
-                    };
-                    failure(kind, chain(&e))
-                })?;
+                .map(|s| Stream::Tls(Box::new(s)))
+                .map_err(|e| failure("connection failed", chain(&e)))
+        };
+        // The connector's own timeout covers neither name resolution nor the TLS
+        // handshake; this one does.
+        let stream = tokio::time::timeout(self.connect_timeout, open)
+            .await
+            .map_err(|_| failure("timeout", "operation timed out".into()))??;
         Ok(Conn {
-            stream: stream.into_inner(),
+            stream,
             idle_since: Instant::now(),
         })
+    }
+}
+
+impl Session {
+    /// Takes the idle connection to a server, if it is still open.
+    fn checkout(&self, key: &str) -> Option<Conn> {
+        let mut idle = lock(&self.idle);
+        let i = idle.iter().position(|(k, _)| **k == *key)?;
+        let (_, mut conn) = idle.swap_remove(i);
+        (conn.idle_since.elapsed() < IDLE_TIMEOUT && conn.is_open()).then_some(conn)
+    }
+
+    fn release(&self, key: &Arc<str>, mut conn: Conn) {
+        let now = Instant::now();
+        conn.idle_since = now;
+        let mut idle = lock(&self.idle);
+        idle.retain(|(_, c)| now - c.idle_since < IDLE_TIMEOUT);
+        idle.push((key.clone(), conn));
     }
 }
 
@@ -457,9 +515,14 @@ fn request_head(
     out
 }
 
+enum Stream {
+    Plain(TcpStream),
+    Tls(Box<TlsStream<TcpStream>>),
+}
+
 /// An open connection.
 struct Conn {
-    stream: TcpStream,
+    stream: Stream,
     idle_since: Instant,
 }
 
@@ -486,18 +549,12 @@ impl Conn {
         let mut out = &mut out[..];
         let mut decoder = Decoder::new(head_request);
         let mut write_error = None;
+        // TLS keeps encrypted data that the socket did not take yet.
+        let mut unflushed = matches!(self.stream, Stream::Tls(_));
         let done = poll_fn(|cx| loop {
             let mut progress = false;
             if !out.is_empty() {
-                let mut stream = Pin::new(&mut self.stream);
-                // Requests without a body are a single buffer, which a plain send handles
-                // a little faster.
-                let sent = match &*out {
-                    [one] => stream.as_mut().poll_write(cx, one),
-                    [one, rest] if rest.is_empty() => stream.as_mut().poll_write(cx, one),
-                    many => stream.as_mut().poll_write_vectored(cx, many),
-                };
-                match sent {
+                match self.stream.poll_send(cx, out) {
                     Poll::Ready(Ok(n)) if n > 0 => {
                         IoSlice::advance_slices(&mut out, n);
                         progress = true;
@@ -509,6 +566,12 @@ impl Conn {
                         progress = true;
                     }
                     Poll::Pending => {}
+                }
+            }
+            if unflushed && out.is_empty() && write_error.is_none() {
+                if let Poll::Ready(r) = self.stream.poll_flush(cx) {
+                    unflushed = false;
+                    write_error = r.err();
                 }
             }
             match self.poll_receive(cx, &mut decoder) {
@@ -524,7 +587,8 @@ impl Conn {
         .await;
         match done {
             Ok(()) => {
-                let reusable = decoder.keep_alive() && out.is_empty() && write_error.is_none();
+                let reusable =
+                    decoder.keep_alive() && out.is_empty() && !unflushed && write_error.is_none();
                 Ok((decoder.finish(), reusable))
             }
             Err(e) => {
@@ -554,7 +618,7 @@ impl Conn {
         }
         BUFFER.with_borrow_mut(|b| {
             let mut buf = ReadBuf::new(b);
-            ready!(Pin::new(&mut self.stream).poll_read(cx, &mut buf))?;
+            ready!(self.stream.poll_receive(cx, &mut buf))?;
             let step = if buf.filled().is_empty() {
                 decoder.eof().map(|()| true)
             } else {
@@ -566,8 +630,59 @@ impl Conn {
 
     /// False if the server closed the connection (or sent something unasked) while it was
     /// idle. Costs no system call unless something did arrive.
-    fn is_open(&self) -> bool {
-        matches!(self.stream.try_read(&mut [0; 1]), Err(e) if e.kind() == ErrorKind::WouldBlock)
+    fn is_open(&mut self) -> bool {
+        match &mut self.stream {
+            Stream::Plain(s) => {
+                matches!(s.try_read(&mut [0; 1]), Err(e) if e.kind() == ErrorKind::WouldBlock)
+            }
+            // Has to go through TLS: servers send session tickets at any time.
+            Stream::Tls(s) => {
+                let mut cx = Context::from_waker(Waker::noop());
+                Pin::new(s)
+                    .poll_read(&mut cx, &mut ReadBuf::new(&mut [0; 1]))
+                    .is_pending()
+            }
+        }
+    }
+}
+
+impl Stream {
+    fn poll_send(&mut self, cx: &mut Context<'_>, out: &[IoSlice]) -> Poll<std::io::Result<usize>> {
+        fn send<S: AsyncWrite + Unpin>(
+            s: &mut S,
+            cx: &mut Context<'_>,
+            out: &[IoSlice],
+        ) -> Poll<std::io::Result<usize>> {
+            // Requests without a body are a single buffer, which a plain send handles a
+            // little faster.
+            match out {
+                [one] => Pin::new(s).poll_write(cx, one),
+                [one, rest] if rest.is_empty() => Pin::new(s).poll_write(cx, one),
+                many => Pin::new(s).poll_write_vectored(cx, many),
+            }
+        }
+        match self {
+            Self::Plain(s) => send(s, cx, out),
+            Self::Tls(s) => send(s, cx, out),
+        }
+    }
+
+    fn poll_flush(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self {
+            Self::Plain(s) => Pin::new(s).poll_flush(cx),
+            Self::Tls(s) => Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_receive(
+        &mut self,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match self {
+            Self::Plain(s) => Pin::new(s).poll_read(cx, buf),
+            Self::Tls(s) => Pin::new(s).poll_read(cx, buf),
+        }
     }
 }
 
@@ -634,10 +749,14 @@ async fn read_reqwest(req: reqwest::RequestBuilder) -> Result<Reply, Failure> {
         let headers = std::mem::take(resp.headers_mut());
         Ok(Reply::from_parts(status, &headers, &resp.bytes().await?))
     };
-    read.await.map_err(|e: reqwest::Error| Failure {
+    read.await.map_err(failure)
+}
+
+fn failure(e: reqwest::Error) -> Failure {
+    Failure {
         kind: classify(&e),
         detail: chain(&e),
-    })
+    }
 }
 
 fn classify(e: &reqwest::Error) -> &'static str {

@@ -6,8 +6,12 @@ use sgrinder_engine::runner::CancelToken;
 use sgrinder_engine::{run, Options, Report, RunConfig};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio_rustls::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+use tokio_rustls::rustls::ServerConfig;
+use tokio_rustls::TlsAcceptor;
 
 /// What the server saw: (connection number, request head, body length).
 type Log = Arc<Mutex<Vec<(usize, String, usize)>>>;
@@ -51,7 +55,12 @@ fn answer(path: &str, port: u16) -> Option<(String, bool)> {
     })
 }
 
-async fn serve(mut s: TcpStream, id: usize, port: u16, log: Log) -> std::io::Result<()> {
+async fn serve(
+    mut s: impl AsyncRead + AsyncWrite + Unpin,
+    id: usize,
+    port: u16,
+    log: Log,
+) -> std::io::Result<()> {
     let mut buf = Vec::new();
     loop {
         let end = loop {
@@ -96,6 +105,24 @@ async fn serve(mut s: TcpStream, id: usize, port: u16, log: Log) -> std::io::Res
 }
 
 async fn server() -> (u16, Log) {
+    server_with(None).await
+}
+
+/// `https://` with a certificate that nobody trusts.
+async fn tls_server() -> (u16, Log) {
+    let cert = CertificateDer::from(&include_bytes!("tls/cert.der")[..]);
+    let key = PrivatePkcs8KeyDer::from(&include_bytes!("tls/key.der")[..]);
+    let provider = Arc::new(aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key.into())
+        .unwrap();
+    server_with(Some(TlsAcceptor::from(Arc::new(config)))).await
+}
+
+async fn server_with(tls: Option<TlsAcceptor>) -> (u16, Log) {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
     let log = Log::default();
@@ -103,7 +130,13 @@ async fn server() -> (u16, Log) {
     tokio::spawn(async move {
         for id in 0..=usize::MAX {
             let (s, _) = l.accept().await.unwrap();
-            tokio::spawn(serve(s, id, port, log.clone()));
+            let (tls, log) = (tls.clone(), log.clone());
+            tokio::spawn(async move {
+                match tls {
+                    None => serve(s, id, port, log).await,
+                    Some(tls) => serve(tls.accept(s).await?, id, port, log).await,
+                }
+            });
         }
     });
     (port, out)
@@ -266,4 +299,100 @@ async fn waiting_works_inside_the_scripts_own_coroutines() {
     )
     .await;
     assert_eq!((r.total.count, r.total.errors), (4, 0));
+}
+
+/// Connections the server saw, as the sorted sets of vusers that used each of them.
+fn users_by_connection(log: &Log) -> Vec<Vec<String>> {
+    let mut seen = std::collections::BTreeMap::<usize, std::collections::BTreeSet<String>>::new();
+    for (id, head, _) in log.lock().unwrap().iter() {
+        let user = head.lines().find_map(|l| l.strip_prefix("x-vu: ")).unwrap();
+        seen.entry(*id).or_default().insert(user.to_string());
+    }
+    seen.into_values()
+        .map(|s| s.into_iter().collect())
+        .collect()
+}
+
+/// Think time leaves connections idle, which is when a shared pool would hand them to
+/// another vuser.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_vuser_keeps_a_connection_of_its_own() {
+    // `Connection: keep-alive` changes nothing but takes the path through reqwest.
+    for extra in ["", "Connection = 'keep-alive',"] {
+        for tls in [false, true] {
+            let (scheme, (port, log)) = match tls {
+                false => ("http", server().await),
+                true => ("https", tls_server().await),
+            };
+            let r = run(
+                RunConfig {
+                    source: format!(
+                        r#"function run(vu)
+                             local o = {{ headers = {{ {extra} ["X-Vu"] = tostring(vu.id) }} }}
+                             local r = http.get("{scheme}://localhost:{port}/ok", o)
+                             check(r.body == "ok", "ok")
+                             sleep(0.02 + vu.id * 0.001)
+                           end"#
+                    ),
+                    chunk_name: "test".into(),
+                    options: Options {
+                        vusers: 20,
+                        duration: Duration::from_secs(20),
+                        iterations: Some(8),
+                        insecure: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                CancelToken::new(),
+                |_| {},
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                (r.total.count, r.total.errors),
+                (160, 0),
+                "{scheme} {extra}"
+            );
+            let users = users_by_connection(&log);
+            assert!(users.iter().all(|u| u.len() == 1), "{users:?}");
+            if extra.is_empty() {
+                assert_eq!(users.len(), 20, "{scheme}");
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn https() {
+    let (port, _) = tls_server().await;
+    let go = |insecure| async move {
+        let source = format!(
+            r#"function run(vu)
+                 local base = "https://127.0.0.1:{port}"
+                 local r = http.post(base .. "/ok", ("x"):rep(3000000), {{ name = "upload" }})
+                 check(r.body == "ok", "upload")
+                 check(http.get(base .. "/chunked", {{ name = "get" }}).body == "abcde", "chunked")
+                 local r = http.get(base .. "/hang", {{ name = "hang", timeout = 0.2 }})
+                 check(r.error:match("^timeout") ~= nil, "timeout")
+               end"#
+        );
+        let config = RunConfig {
+            source,
+            chunk_name: "test".into(),
+            options: Options {
+                duration: Duration::from_secs(20),
+                iterations: Some(1),
+                insecure,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        run(config, CancelToken::new(), |_| {}).await.unwrap()
+    };
+    let r = go(true).await;
+    assert!(r.checks.values().all(|c| c.fails == 0), "{:?}", r.checks);
+    // The certificate is rejected unless the test says not to check it.
+    let r = go(false).await;
+    assert_eq!(r.requests["get"].error_kinds["connection failed"], 1);
 }
