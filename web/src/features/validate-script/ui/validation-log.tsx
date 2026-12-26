@@ -1,5 +1,5 @@
 import type { ScriptValidation } from '@/shared/api'
-import { tx } from '@/shared/i18n'
+import { serverText, tx } from '@/shared/i18n'
 import { Alert } from '@/shared/ui'
 
 export function ValidationLog({ result, error }: { result?: ScriptValidation; error?: Error | null }) {
@@ -12,7 +12,7 @@ export function ValidationLog({ result, error }: { result?: ScriptValidation; er
         {result.options && (
           <span className="card__sub">{tx('validateScript.scriptOptionsVusersDuration', { vusers: result.options.vusers, duration: result.options.duration })}</span>
         )}
-        <pre style={{ marginTop: 6 }}>{result.log.join('\n')}</pre>
+        <pre style={{ marginTop: 6 }}>{result.log.map(serverText).join('\n')}</pre>
       </div>
     </Alert>
   )

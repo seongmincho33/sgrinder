@@ -950,5 +950,5 @@ export const en = {
   'validateScript.validationRequestFailed': 'Validation request failed: {message}',
   'validateScript.validationPassed': 'Validation passed',
   'validateScript.validationFailed': 'Validation failed',
-  'validateScript.scriptOptionsVusersDuration': ' · script options: {vusers} vusers, duration {duration}',
+  'validateScript.scriptOptionsVusersDuration': ' · script options: {vusers} {vusers|vuser|vusers}, duration {duration}',
 } as const

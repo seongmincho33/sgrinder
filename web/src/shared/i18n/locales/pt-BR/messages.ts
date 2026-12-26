@@ -948,5 +948,5 @@ export const messages: Messages = {
   'validateScript.validationRequestFailed': 'A solicitação de validação falhou: {message}',
   'validateScript.validationPassed': 'Validação aprovada',
   'validateScript.validationFailed': 'Validação com falha',
-  'validateScript.scriptOptionsVusersDuration': ' · opções do script: {vusers} vusers, duração {duration}',
+  'validateScript.scriptOptionsVusersDuration': ' · opções do script: {vusers} {vusers|vuser|vusers}, duração {duration}',
 }
