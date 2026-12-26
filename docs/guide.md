@@ -40,7 +40,16 @@ SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
   docker compose -f compose.agent.yml up -d --scale agent=4
 ```
 
-An agent's region lets you pick agents by location when you create a test. To name an agent, start it with `--name` or `SGRINDER_AGENT_NAME` (default: the host name). With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, a new agent gets no work until you approve it on the Agents screen.
+An agent's region lets you pick agents by location when you create a test. To name an agent, start it with `--name` or `SGRINDER_AGENT_NAME` (default: the host name).
+
+Agents receive your scripts and secret values, so the controller gives work only to agents it can trust. An agent is trusted if it shows the controller's **agent key**, or once you approve it on the Agents screen. The agents in `docker-compose.yml` and the one in `sgrinder start` get the key by themselves. For agents on other machines, either approve each one after it starts, or give both sides the same key:
+
+```bash
+openssl rand -hex 32     # put it in .env next to the compose file on both machines
+# SGRINDER_AGENT_KEY=...
+```
+
+With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, every new agent waits for approval, even with the key. The key keeps unknown agents out. It is not a login: anyone who can open the web UI can also approve an agent, so keep the port on a network you trust.
 
 ### Without Docker
 
@@ -56,7 +65,7 @@ To run the parts separately:
 
 ```bash
 sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
-sgrinder agent --controller http://127.0.0.1:7777 --region seoul
+sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./data/agent.key
 ```
 
 | Environment variable | Command | Meaning |
@@ -64,7 +73,10 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 | `SGRINDER_LISTEN` | start, serve | Address to listen on (default `127.0.0.1:7777`; the image uses `0.0.0.0:7777`) |
 | `SGRINDER_WEB_DIR` | start, serve | Folder with the built web UI. Without it, only the API is served |
 | `SGRINDER_DATA_DIR` | start, serve | Where scripts and finished tests are stored. Without it, they are kept in memory only |
-| `SGRINDER_REQUIRE_APPROVAL` | serve | New agents need approval |
+| `SGRINDER_AGENT_KEY` | start, serve, agent | Key that lets an agent join without approval. Without it, the controller generates one in `agent.key` in its data folder |
+| `SGRINDER_AGENT_KEY_FILE` | serve, agent | Another file to keep the key in, or to read it from |
+| `SGRINDER_REQUIRE_APPROVAL` | serve | New agents need approval even with the key |
+| `SGRINDER_ALLOWED_HOSTS` | start, serve | Host names the web UI may be opened with, separated by commas. Needed behind a reverse proxy on the same machine |
 | `SGRINDER_SECRET_KEY` | serve | Key that encrypts the stored Claude API key. Without it, `data/secret.key` is generated |
 | `SGRINDER_CONTROLLER` | agent | Controller address |
 | `SGRINDER_REGION`, `SGRINDER_AGENT_NAME` | agent | Region and name |
@@ -74,7 +86,11 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 
 It does not monitor the target server, and it cannot update agents. Watch the target with your own monitoring tool, and restart agents with the new image when you upgrade the controller. The controller refuses agents that speak a different protocol version, because an older agent could ignore a setting such as a pinned host and send load to the wrong server.
 
-Results are saved to `data/tests/*.json` when a test ends. If the controller restarts during a test, that test is recorded as failed.
+Tests are saved to `data/tests/*.json`. If the controller restarts during a test, that test is recorded as failed. Scheduled tests stay scheduled. If the controller was off at the scheduled time (by more than a minute), the test is recorded as failed instead of running late.
+
+If an agent disconnects, or sends nothing for 30 seconds, the test goes on with the others but ends as failed, because the server got less load than planned. The report keeps the numbers that arrived and names the agent.
+
+The average TPS is the number of counted requests divided by the time they cover: from the first agent's start (or the end of the ignored samples) to the last measurement.
 
 ## Scripts (Lua 5.4)
 

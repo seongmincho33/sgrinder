@@ -104,6 +104,8 @@ describe('suggestNext', () => {
   it('never raises the load after the user stopped the run or when it never got going', () => {
     expect(next(config(), [], { r: report({ end_reason: 'interrupted' }) })?.reason).toBe('repeat')
     expect(next(config(), [], { r: report({ end_reason: 'init_failed' }) })).toBeNull()
+    expect(next(config(), [], { r: report({ script_errors: { boom: 1000 } }), goalsMet: false })).toBeNull()
+    expect(next(config(), [], { r: report({ lost_agents: ['a1'] }), goalsMet: false })?.reason).toBe('repeat')
     expect(next(config(), [{ kind: 'incident', errors: { peak: 1, fromStart: true } } as Finding])?.patch).toEqual({ agents: 1, vusers_per_agent: 1, duration: '30s' })
   })
   it('adds agents first when the load side was the limit', () => {

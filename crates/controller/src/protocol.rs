@@ -69,6 +69,12 @@ pub enum ToController {
         name: String,
         region: String,
         version: String,
+        /// Proves that the agent belongs to this controller (see `agent_key`).
+        #[serde(default)]
+        key: Option<String>,
+        /// Random id of this agent process, the same on every reconnect.
+        #[serde(default)]
+        instance: String,
     },
     Status {
         cpu_pct: f64,
@@ -87,6 +93,9 @@ pub enum ToController {
         end_reason: String,
         hard_stopped: bool,
         error: Option<String>,
+        /// How long the engine ran.
+        #[serde(default)]
+        duration_secs: Option<f64>,
     },
     /// Nearby-server discovery (networks after connecting, scan progress and results).
     Discovery { event: crate::discovery::AgentEvent },
@@ -97,6 +106,9 @@ pub enum ToController {
 pub enum ToAgent {
     Welcome {
         id: String,
+        /// False: no work until someone approves this agent in the web UI.
+        #[serde(default = "yes")]
+        approved: bool,
     },
     Start {
         test_id: String,
@@ -134,6 +146,10 @@ pub enum ToAgent {
     CancelDiscover {
         scan_id: String,
     },
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[cfg(test)]

@@ -117,6 +117,13 @@ pub struct Report {
     pub options: TestOptions,
     pub started_at_unix_ms: u64,
     pub duration_secs: f64,
+    /// The part of the duration that the statistics cover, without ignored samples. Every
+    /// average rate divides by it. None in reports of older versions.
+    #[serde(default)]
+    pub counted_secs: Option<f64>,
+    /// Agents that did not finish the test (disconnected, frozen or failed).
+    #[serde(default)]
+    pub lost_agents: Vec<String>,
     pub end_reason: String,
     pub hard_stopped: bool,
     pub iterations: u64,
@@ -184,13 +191,13 @@ pub struct LogEntry {
     pub message: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TargetHost {
     pub domain: String,
     pub ip: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct RampUp {
     pub enabled: bool,
     pub initial: u64,
@@ -266,7 +273,7 @@ pub struct DataFileRef {
     pub size: u64,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TestConfig {
     pub agents: u64,
     pub vusers_per_agent: u64,
@@ -333,6 +340,10 @@ pub struct RunSummary {
     pub mean_ms: f64,
     pub p95_ms: f64,
     pub p99_ms: f64,
+    pub iterations: u64,
+    /// Iterations that a script error ended.
+    pub script_errors: u64,
+    pub lost_agents: Vec<String>,
     pub end_reason: String,
     pub abort_reason: Option<String>,
 }
@@ -376,6 +387,9 @@ impl From<&TestRun> for TestRunSummary {
                 mean_ms: r.total.mean_ms,
                 p95_ms: r.total.p95_ms,
                 p99_ms: r.total.p99_ms,
+                iterations: r.iterations,
+                script_errors: r.script_errors.values().sum(),
+                lost_agents: r.lost_agents.clone(),
                 end_reason: r.end_reason.clone(),
                 abort_reason: r.abort_reason.clone(),
             }),

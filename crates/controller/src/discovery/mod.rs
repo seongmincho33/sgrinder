@@ -351,7 +351,9 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
     let agents = crate::server::list_agents(State(app.clone())).await.0;
     let st = d.lock();
     let usable = |a: &&Agent| {
-        a.state == AgentState::Ready && st.agents.get(&a.id).is_some_and(|n| n.allowed)
+        a.approved
+            && a.state == AgentState::Ready
+            && st.agents.get(&a.id).is_some_and(|n| n.allowed)
     };
     let agent = match &i.agent_id {
         Some(id) => agents
@@ -367,6 +369,9 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
         .agents
         .get(&agent.id)
         .ok_or("This agent is an older version that can't scan. Update the agent")?;
+    if !agent.approved {
+        return Err("Approve this agent on the Agents page first".into());
+    }
     if !net.allowed {
         return Err("This agent was started with --no-discovery and refuses scans".into());
     }
@@ -639,9 +644,8 @@ mod tests {
 
         let (router, app) = build(&ServeConfig {
             listen: "127.0.0.1:0".parse().unwrap(),
-            web_dir: None,
-            data_dir: None,
-            require_approval: false,
+            agent_key: Some("test-key".into()),
+            ..Default::default()
         })
         .unwrap();
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -659,6 +663,8 @@ mod tests {
             name: "a1".into(),
             region: "default".into(),
             allow_discovery: true,
+            key: Some("test-key".into()),
+            key_file: None,
         }));
         for _ in 0..100 {
             if app.discovery.lock().agents.contains_key("a1") {

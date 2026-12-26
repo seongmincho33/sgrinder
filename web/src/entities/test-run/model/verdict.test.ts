@@ -23,6 +23,21 @@ describe('computeVerdict', () => {
     expect(computeVerdict({ ...base, checkPasses: 99, checkFails: 1 }, undefined).level).toBe('warn')
   })
 
+  it('counts script errors against the error-rate goal', () => {
+    const all = { ...base, iterations: 10_000, scriptErrors: 10_000 }
+    expect(computeVerdict(all, undefined).level).toBe('fail')
+    // Even if the script broke before it sent anything
+    expect(computeVerdict({ ...all, requests: 0 }, undefined).level).toBe('fail')
+    expect(computeVerdict({ ...all, scriptErrors: 50 }, undefined).level).toBe('pass')
+    expect(computeVerdict({ ...all, scriptErrors: 50 }, { max_error_rate_pct: null, max_p95_ms: 100, min_tps: null }).level).toBe('warn')
+  })
+
+  it('never passes when an agent was lost', () => {
+    const v = computeVerdict({ ...base, agents: 3, lostAgents: 1 }, { max_error_rate_pct: 1, max_p95_ms: 100, min_tps: null })
+    expect(v.level).toBe('fail')
+    expect(v.items[0]).toMatchObject({ key: 'agents', actual: '2 / 3', ok: false })
+  })
+
   it('has nothing to judge before the first request', () => {
     expect(computeVerdict({ ...base, requests: 0 }, undefined).level).toBe('none')
   })

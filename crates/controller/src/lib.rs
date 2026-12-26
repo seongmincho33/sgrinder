@@ -11,10 +11,12 @@
 //! merges them, so percentiles across agents are exact.
 
 pub mod agent;
+pub mod agent_key;
 pub mod api;
 pub mod assistant;
 pub mod discovery;
 pub mod envvars;
+mod guard;
 pub mod mcp;
 pub mod practice;
 pub mod protocol;

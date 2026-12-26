@@ -15,7 +15,7 @@ import {
   useScriptRuns,
   useTest,
   type RunKpis,
-  computeVerdict,
+  reportVerdict,
   RequestCharts,
   requestSeriesFromTimeline,
   seriesFromTimeline,
@@ -42,6 +42,8 @@ const END_REASON: Record<string, string> = {
   too_many_errors: tx('reportView.stoppedAutomaticallyTooManyErrors'),
   init_failed: tx('reportView.stoppedAutomaticallyVusersFailedTo'),
   slo_breach: tx('reportView.stoppedAutomaticallyGoalMissed'),
+  overran: tx('reportView.stoppedAutomaticallyOverran'),
+  agent_lost: tx('reportView.anAgentWasLost'),
 }
 
 /**
@@ -59,13 +61,11 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
   const checks = Object.entries(r.checks)
   const scriptErrors = Object.entries(r.script_errors).sort((a, b) => b[1] - a[1])
   const requests = Object.entries(r.requests).sort((a, b) => b[1].count - a[1].count)
-  const counted = Math.max(1, r.duration_secs - c.ignore_samples * c.sampling_interval)
+  const counted = r.counted_secs ?? Math.max(1, r.duration_secs - c.ignore_samples * c.sampling_interval)
   const syncKey = `report-${test.id}`
   const picked = monitors[mon] ?? monitors[0]
   const [section, setSection] = useState<Section>('summary')
-  const checkPasses = checks.reduce((a, [, ck]) => a + ck.passes, 0)
-  const checkFails = checks.reduce((a, [, ck]) => a + ck.fails, 0)
-  const verdict = computeVerdict({ requests: t.count, errors: t.errors, p95_ms: t.p95_ms, rps: r.rps, checkPasses, checkFails }, c.slo)
+  const verdict = reportVerdict(r, c)
   const errBad = verdict.items.some((i) => i.key === 'error-rate' && !i.ok)
   const samples = r.error_samples ?? []
   const saturated = agentSaturation(monitors)
@@ -122,6 +122,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       <p className="report__meta">{tr('reportView.startedEndedRan', { start: fmtDateTime(r.started_at_unix_ms), end: fmtDateTime(r.started_at_unix_ms + r.duration_secs * 1000), duration: fmtClock(r.duration_secs), reason: END_REASON[r.end_reason] ?? r.end_reason, ignored: c.ignore_samples > 0 && (
           <>{tr('reportView.firstNTerm', { n: c.ignore_samples, term: <Term id="ignore-samples">{tx('reportView.samplesLeftOutOfThe')}</Term> })}</>
         ) })}</p>
+      {!!r.lost_agents?.length && <Alert tone="critical">{tx('reportView.agentsDidNotFinish', { list: r.lost_agents.join(', ') })}</Alert>}
       {noResponse > 0 ? (
         <Alert tone="critical">{tx('reportView.requestsGotNoResponse', { n: noResponse })}</Alert>
       ) : r.hard_stopped && (

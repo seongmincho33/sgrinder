@@ -40,7 +40,16 @@ SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
   docker compose -f compose.agent.yml up -d --scale agent=4
 ```
 
-`SGRINDER_AGENT_NAME` 으로 화면에 보일 이름을 정할 수 있습니다(기본: 컨테이너 호스트 이름). 리전을 붙여 두면 새 테스트 화면에서 리전으로 에이전트를 고를 수 있습니다. 컨트롤러에 `SGRINDER_REQUIRE_APPROVAL=true` 를 주면 새 에이전트는 에이전트 화면에서 승인해야 일을 받습니다.
+`SGRINDER_AGENT_NAME` 으로 화면에 보일 이름을 정할 수 있습니다(기본: 컨테이너 호스트 이름). 리전을 붙여 두면 새 테스트 화면에서 리전으로 에이전트를 고를 수 있습니다.
+
+에이전트는 스크립트와 비밀값을 받으므로, 컨트롤러는 믿을 수 있는 에이전트에만 일을 줍니다. 컨트롤러의 **에이전트 키**를 보여 주거나, 에이전트 화면에서 승인하면 됩니다. `docker-compose.yml` 의 에이전트와 `sgrinder start` 의 에이전트는 키를 알아서 받습니다. 다른 컴퓨터의 에이전트는 띄운 뒤 하나씩 승인하거나, 양쪽에 같은 키를 주세요.
+
+```bash
+openssl rand -hex 32     # 두 컴퓨터의 compose 파일 옆 .env 에 넣습니다
+# SGRINDER_AGENT_KEY=...
+```
+
+컨트롤러에 `SGRINDER_REQUIRE_APPROVAL=true` 를 주면 키가 있어도 모든 새 에이전트가 승인을 기다립니다. 키는 모르는 에이전트를 막을 뿐 로그인이 아닙니다. 웹 화면을 열 수 있는 사람은 에이전트도 승인할 수 있으니, 포트는 믿을 수 있는 네트워크에만 여세요.
 
 ### 바이너리로 직접
 
@@ -56,7 +65,7 @@ sgrinder start
 
 ```bash
 sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
-sgrinder agent --controller http://127.0.0.1:7777 --region seoul
+sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./data/agent.key
 ```
 
 | 환경 변수 | 명령 | 뜻 |
@@ -64,7 +73,10 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 | `SGRINDER_LISTEN` | start, serve | 들을 주소 (기본 `127.0.0.1:7777`, 이미지는 `0.0.0.0:7777`) |
 | `SGRINDER_WEB_DIR` | start, serve | 빌드된 웹 UI 폴더. 없으면 API 만 |
 | `SGRINDER_DATA_DIR` | start, serve | 스크립트와 끝난 테스트 저장 위치. 없으면 메모리에만 |
-| `SGRINDER_REQUIRE_APPROVAL` | serve | 새 에이전트 승인 필요 |
+| `SGRINDER_AGENT_KEY` | start, serve, agent | 승인 없이 에이전트를 붙이는 키. 없으면 컨트롤러가 데이터 폴더의 `agent.key` 에 만듦 |
+| `SGRINDER_AGENT_KEY_FILE` | serve, agent | 키를 두거나 읽을 다른 파일 |
+| `SGRINDER_REQUIRE_APPROVAL` | serve | 키가 있어도 새 에이전트 승인 필요 |
+| `SGRINDER_ALLOWED_HOSTS` | start, serve | 웹 화면을 열 때 쓸 수 있는 호스트 이름(쉼표로 구분). 같은 컴퓨터의 리버스 프록시 뒤에 둘 때 필요 |
 | `SGRINDER_SECRET_KEY` | serve | 저장된 Claude API 키를 암호화하는 키. 없으면 `data/secret.key` 를 만듦 |
 | `SGRINDER_CONTROLLER` | agent | 컨트롤러 주소 |
 | `SGRINDER_REGION` / `SGRINDER_AGENT_NAME` | agent | 리전, 이름 |

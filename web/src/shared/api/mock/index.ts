@@ -382,6 +382,8 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       mean_ms: run.report.total.mean_ms,
       p95_ms: run.report.total.p95_ms,
       p99_ms: run.report.total.p99_ms,
+      iterations: run.report.iterations,
+      script_errors: Object.values(run.report.script_errors).reduce((a, b) => a + b, 0),
       end_reason: run.report.end_reason,
       abort_reason: run.report.abort_reason ?? null,
     },

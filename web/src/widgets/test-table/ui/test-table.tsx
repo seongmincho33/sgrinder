@@ -170,6 +170,7 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       <td>
         <StatusBadge status={t.status} />
         {s?.end_reason === 'slo_breach' && <div className="card__sub" title={s.abort_reason ? serverText(s.abort_reason) : undefined}>{tx('testTable.stoppedAutomaticallyGoalMissed')}</div>}
+        {s?.end_reason === 'too_many_errors' && <div className="card__sub">{tx('reportView.stoppedAutomaticallyTooManyErrors')}</div>}
       </td>
       <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
         <div className="name-cell">

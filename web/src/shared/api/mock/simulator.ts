@@ -437,6 +437,7 @@ export class Simulator {
       options: this.options,
       started_at_unix_ms: this.startedAt,
       duration_secs: secs,
+      counted_secs: countedSecs,
       end_reason: this.endReason ?? 'interrupted',
       hard_stopped: this.endReason === 'interrupted' && this.rand() < 0.3,
       iterations: this.iterationsDone,

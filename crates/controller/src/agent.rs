@@ -13,6 +13,7 @@ use sgrinder_engine::runner::CancelToken;
 use sgrinder_engine::script::ScriptEnv;
 use sgrinder_engine::stats::wire;
 use sgrinder_engine::{run_with_intervals, Options, RunConfig};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -24,7 +25,14 @@ pub struct AgentConfig {
     pub region: String,
     /// Accept nearby-server discovery requests (`--no-discovery` turns this off).
     pub allow_discovery: bool,
+    /// The controller's agent key: with it, no one has to approve this agent.
+    pub key: Option<String>,
+    /// File with the key, read on every connect because the controller may create it later.
+    pub key_file: Option<PathBuf>,
 }
+
+/// A controller that pings and then stays silent for this long is gone.
+const CONTROLLER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Name of an agent that was not given one: the host name.
 pub fn default_name() -> String {
@@ -39,9 +47,10 @@ pub fn default_name() -> String {
 /// Runs forever, reconnecting as needed. Returns only on a shutdown request.
 pub async fn run_agent(cfg: AgentConfig) -> Result<()> {
     let url = ws_url(&cfg.controller)?;
+    let instance = crate::agent_key::random();
     let mut backoff = 1u64;
     loop {
-        match session(&url, &cfg).await {
+        match session(&url, &cfg, &instance).await {
             Ok(true) => {
                 eprintln!("controller asked this agent to shut down");
                 return Ok(());
@@ -78,7 +87,7 @@ struct Running {
 }
 
 /// One connection. Returns Ok(true) if the controller asked us to exit.
-async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
+async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
     let (ws, _) = tokio_tungstenite::connect_async(url)
         .await
         .context("connect failed")?;
@@ -90,6 +99,13 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
         name: cfg.name.clone(),
         region: cfg.region.clone(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        key: cfg
+            .key
+            .as_deref()
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty())
+            .or_else(|| cfg.key_file.as_deref().and_then(crate::agent_key::read)),
+        instance: instance.to_string(),
     })?;
 
     // What discovery would scan from here (sent even when discovery is refused, so the
@@ -144,9 +160,28 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
     let mut running: Option<Running> = None;
     let mut scanning: Option<(String, CancelToken)> = None;
     let mut shutdown = false;
-    while let Some(msg) = stream.next().await {
+    let mut pinged = false;
+    loop {
+        // Only a controller that sends pings can be judged by its silence.
+        let limit = if pinged {
+            CONTROLLER_TIMEOUT
+        } else {
+            Duration::from_secs(u64::MAX / 4)
+        };
+        let msg = match tokio::time::timeout(limit, stream.next()).await {
+            Ok(Some(msg)) => msg,
+            Ok(None) => break,
+            Err(_) => {
+                eprintln!("the controller stopped responding");
+                break;
+            }
+        };
         let text = match msg {
             Ok(Message::Text(t)) => t,
+            Ok(Message::Ping(_)) => {
+                pinged = true;
+                continue;
+            }
             Ok(Message::Close(_)) | Err(_) => break,
             Ok(_) => continue,
         };
@@ -155,7 +190,15 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
             continue;
         };
         match cmd {
-            ToAgent::Welcome { id } => eprintln!("connected to {url} as {id}"),
+            ToAgent::Welcome { id, approved } => {
+                eprintln!("connected to {url} as {id}");
+                if !approved {
+                    eprintln!(
+                        "waiting for approval: approve this agent on the Agents page of the web UI, \
+                         or start it with the controller's key (--key)"
+                    );
+                }
+            }
             ToAgent::Start {
                 test_id,
                 script,
@@ -175,6 +218,7 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                             end_reason: "rejected".into(),
                             hard_stopped: false,
                             error: Some(format!("agent is busy with test {}", r.test_id)),
+                            duration_secs: None,
                         });
                         continue;
                     }
@@ -223,12 +267,14 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                             end_reason: r.end_reason,
                             hard_stopped: r.hard_stopped,
                             error: None,
+                            duration_secs: Some(r.duration_secs),
                         },
                         Err(e) => ToController::Done {
                             test_id: test_id.clone(),
                             end_reason: "error".into(),
                             hard_stopped: false,
                             error: Some(format!("{e:#}")),
+                            duration_secs: None,
                         },
                     };
                     eprintln!("test {test_id} done");
