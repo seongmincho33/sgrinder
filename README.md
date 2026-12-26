@@ -6,7 +6,7 @@
 
 **Distributed HTTP load testing with numbers you can trust, on hardware you already have.**
 
-sgrinder is a load testing tool written in Rust. You write tests in Lua, run them from one binary or from a web UI with many agents, and read the results live. It is inspired by [nGrinder](https://github.com/naver/ngrinder).
+sgrinder is an open source load testing tool written in Rust. You write tests in Lua, run them from one binary or from a web UI with many agents, and read the results live. It is inspired by [nGrinder](https://github.com/naver/ngrinder).
 
 ## Why sgrinder
 
@@ -112,3 +112,7 @@ sgrinder is young (version 0.1.0), so try it on a staging system first. Not avai
 Found a bug, a wrong number, or an awkward translation? Please [open an issue](https://github.com/seongmincho33/sgrinder/issues) in any language.
 
 Only test systems you own or have permission to test.
+
+## License
+
+[Apache License 2.0](LICENSE)

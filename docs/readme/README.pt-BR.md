@@ -114,3 +114,7 @@ O sgrinder é um projeto jovem (versão 0.1.0), então experimente primeiro em u
 Encontrou um bug, um número errado ou uma tradução estranha? [Abra uma issue](https://github.com/seongmincho33/sgrinder/issues) em qualquer idioma.
 
 Teste apenas sistemas que sejam seus ou que você tenha permissão para testar.
+
+## Licença
+
+[Apache License 2.0](../../LICENSE)

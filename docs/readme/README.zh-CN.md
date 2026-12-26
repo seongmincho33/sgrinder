@@ -114,3 +114,7 @@ sgrinder 还很年轻（版本 0.1.0），请先在预发布环境中试用。�
 发现了错误、不准确的数据或不通顺的翻译？欢迎用任何语言[提交 issue](https://github.com/seongmincho33/sgrinder/issues)。
 
 请只测试您自己拥有或已获得测试许可的系统。
+
+## 许可证
+
+[Apache License 2.0](../../LICENSE)
