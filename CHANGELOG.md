@@ -16,10 +16,18 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - **Breaking:** an agent gets work only if it shows the controller's agent key or is approved on the Agents page. Before, anyone who could reach the controller could connect as an agent and receive scripts and secret values. `sgrinder start` and `docker compose` share the key by themselves (rebuild the image and restart both services). For other agents, set `SGRINDER_AGENT_KEY` to the same value on both sides, or approve them.
 - **Breaking:** the API refuses requests from other web sites. Behind a reverse proxy, pass the original `Host` header. If the controller listens on this machine only, also set `SGRINDER_ALLOWED_HOSTS` to the public host name.
 
+### Added
+
+- Contribution guide, code of conduct, security policy, and forms for issues and pull requests.
+
 ### Changed
 
 - The average TPS covers only the time that was measured. Ignored samples, the wait for the last sample and the time agents need to start no longer lower it, and the report's summary, table and goals use the same number.
 - Script errors count against the error-rate goal, in the web UI and in `sgrinder run`. A test whose every iteration failed in the script used to pass.
+- Every virtual user now keeps its own connections and TLS sessions. Before, virtual users shared a pool, so a test with think time opened fewer connections than it had users. Expect as many connections on the server as there are virtual users.
+- One core produces about 2.6 times as many requests per second as before, and tests with think time need about half the CPU time. Counts and latency are as accurate as before.
+- The Docker image is built with profile-guided optimization, which makes the image build take about twice as long. `--build-arg PGO=0` turns it off. `scripts/build-pgo.sh` does the same outside Docker.
+- sgrinder raises its limit of open files at startup as far as the system allows.
 
 ### Fixed
 
@@ -29,19 +37,5 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 - An automatic stop because of too many errors is no longer shown as "stopped by the user".
 - Stopping a test no longer adds a false peak to the TPS chart.
 - IP addresses on the Agents page stay on one line in narrow windows.
-
-### Added
-
-- Contribution guide, code of conduct, security policy, and forms for issues and pull requests.
-
-### Changed
-
-- Every virtual user now keeps its own connections and TLS sessions. Before, virtual users shared a pool, so a test with think time opened fewer connections than it had users. Expect as many connections on the server as there are virtual users.
-- One core produces about 2.6 times as many requests per second as before, and tests with think time need about half the CPU time. Counts and latency are as accurate as before.
-- The Docker image is built with profile-guided optimization, which makes the image build take about twice as long. `--build-arg PGO=0` turns it off. `scripts/build-pgo.sh` does the same outside Docker.
-- sgrinder raises its limit of open files at startup as far as the system allows.
-
-### Fixed
-
 - `Authorization` and `Cookie` headers are no longer sent again after a second redirect on another site.
 - A script that never waits no longer keeps a test from ending on a machine with one core.
