@@ -139,10 +139,97 @@ pub fn check_scan_range(s: &str) -> Result<Cidr, String> {
     Ok(c)
 }
 
+fn in_container() -> bool {
+    std::path::Path::new("/.dockerenv").exists()
+        || std::path::Path::new("/run/.containerenv").exists()
+}
+
+/// Name under which Docker makes the computer that runs it reachable from a container.
+const DOCKER_HOST: &str = "host.docker.internal";
+
+/// Where an agent looks from: its own addresses, and how to reach the computer it runs on.
+/// Worked out by the agent alone. A controller can ask for "this computer" but never
+/// says which address that is.
+#[derive(Clone, Debug, Default)]
+pub struct Vantage {
+    pub networks: Vec<NetInfo>,
+    /// The agent's own addresses.
+    pub own: Vec<Ipv4Addr>,
+    /// Addresses of the computer the agent runs on. Empty when it can't be reached.
+    pub computer: Vec<Ipv4Addr>,
+    /// The agent is in a container and `computer` is the machine running Docker.
+    pub docker_host: bool,
+}
+
+impl Vantage {
+    pub async fn detect() -> Self {
+        let networks = local_networks();
+        let real = networks.iter().any(|n| n.private && !n.container);
+        let docker_host = if in_container() && !real {
+            Some(lookup_docker_host().await)
+        } else {
+            None
+        };
+        Self::new(networks, docker_host)
+    }
+
+    /// `docker_host`: `None` outside a container, else what the lookup returned.
+    pub fn new(networks: Vec<NetInfo>, docker_host: Option<Option<Ipv4Addr>>) -> Self {
+        let own: Vec<Ipv4Addr> = networks
+            .iter()
+            .filter_map(|n| n.addr.parse().ok())
+            .collect();
+        let computer = match docker_host {
+            Some(host) => host
+                .filter(|ip| is_private(&Cidr::new(*ip, 32)))
+                .into_iter()
+                .collect(),
+            None => std::iter::once(Ipv4Addr::LOCALHOST)
+                .chain(
+                    networks
+                        .iter()
+                        .filter(|n| n.private && !n.container)
+                        .filter_map(|n| n.addr.parse().ok()),
+                )
+                .collect(),
+        };
+        Self {
+            networks,
+            own,
+            computer,
+            docker_host: docker_host.is_some(),
+        }
+    }
+
+    /// Whether the address is on a container network the agent is part of.
+    pub fn is_container_net(&self, ip: Ipv4Addr) -> bool {
+        self.networks
+            .iter()
+            .filter(|n| n.container)
+            .filter_map(|n| Cidr::parse(&n.cidr).ok())
+            .any(|c| c.contains(ip))
+    }
+}
+
+async fn lookup_docker_host() -> Option<Ipv4Addr> {
+    let found = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        tokio::net::lookup_host((DOCKER_HOST, 0)),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    found
+        .filter_map(|a| match a.ip() {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        })
+        .next()
+}
+
 /// The agent's IPv4 networks, as seen from inside its process.
 pub fn local_networks() -> Vec<NetInfo> {
-    let in_container = std::path::Path::new("/.dockerenv").exists()
-        || std::path::Path::new("/run/.containerenv").exists();
+    let in_container = in_container();
     let Ok(nets) = sysinfo::Networks::new_with_refreshed_list() else {
         return vec![];
     };
@@ -191,6 +278,29 @@ pub fn describe(iface: &str, addr: Ipv4Addr, prefix: u8, in_container: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn this_computer_is_worked_out_from_where_the_agent_runs() {
+        let lan = describe("en0", Ipv4Addr::new(192, 168, 0, 5), 24, false);
+        let docker = describe("docker0", Ipv4Addr::new(172, 17, 0, 1), 16, false);
+        let v = Vantage::new(vec![lan, docker], None);
+        assert_eq!(
+            v.computer,
+            [Ipv4Addr::LOCALHOST, Ipv4Addr::new(192, 168, 0, 5)]
+        );
+        assert!(v.is_container_net(Ipv4Addr::new(172, 17, 0, 9)));
+        assert!(!v.is_container_net(Ipv4Addr::new(192, 168, 0, 9)));
+
+        let inside = vec![describe("eth0", Ipv4Addr::new(172, 18, 0, 3), 16, true)];
+        let host = Ipv4Addr::new(192, 168, 65, 254);
+        let v = Vantage::new(inside.clone(), Some(Some(host)));
+        assert_eq!(v.computer, [host]);
+        assert!(v.docker_host);
+        // A public answer to the lookup is never scanned.
+        let v = Vantage::new(inside.clone(), Some(Some(Ipv4Addr::new(8, 8, 8, 8))));
+        assert!(v.computer.is_empty());
+        assert!(Vantage::new(inside, Some(None)).computer.is_empty());
+    }
 
     #[test]
     fn parses_and_normalises() {

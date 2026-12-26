@@ -20,6 +20,8 @@ export interface DiscoveryAgent {
   supported: boolean
   /** Whether it does not refuse through --no-discovery */
   allowed: boolean
+  /** Addresses of the computer it runs on. null: too old to scan it, empty: in a container that can't reach it */
+  computer: string[] | null
   networks: NetInfo[]
 }
 
@@ -35,6 +37,7 @@ export interface DiscoveryOverview {
     id: string
     agent_id: string
     cidr: string
+    this_computer: boolean
     status: ScanStatus
     started_at_unix_ms: number
     finished_at_unix_ms: number | null
@@ -42,10 +45,14 @@ export interface DiscoveryOverview {
   }[]
 }
 
+export type ScanScope = 'computer' | 'network'
+
 export interface ScanPlan {
   agent_id: string
   agent_name: string
+  /** Empty when only the agent's computer is scanned */
   cidr: string
+  this_computer: boolean
   hosts: number
   ports: number[]
   rate: number
@@ -59,6 +66,23 @@ export interface Recommendation {
   endpoints: string[]
   script: string | null
   script_path: string
+}
+
+export type HintId =
+  | 'docker_api_open'
+  | 'telnet_open'
+  | 'db_open'
+  | 'search_open'
+  | 'actuator_open'
+  | 'directory_listing'
+  | 'api_docs_visible'
+  | 'version_visible'
+
+/** Something worth checking that the scan saw anyway. Never proof of a hole. */
+export interface SecurityHint {
+  id: HintId
+  level: 'check' | 'note'
+  detail: string | null
 }
 
 export interface DiscoveredService {
@@ -82,6 +106,11 @@ export interface DiscoveredService {
   } | null
   error: string | null
   is_self: boolean
+  /** Runs on the same computer as the agent */
+  this_computer: boolean
+  /** Who can reach it, as far as the agent can tell */
+  reach: 'network' | 'local_only' | 'docker_host' | 'docker'
+  hints: SecurityHint[]
   recommendation: Recommendation
 }
 
@@ -89,6 +118,7 @@ export interface Scan {
   id: string
   agent_id: string
   cidr: string
+  this_computer: boolean
   ports: number[]
   rate: number
   hosts: number
@@ -104,6 +134,7 @@ export interface Scan {
 }
 
 export interface ScanInput {
+  scope?: ScanScope
   agent_id?: string
   cidr?: string
   ports?: number[]

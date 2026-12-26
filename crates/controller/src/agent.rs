@@ -94,15 +94,12 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
 
     // What discovery would scan from here (sent even when discovery is refused, so the
     // UI can say why).
-    let networks = crate::discovery::net::local_networks();
-    let own: Vec<std::net::Ipv4Addr> = networks
-        .iter()
-        .filter_map(|n| n.addr.parse().ok())
-        .collect();
+    let vantage = crate::discovery::net::Vantage::detect().await;
     out_tx.send(ToController::Discovery {
         event: AgentEvent::Networks {
-            networks,
+            networks: vantage.networks.clone(),
             allowed: cfg.allow_discovery,
+            computer: Some(vantage.computer.iter().map(|a| a.to_string()).collect()),
         },
     })?;
 
@@ -265,16 +262,16 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                     });
                     continue;
                 }
-                eprintln!("scanning {} for HTTP services", request.cidr);
+                eprintln!("scanning for nearby servers {}", request.cidr);
                 let cancel = CancelToken::new();
                 scanning = Some((request.scan_id.clone(), cancel.clone()));
                 let tx = out_tx.clone();
                 let send = std::sync::Arc::new(move |event| {
                     let _ = tx.send(ToController::Discovery { event });
                 });
-                let own = own.clone();
+                let from = vantage.clone();
                 tokio::spawn(async move {
-                    crate::discovery::scan::run(request, own, cancel.clone(), send).await;
+                    crate::discovery::scan::run(request, from, cancel.clone(), send).await;
                     cancel.cancel();
                 });
             }

@@ -1,7 +1,7 @@
 //! Turns a discovered service into a suggestion: what it looks like, which GET
 //! endpoints are safe to start with, and a small Lua script to begin from.
 
-use super::Service;
+use super::{scan, Service};
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug)]
@@ -45,6 +45,31 @@ pub fn recommend(s: &Service) -> Recommendation {
         s.host.replace(['.', ':'], "-"),
         s.port
     );
+    if let Some(name) = scan::connect_only(s.port) {
+        return Recommendation {
+            kind: if matches!(s.port, 23 | 2375) {
+                "Management port".into()
+            } else {
+                "Database".into()
+            },
+            reason: format!("This port is usually used by {name}. The scan only saw that it is open and sent nothing to it"),
+            endpoints: vec![],
+            script: None,
+            script_path,
+        };
+    }
+    if s.server
+        .as_deref()
+        .is_some_and(|v| v.starts_with("AirTunes"))
+    {
+        return Recommendation {
+            kind: "AirPlay (macOS)".into(),
+            reason: "This is the AirPlay receiver built into macOS, so there is nothing to load test here".into(),
+            endpoints: vec![],
+            script: None,
+            script_path,
+        };
+    }
     if s.base_url.is_empty() {
         return Recommendation {
             kind: "Not HTTP".into(),
@@ -181,6 +206,9 @@ mod tests {
             openapi: None,
             error: None,
             is_self: false,
+            this_computer: false,
+            reach: Default::default(),
+            actuator: vec![],
         }
     }
 

@@ -9,7 +9,7 @@ describe('buttons the assistant may press', () => {
   // When you add data-ui-press to a new button, list it here too. Never add buttons that send load (run, schedule, validate, scan),
   // save a script, delete something, or approve something.
   const ALLOWED = [
-    '{`${ui}-${it.value}`}', '{`list-filter-${v}`}', '{`new-script-from-${m}`}', '{`report-tab-${k}`}',
+    '{`${ui}-${it.value}`}', '{`list-filter-${v}`}', '{`nearby-${svc.host}-${svc.port}`}', '{`new-script-from-${m}`}', '{`report-tab-${k}`}',
     'charts-as-table', 'charts-show-all', 'env-add', 'list-compare', 'list-next', 'list-previous', 'new-script-cancel',
     'report-baseline', 'report-comment-save', 'script-new', 'stats-cumulative', 'stats-latest', 'target-host-add',
     'test-save', 'test-schedule-open',

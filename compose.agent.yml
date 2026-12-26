@@ -19,6 +19,9 @@ services:
       SGRINDER_REGION: ${SGRINDER_REGION:-default}
       BASE_URL: ${BASE_URL:-}
       TARGET_URL: ${TARGET_URL:-}
+    # Lets a nearby-server scan find servers on this computer, not only in containers.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     sysctls:
       net.ipv4.ip_local_port_range: "1024 65535"
     # For the highest throughput, skip Docker's NAT (Linux only):

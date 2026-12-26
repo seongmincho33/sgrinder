@@ -423,9 +423,37 @@ La [[discovery|búsqueda de servidores cercanos]] solo cubre rangos privados (10
   discovery: {
     title: 'Búsqueda de servidores cercanos',
     summary: 'Un agente encuentra servidores HTTP en la misma red privada y sugiere destinos y scripts',
-    body: `Un [[agent|agente]] sondea despacio los puertos web (80, 443, 8080, etc.) de su propio [[cidr|rango]] de red, unos 50 por segundo, y lee la página de inicio, la comprobación de estado (/health, etc.) y el [[openapi|documento OpenAPI]] de los servidores que responden. No usa API de la nube, así que funciona igual en AWS, GCP, NCP o cualquier otro sitio.
+    body: `Un [[agent|agente]] sondea despacio los puertos web (80, 443, 8080, etc.) y algunos de bases de datos de su propio [[cidr|rango]] de red, unos 50 por segundo, y lee la página de inicio, la comprobación de estado (/health, etc.) y el [[openapi|documento OpenAPI]] de los servidores que responden. No usa API de la nube, así que funciona igual en AWS, GCP, NCP o cualquier otro sitio.
 
 Las herramientas de seguridad pueden ver el sondeo de puertos como un ataque, por eso está desactivada por defecto y, aun activada, pide confirmar el rango en cada búsqueda. Prueba solo los servidores que tengas permiso para someter a carga, aunque la búsqueda los haya encontrado.`,
+  },
+  'ip-address': {
+    title: 'Dirección IP',
+    summary: 'El número que indica con qué equipo de la red hablar',
+    body: `Cada equipo de una red tiene una dirección, como 192.168.0.23. Piensa en la dirección de un edificio: una petición primero tiene que encontrar el correcto.
+
+Las que empiezan por 10, 172.16–31 o 192.168 son privadas: solo funcionan dentro de tu red. 127.0.0.1 siempre significa «este mismo equipo».`,
+  },
+  port: {
+    title: 'puerto',
+    summary: 'Una puerta numerada de un equipo. Cada servidor espera detrás de la suya',
+    body: `Un equipo puede ejecutar muchos servidores. El número de puerto, de 1 a 65535, indica para cuál es una petición. Si la [[ip-address|dirección IP]] es el edificio, el puerto es la puerta.
+
+Los servidores web suelen usar 80 (HTTP) y 443 (HTTPS), y los de desarrollo 3000, 5000 u 8080. Un puerto está «abierto» cuando un programa escucha en él. Las puertas que nadie necesita desde fuera es mejor cerrarlas con un [[firewall|firewall]].`,
+  },
+  tls: {
+    title: 'Cifrado (TLS)',
+    summary: 'Sella la conversación para que nadie pueda leerla por el camino. La s de https',
+    body: `Sin TLS, una petición viaja como una postal: cualquiera en el camino puede leerla, incluidas las contraseñas. Con TLS viaja en un sobre cerrado. Lo usan las direcciones que empiezan por https://.
+
+Preparar TLS cuesta al servidor un poco de trabajo en cada conexión nueva, así que también se nota en una prueba de carga.`,
+  },
+  firewall: {
+    title: 'Firewall',
+    summary: 'Un guardia que decide quién puede llamar a qué puerta',
+    body: `Deja pasar o bloquea conexiones según la dirección y el [[port|puerto]]. Tu equipo y tu router tienen uno, y en la nube suele llamarse grupo de seguridad.
+
+Abre solo lo que otros necesitan, por ejemplo el 443 de un servidor web. Deja que a las bases de datos y a las páginas de administración solo accedan los servidores que las usan.`,
   },
   openapi: {
     title: 'Documento OpenAPI (Swagger)',
