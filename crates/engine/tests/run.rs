@@ -118,6 +118,7 @@ async fn hung_requests_are_cut_off() {
         t.elapsed()
     );
     assert!(r.hard_stopped);
+    assert_eq!(r.total.error_kinds["no response"], 5);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

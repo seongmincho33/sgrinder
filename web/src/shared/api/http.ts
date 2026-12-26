@@ -95,7 +95,7 @@ export const httpApi: SgrinderApi = {
   deleteScripts: (paths) => request('POST', '/api/scripts/delete', { paths }),
   listRevisions: (path) => request('GET', `/api/scripts/revisions${qs({ path })}`),
   validateScript: (content, target_hosts, o) =>
-    request('POST', '/api/scripts/validate', { content, target_hosts, path: o?.path ?? null, env: o?.env ?? [] }),
+    request('POST', '/api/scripts/validate', { content, target_hosts, path: o?.path ?? null, env: o?.env ?? [], param: o?.param ?? '' }),
   listEnv: () => request('GET', '/api/env'),
   saveEnv: (vars) => request('PUT', '/api/env', vars),
 

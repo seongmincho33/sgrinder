@@ -50,7 +50,7 @@ export function MonitorCharts({
       </div>
       {CUSTOM_KEYS.slice(0, n).map((k, i) => (
         <div key={k}>
-          <h3 className="chart-title"><Term id="custom-monitor">{tx('monitor.customMetric', { i: i + 1 })}</Term></h3>
+          <h3 className="chart-title">{tx('monitor.customMetric', { i: i + 1 })}</h3>
           <TimeSeriesChart data={s.aligned([k])} series={[{ label: `custom ${i + 1}`, color: '--series-3' }]} formatY={(v) => String(Math.round(v))} {...common} />
         </div>
       ))}

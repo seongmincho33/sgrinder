@@ -208,28 +208,21 @@ Es werden nur Agenten verwendet, die ein Administrator freigegeben hat. Du kanns
     body: `Hast du zum Beispiel [[agent|Agenten]] in Seoul und Tokio, kannst du über die Region gezielt „Nutzer in Tokio greifen auf einen Server in Seoul zu“ testen. Leer gelassen, werden Agenten aller Regionen verwendet.`,
   },
   'target-host': {
-    title: 'Zielhost',
-    summary: 'Der belastete Server. Wenn angegeben, wird auch seine Ressourcennutzung aufgezeichnet',
-    body: `Die Domain des Servers, den du testest. Sie hat zwei Aufgaben.
+    title: 'Host mit fester IP',
+    summary: 'Domain, deren Anfragen an eine gewählte IP gehen',
+    body: `Anfragen an diese Domain gehen an die angegebene IP, wie eine Zeile in einer hosts-Datei. Host-Header und TLS-Zertifikatsprüfung verwenden weiterhin den Domainnamen.
 
-1. Gibst du auch eine IP an, wird die Domain wie in einer hosts-Datei fest darauf gelegt. So testest du einen Staging-Server, ohne den produktiven DNS zu ändern.
-2. CPU, Arbeitsspeicher und Netzwerk des Servers werden während des Tests per [[monitoring|Monitoring]] erfasst und im Bericht aufbewahrt. Das brauchst du, um die Ursache einer [[saturation|Sättigung]] zu finden.`,
+So testest du einen Staging-Server oder einen einzelnen Server hinter einem Load Balancer, ohne den produktiven DNS zu ändern.`,
   },
   monitoring: {
     title: 'Monitoring',
-    summary: 'CPU, Arbeitsspeicher und Netzwerk von Agenten und Zielservern während des Tests',
-    body: `Zeichnet die Ressourcennutzung von [[agent|Agenten]] und [[target-host|Zielservern]] in jedem [[sampling-interval|Abtastintervall]] auf.
+    summary: 'CPU, Arbeitsspeicher und Netzwerk der Agenten während des Tests',
+    body: `Zeichnet die Ressourcennutzung der [[agent|Agenten]] in jedem [[sampling-interval|Abtastintervall]] auf.
 • CPU: dauerhaft 100 % heißt, Rechenarbeit ist der Engpass
 • Arbeitsspeicher: ein stetiger Anstieg deutet auf ein Leck hin
 • Netzwerk: empfangene und gesendete Bytes. An der Leitungsgrenze bleibt die [[mttfb|MTTFB]] kurz, während die [[mtt|MTT]] wächst
-• [[custom-monitor|Eigene Metriken]]: Werte, die der Server selbst meldet
 
-Die Zeitachse ist dieselbe wie bei den Lastergebnissen. So siehst du Ursachen direkt, etwa „die CPU der Datenbank war bei 100 %, als die TPS einbrachen“.`,
-  },
-  'custom-monitor': {
-    title: 'Eigene Metriken',
-    summary: 'Werte, die der Zielserver selbst meldet (Verbindungen, Warteschlangenlänge usw.)',
-    body: `Werte, die CPU und Arbeitsspeicher nicht zeigen, vom Server gemeldet und gemeinsam in den Diagrammen des [[monitoring|Monitorings]] dargestellt. Zum Beispiel genutzte Datenbankverbindungen, Länge der Job-Warteschlange oder aktive Sitzungen. Bis zu 5, wie in nGrinder.`,
+sgrinder überwacht den Zielserver noch nicht. Beobachte dessen CPU, Arbeitsspeicher und Netzwerk während des Tests mit deinem eigenen Werkzeug.`,
   },
   bandwidth: {
     title: 'Antwort-Bytes',
