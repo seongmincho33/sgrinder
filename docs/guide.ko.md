@@ -44,7 +44,15 @@ SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
 
 ### 바이너리로 직접
 
-먼저 `cd web && npm ci && VITE_API=http npm run build` 로 웹 화면을 한 번 빌드합니다.
+```bash
+sgrinder start
+```
+
+내 컴퓨터에서 컨트롤러, 웹 화면, 에이전트 하나를 함께 켜고 브라우저를 엽니다. 스크립트와 결과는 홈 폴더의 `.sgrinder` 에 저장됩니다(`--data-dir` 로 바꿀 수 있습니다). `--listen 0.0.0.0:7777` 을 주지 않으면 내 컴퓨터에서만 접속됩니다. 이 옵션을 주면 다른 컴퓨터의 에이전트도 붙을 수 있습니다.
+
+릴리스 묶음에는 웹 화면이 들어 있습니다. 소스에서 빌드했다면 `cd web && npm ci && VITE_API=http npm run build` 로 웹 화면을 한 번 빌드하고 `--web-dir web/dist` 를 붙이세요.
+
+따로 띄우려면:
 
 ```bash
 sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
@@ -53,9 +61,9 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 
 | 환경 변수 | 명령 | 뜻 |
 |---|---|---|
-| `SGRINDER_LISTEN` | serve | 들을 주소 (기본 `127.0.0.1:7777`, 이미지는 `0.0.0.0:7777`) |
-| `SGRINDER_WEB_DIR` | serve | 빌드된 웹 UI 폴더. 없으면 API 만 |
-| `SGRINDER_DATA_DIR` | serve | 스크립트와 끝난 테스트 저장 위치. 없으면 메모리에만 |
+| `SGRINDER_LISTEN` | start, serve | 들을 주소 (기본 `127.0.0.1:7777`, 이미지는 `0.0.0.0:7777`) |
+| `SGRINDER_WEB_DIR` | start, serve | 빌드된 웹 UI 폴더. 없으면 API 만 |
+| `SGRINDER_DATA_DIR` | start, serve | 스크립트와 끝난 테스트 저장 위치. 없으면 메모리에만 |
 | `SGRINDER_REQUIRE_APPROVAL` | serve | 새 에이전트 승인 필요 |
 | `SGRINDER_SECRET_KEY` | serve | 저장된 Claude API 키를 암호화하는 키. 없으면 `data/secret.key` 를 만듦 |
 | `SGRINDER_CONTROLLER` | agent | 컨트롤러 주소 |
