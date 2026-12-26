@@ -121,6 +121,7 @@ end
 | `http.get/head/delete(url, opts)` | `opts`: `name`, `headers`, `timeout`(초), `discard_body` |
 | `http.post/put/patch(url, body, opts)` | 위와 같음 |
 | `http.request{method=, url=, body=, ...}` | 임의 메서드 |
+| `http.clear_cookies()` | 이 vuser의 쿠키를 비움. vuser마다 서버가 준 쿠키를 따로 보관했다가 자동으로 돌려보내므로 `init`에서 한 로그인이 유지됩니다. 스크립트에서 `cookie` 헤더를 직접 넣은 요청에는 그 값만 보냅니다 |
 | 응답 | `status`(실패 시 0), `ok`, `body`, `headers`, `size`, `duration_ms`, `error` |
 | `check(조건, 이름, res)` | 통과율을 집계하고 조건을 boolean으로 반환. `res` 를 주면 실패할 때 그 요청·응답을 실패 샘플로 남김 |
 | `sleep(초)` | 비동기 대기 (스레드를 막지 않음) |

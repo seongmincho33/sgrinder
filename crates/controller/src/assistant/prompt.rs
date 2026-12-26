@@ -66,6 +66,7 @@ end
 ```
 - `http.get/head/delete(url, opts)`, `http.post/put/patch(url, body, opts)`, `http.request{method=, url=, body=, ...}`. opts: `name` (request name, what stats are grouped by), `headers`, `timeout` (seconds), `discard_body`.
 - Response: `status` (0 if the connection failed), `ok`, `body`, `headers`, `size`, `duration_ms`, `error`.
+- Each vuser keeps its own cookies and sends them back, so a login in `init` lasts. Do not copy cookies by hand. `http.clear_cookies()` starts over as a new visitor.
 - `check(condition, name)` counts a pass rate. Also `sleep(seconds)`, `json.encode/decode`, `vu.id`, `vu.iteration`.
 - Always give dynamic URLs (paths containing an ID) a `name`. Otherwise every URL is counted separately (up to 500, the rest go to `(other)`).
 - Prefer writing the target address as a literal string in the script, so the approval card can show the exact target server.
