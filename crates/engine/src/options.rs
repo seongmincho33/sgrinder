@@ -2,7 +2,7 @@
 //! from the command line.
 
 use anyhow::{bail, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 #[derive(Clone, Debug, Serialize)]
@@ -30,6 +30,43 @@ pub struct Options {
     /// `ramp_up` the rate grows linearly from zero. `None` = closed model (each vuser
     /// loops as fast as the script lets it).
     pub rate: Option<f64>,
+    /// Start vusers in steps instead of evenly. `ramp_up` then holds the time the last
+    /// step takes to arrive, for display and validation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<StepRamp>,
+}
+
+/// A stepped ramp-up: `initial` vusers after `delay`, then `step` more every `interval`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRamp {
+    pub initial: u64,
+    pub step: u64,
+    pub delay_secs: f64,
+    pub interval_secs: f64,
+}
+
+impl StepRamp {
+    /// When vuser `i` (0-based) starts, counted from the start of the test.
+    pub fn offset(&self, i: u64) -> Duration {
+        let steps = if i < self.initial {
+            0
+        } else {
+            (i - self.initial) / self.step.max(1) + 1
+        };
+        Duration::try_from_secs_f64(self.delay_secs + self.interval_secs * steps as f64)
+            .unwrap_or(Duration::MAX)
+    }
+}
+
+impl Options {
+    /// When vuser `i` (0-based) starts in the closed model.
+    pub fn start_offset(&self, i: u64) -> Duration {
+        match &self.steps {
+            Some(s) => s.offset(i),
+            None if self.vusers > 1 => self.ramp_up.mul_f64(i as f64 / self.vusers as f64),
+            None => Duration::ZERO,
+        }
+    }
 }
 
 impl Default for Options {
@@ -43,6 +80,7 @@ impl Default for Options {
             timeout: Duration::from_secs(30),
             insecure: false,
             rate: None,
+            steps: None,
         }
     }
 }

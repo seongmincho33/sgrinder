@@ -155,6 +155,8 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                 secrets,
                 vu_id_offset,
                 partition,
+                param,
+                hosts,
             } => {
                 if let Some(r) = &running {
                     if !r.cancel.is_cancelled() {
@@ -173,7 +175,7 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                     cancel: cancel.clone(),
                 });
                 eprintln!("starting test {test_id} with {} vusers", options.vusers);
-                let opts: Options = (&options).into();
+                let opts: Options = options.as_ref().into();
                 let tx = out_tx.clone();
                 tokio::spawn(async move {
                     let tick_tx = tx.clone();
@@ -189,6 +191,8 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                                 base_dir: None,
                                 secrets,
                                 partition,
+                                param,
+                                hosts,
                             },
                             vu_id_offset,
                         },

@@ -24,7 +24,8 @@ export function validateConfig(c: TestConfig, availableAgents: number | null): P
   if (c.ignore_samples < 0) e.ignore = tx('configureTest.mustBe0OrMore')
   for (const h of c.target_hosts) {
     if (!h.domain.trim()) e.hosts = tx('configureTest.oneOfTheRowsHas')
-    else if (h.ip && !/^[\d.:a-fA-F]+$/.test(h.ip)) e.hosts = tx('configureTest.notAValidIpAddress', { domain: h.domain })
+    else if (!/^[a-z0-9._-]+$/i.test(h.domain.trim())) e.hosts = tx('configureTest.enterOnlyTheDomain', { domain: h.domain })
+    else if (!h.ip || !/^[\d.:a-fA-F]+$/.test(h.ip.trim())) e.hosts = tx('configureTest.notAValidIpAddress', { domain: h.domain })
   }
   const bad = (v: number | null | undefined) => v != null && (!Number.isFinite(v) || v < 0)
   if (bad(c.slo?.max_error_rate_pct)) e.sloErr = tx('configureTest.mustBeANumber0')

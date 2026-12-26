@@ -145,6 +145,53 @@ async fn distributed_test_merges_agents_and_can_stop() {
     assert!(r["total"]["p99_ms"].as_f64().unwrap() >= 5.0);
     assert_eq!(r["monitors"].as_array().unwrap().len(), 2);
 
+    assert!(r["total"]["mttfb_ms"].as_f64().unwrap() >= 5.0, "{r}");
+
+    // A pinned host gets the load, `param` arrives, and a pin that could not work is
+    // refused instead of ignored.
+    let port = target.url().rsplit(':').next().unwrap().to_string();
+    let pinned = format!(
+        "function run(vu)\n  local r = http.get(\"http://shop.invalid:{port}/\")\n  check(r.status == 200 and param == \"p1\", \"pinned\")\n  sleep(0.05)\nend\n"
+    );
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(
+            serde_json::json!({"path": "ci/pin.lua", "content": pinned, "message": "ci"})
+                .to_string(),
+        ),
+    )
+    .await;
+    let with_host = |domain: &str| {
+        let mut v: serde_json::Value = serde_json::from_str(&config(2, "1s")).unwrap();
+        v["config"]["script_path"] = serde_json::json!("ci/pin.lua");
+        v["config"]["param"] = serde_json::json!("p1");
+        v["config"]["target_hosts"] = serde_json::json!([{"domain": domain, "ip": "127.0.0.1"}]);
+        v.to_string()
+    };
+    let t = json(
+        &c,
+        "POST",
+        format!("{base}/api/tests"),
+        Some(with_host("shop.invalid")),
+    )
+    .await;
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    let checks = &t["report"]["checks"]["pinned"];
+    assert!(checks["passes"].as_u64().unwrap() > 0, "{t}");
+    assert_eq!(checks["fails"], 0, "{t}");
+    for bad in ["http://shop.invalid", "shop.invalid:8080", "10.0.0.1", ""] {
+        let r = c
+            .post(format!("{base}/api/tests"))
+            .header("content-type", "application/json")
+            .body(with_host(bad))
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status().is_client_error(), "{bad:?} was accepted");
+    }
+
     // Save only, edit, then run from the saved test.
     let save_only = |agents: u64, d: &str| {
         let mut v: serde_json::Value = serde_json::from_str(&config(agents, d)).unwrap();

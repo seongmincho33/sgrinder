@@ -6,7 +6,7 @@ This guide covers deployment, scripts and AI connections in more detail than the
 
 ## Design principles
 
-- **A test always ends.** When time is up, no new iterations start. Requests in flight get `graceful_stop` to finish, then they are cut off. An unresponsive server or an endless loop in a script cannot hold a test open.
+- **A test always ends.** When time is up, no new iterations start. Requests in flight get `graceful_stop` to finish, then they are cut off. A request that is cut off after waiting at least `graceful_stop` counts as an error (`no response`), with the time it waited as its response time. One that waited less says nothing about the server, so it is reported separately as unfinished. An unresponsive server or an endless loop in a script cannot hold a test open.
 - **A broken test ends early.** If `init` fails for the first 5 virtual users with no success, or for all of them, the test ends as `init_failed` with exit code 1. A wrong login password does not cost you minutes of an empty test.
 - **Errors are sorted, not hidden.** Connection failures, timeouts, HTTP 4xx/5xx and script errors are counted separately. New script errors are shown while the test runs. No error kills the process.
 - **Statistics stay correct.** Percentiles come from merged HDR histograms, never from averaging percentiles.
@@ -64,7 +64,7 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul
 
 ### What the controller does not do yet
 
-The web UI accepts these settings, but they have no effect yet: pinning a target host to an IP address, `param`, mean time to first byte (shown as 0), target server monitoring, and agent auto-update. The engine only supports a linear ramp-up, so a stepped ramp-up is converted to the total time it takes to start every virtual user.
+It does not monitor the target server, and it cannot update agents. Watch the target with your own monitoring tool, and restart agents with the new image when you upgrade the controller. The controller refuses agents that speak a different protocol version, because an older agent could ignore a setting such as a pinned host and send load to the wrong server.
 
 Results are saved to `data/tests/*.json` when a test ends. If the controller restarts during a test, that test is recorded as failed.
 
@@ -109,6 +109,7 @@ end
 | `json.array(t)` | Sends an empty table as `[]` instead of `{}` (`json.array()` is an empty array) |
 | `url.encode(s)` | Percent-encodes a query value |
 | `vu.id`, `vu.iteration` | Virtual user number and current iteration number |
+| `param` | The `param` text from the advanced options of a test in the web UI. Empty on the command line |
 | `env.NAME` | Read-only variable, set with `-e NAME=value` on the command line, or in the web UI as a global variable, a secret, or an override for one test. `nil` if missing |
 | `data.csv(path)`, `data.text`, `data.json` | Reads a file next to the script once and shares it with all virtual users. A CSV row is a table keyed by the header line |
 
@@ -126,6 +127,7 @@ end
 
 - **Arrival rate** (`rate`, or `--rate 500`): starts N iterations per second even when the server slows down. If every virtual user is busy, the iteration is counted as "could not start" instead of waiting. This avoids coordinated omission.
 - **Failure samples:** failed requests keep their request and response headers and the first 4 KB of the body, up to 5 for each request name and error and 200 in total. Secrets and headers such as `authorization` and `cookie` are masked with `••••`.
+- **Pinned hosts** (web UI): sends requests for a domain to the IP you choose, like a line in a hosts file, so you can test a staging server without changing DNS. The `Host` header and the TLS certificate check still use the domain. Validation runs use the pin too, and `HTTP_PROXY` settings are ignored for a test with pinned hosts.
 - **Automatic stop** (web UI): stops the test when it breaks its goal for error rate or p95 over the last N seconds (default 10, from 3 to 120), and records the reason in the report.
 
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
