@@ -8,6 +8,9 @@ export const scriptKeys = {
   revisions: (path: string) => [...scriptKeys.all, 'revisions', path] as const,
 }
 
+/** 스크립트 검증 mutation 의 키. 튜토리얼이 검증 결과를 보고 다음 단계로 넘어감 */
+export const validateScriptKey = ['validate-script'] as const
+
 export const useScripts = () => useQuery({ queryKey: scriptKeys.list(), queryFn: () => api.listScripts() })
 
 export const useScriptFile = (path: string | null, revision?: number) =>

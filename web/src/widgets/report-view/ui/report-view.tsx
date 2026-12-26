@@ -121,6 +121,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
         </div>
       )}
 
+      <div data-ui="report-kpis">
       <KpiStrip
         main={[
           { label: <>{tr('reportView.averageTerm', { term: <Term id="tps">TPS</Term> })}</>, value: fmtCompact(r.rps), hint: tx('common.peakValue', { tps: fmtCompact(t.peak_rps) }) },
@@ -136,6 +137,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
           { label: <Term id="bandwidth">{tx('reportView.dataReceived')}</Term>, value: fmtBytes(t.bytes) },
         ]}
       />
+      </div>
 
       <div className="report__sections" role="tablist" aria-label={tx('reportView.viewReport')}>
         {sections.map(([k, label, n]) => (

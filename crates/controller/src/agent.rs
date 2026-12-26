@@ -150,7 +150,7 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                 test_id,
                 script,
                 options,
-                env,
+                mut env,
                 files,
                 secrets,
                 vu_id_offset,
@@ -172,6 +172,7 @@ async fn session(url: &str, cfg: &AgentConfig) -> Result<bool> {
                     test_id: test_id.clone(),
                     cancel: cancel.clone(),
                 });
+                crate::practice::add_env(&mut env, &cfg.controller);
                 eprintln!("starting test {test_id} with {} vusers", options.vusers);
                 let opts: Options = (&options).into();
                 let tx = out_tx.clone();

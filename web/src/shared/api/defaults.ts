@@ -1,5 +1,8 @@
 import type { Slo, TestConfig, TestOptions } from './types'
 
+/** 컨트롤러에 내장된 연습용 서버 주소. 에이전트가 실행할 때 채워 주므로 따로 정하지 않아도 됨 */
+export const PRACTICE_ENV = 'SGRINDER_PRACTICE_URL'
+
 /** 목표를 따로 정하지 않은 테스트에 쓰는 기본 판정 기준 */
 export const DEFAULT_SLO: Slo = {
   max_error_rate_pct: 1,

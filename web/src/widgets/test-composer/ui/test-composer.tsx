@@ -36,22 +36,39 @@ const FIELD_NAME: Record<string, string> = {
   env: tx('common.scriptVariables'),
 }
 
+/** 주소로 미리 채워 두는 값 (/tests/new?script=…&vusers=5&duration=30s) */
+export interface TestPreset {
+  name?: string
+  agents?: number
+  vusers?: number
+  duration?: string
+}
+
 /**
  * 왼쪽에서 차례로 채우고, 오른쪽 요약에서 확인하고 저장합니다. 요약과 버튼은 스크롤해도 보입니다.
  * 기본 동작은 "저장"(준비됨) → 테스트 화면에서 실행/예약. 익숙한 사람은 "저장하고 바로 실행".
  * edit 를 주면 저장만 해 둔 테스트를 고칩니다.
  */
-export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: TestRun; script?: string }) {
+export function TestComposer({ from, edit, script, preset }: { from?: TestRun; edit?: TestRun; script?: string; preset?: TestPreset }) {
   const base = edit ?? from
   const nav = useNavigate()
   const scripts = useScripts()
   const agents = useAgents(5000)
-  const [name, setName] = useState(edit ? edit.name : from ? tx('testComposer.nameClone', { name: from.name }) : '')
+  const [name, setName] = useState(edit ? edit.name : from ? tx('testComposer.nameClone', { name: from.name }) : (preset?.name ?? ''))
   const [tags, setTags] = useState(base?.tags.join(', ') ?? '')
   const [description, setDescription] = useState(base?.description ?? '')
-  const [draft, setDraft] = useState<TestConfig>(() => base?.config ?? defaultTestConfig(script ?? ''))
+  const [draft, setDraft] = useState<TestConfig>(() => {
+    if (base) return base.config
+    const d = defaultTestConfig(script ?? '')
+    return {
+      ...d,
+      agents: preset?.agents ?? d.agents,
+      vusers_per_agent: preset?.vusers ?? d.vusers_per_agent,
+      duration: preset?.duration ?? d.duration,
+    }
+  })
   const [touched, setTouched] = useState(false)
-  const agentsTouched = useRef(!!base)
+  const agentsTouched = useRef(!!base || preset?.agents !== undefined)
   const start = useStartTest()
   const update = useUpdateTest()
   const runSaved = useRunTest()
@@ -239,7 +256,7 @@ export function TestComposer({ from, edit, script }: { from?: TestRun; edit?: Te
         <Button variant="primary" className="composer__cta" onClick={() => save(false)} disabled={pending}>
           {pending ? tx('common.saving') : edit ? tx('testComposer.saveChanges') : tx('common.save')}
         </Button>
-        <Button className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
+        <Button data-ui="test-save-run" className="composer__cta composer__cta--run" onClick={() => save(true)} disabled={pending}>{tx('testComposer.saveAndRunNow', { load: rate ? tx('common.iterationsS', { rate: fmtInt(config.rate ?? 0) }) : tx('common.nVusers', { n: fmtInt(totalVusers) }) })}</Button>
         <p className="composer__hint">{tx('testComposer.afterSavingYouCanReview')}</p>
         <p className="composer__legal">{tx('common.onlyLoadTestServersYou')}</p>
       </aside>

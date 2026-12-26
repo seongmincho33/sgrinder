@@ -81,7 +81,7 @@ export function ScriptWorkbench({ path, line }: { path: string; line?: number })
             title={<Term id="validation">{tx('scriptWorkbench.validation')}</Term>}
             sub={tx('scriptWorkbench.runsInitAndRunOnce')}
             actions={
-              <Button size="sm" disabled={validate.isPending} onClick={runValidate}>
+              <Button size="sm" data-ui="script-validate" disabled={validate.isPending} onClick={runValidate}>
                 {validate.isPending ? tx('common.validating') : tx('scriptWorkbench.validate')}
               </Button>
             }

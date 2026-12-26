@@ -21,7 +21,7 @@ use sgrinder_engine::{parse_duration, script::read_options, Options};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 use tower_http::services::{ServeDir, ServeFile};
@@ -45,6 +45,8 @@ pub struct App {
     st: Mutex<St>,
     pub(crate) assistant: crate::assistant::Assistant,
     pub(crate) env: crate::envvars::EnvStore,
+    /// How this process reaches its own API (validation runs here, not on an agent).
+    pub(crate) own_url: OnceLock<String>,
     pub(crate) discovery: crate::discovery::Discovery,
     pub(crate) mcp: crate::mcp::Mcp,
     data_dir: Option<PathBuf>,
@@ -175,10 +177,9 @@ pub async fn serve(cfg: ServeConfig) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(cfg.listen)
         .await
         .with_context(|| format!("cannot listen on {}", cfg.listen))?;
-    eprintln!(
-        "sgrinder controller listening on http://{}",
-        listener.local_addr()?
-    );
+    let addr = listener.local_addr()?;
+    eprintln!("sgrinder controller listening on http://{addr}");
+    let _ = app.own_url.set(own_url(addr));
     if cfg.web_dir.is_none() {
         eprintln!("no --web-dir given: serving the API only");
     }
@@ -189,6 +190,17 @@ pub async fn serve(cfg: ServeConfig) -> Result<()> {
     .with_graceful_shutdown(crate::shutdown_signal())
     .await?;
     Ok(())
+}
+
+/// Address to reach a listener on `addr` from this machine.
+fn own_url(mut addr: SocketAddr) -> String {
+    if addr.ip().is_unspecified() {
+        addr.set_ip(match addr {
+            SocketAddr::V4(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+            SocketAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    format!("http://{addr}")
 }
 
 /// Builds the router (separate from `serve` for tests).
@@ -208,6 +220,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         }),
         assistant: crate::assistant::Assistant::open(cfg.data_dir.as_deref())?,
         env: crate::envvars::EnvStore::open(cfg.data_dir.as_deref())?,
+        own_url: OnceLock::new(),
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
@@ -240,6 +253,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .merge(crate::assistant::routes())
         .merge(crate::discovery::routes())
         .merge(crate::mcp::routes())
+        .merge(crate::practice::routes())
         .with_state(app.clone());
 
     let router = match &cfg.web_dir {
@@ -1472,7 +1486,10 @@ pub(crate) async fn validate_script(
     Json(b): Json<ValidateBody>,
 ) -> Json<ScriptValidation> {
     let mut log = vec!["Running init() and run() once with 1 vuser".to_string()];
-    let (env, secrets) = app.env.resolve(&b.env);
+    let (mut env, secrets) = app.env.resolve(&b.env);
+    if let Some(own) = app.own_url.get() {
+        crate::practice::add_env(&mut env, own);
+    }
     let mut files = BTreeMap::new();
     {
         let st = app.lock();

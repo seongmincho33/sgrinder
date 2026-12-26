@@ -130,6 +130,12 @@ end
 
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
 
+## Tutorial
+
+**Start the tutorial** is on the home page (until you have a test), in the help menu and in the AI assistant panel. The assistant takes you through the real pages in 8 steps: agents, script, validation, start, live view and report. The guide text is built in, so it works without a Claude API key. With a key, you can also ask questions along the way.
+
+The tutorial sends its requests to a practice server inside the controller (`/api/practice/products`). Scripts read its address from `env.SGRINDER_PRACTICE_URL`, which each agent sets from the controller address it is connected to. It is for learning, not benchmarking: responses take 20 to 79 ms on purpose, and over 100 requests at once it answers 429.
+
 ## AI assistant (Claude)
 
 The assistant at the bottom right of the web UI uses the Claude API. Add your Claude API key in [Settings](http://localhost:7777/settings) to turn it on.
