@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 打开 <http://localhost:7777>，用脚本 `examples/basic.lua` 创建测试并启动。demo 配置自带一个练习服务器，因此您无需接触真实系统就能试用全部功能。
 
+第一次做负载测试？在首页点击**开始教程**，约 5 分钟带您完成第一次测试，无需 API 密钥。
+
 控制器目前还没有登录功能。请只在可信的网络中开放 7777 端口。
 
 ### 命令行
@@ -114,6 +116,8 @@ sgrinder 还很年轻（版本 0.1.0），请先在预发布环境中试用。�
 - [基准测试（英文）](../benchmarks.md)：测试方法、完整结果，以及其他工具领先的项目
 
 发现了错误、不准确的数据或不通顺的翻译？欢迎用任何语言[提交 issue](https://github.com/seongmincho33/sgrinder/issues)。
+
+欢迎任何人参与开发，请参阅 [CONTRIBUTING.md](../../CONTRIBUTING.md)（英文）。安全问题请[私下报告](../../SECURITY.md)。
 
 请只测试您自己拥有或已获得测试许可的系统。
 

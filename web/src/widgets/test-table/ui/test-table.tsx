@@ -65,6 +65,7 @@ export function TestTable() {
             ref={search}
             className="input"
             type="search"
+            data-ui="list-search"
             placeholder={tx('testTable.searchNameDescriptionOrScript')}
             aria-label={tx('testTable.searchShortcut')}
             aria-keyshortcuts="/"
@@ -73,14 +74,14 @@ export function TestTable() {
           />
           {!text && <kbd aria-hidden>/</kbd>}
         </span>
-        <select className="input" aria-label={tx('common.tags')} value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
+        <select className="input" data-ui="list-tag" aria-label={tx('common.tags')} value={q.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
           <option value="">{tx('testTable.allTags')}</option>
           {data?.tags.map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>
         {FILTERS.map(([v, label]) => (
-          <button key={v} type="button" className="chip" aria-pressed={q.filter === v} onClick={() => set({ filter: v })}>
+          <button key={v} type="button" className="chip" data-ui={`list-filter-${v}`} data-ui-press aria-pressed={q.filter === v} onClick={() => set({ filter: v })}>
             {label}
           </button>
         ))}
@@ -88,6 +89,8 @@ export function TestTable() {
           {selected.size > 0 && (
             <Button
               size="sm"
+              data-ui="list-compare"
+              data-ui-press
               disabled={!canCompare}
               title={canCompare ? undefined : tx('testTable.choose2To4Finished')}
               onClick={() => nav(`/compare?ids=${comparable.map((t) => t.id).join(',')}`)}
@@ -146,8 +149,8 @@ export function TestTable() {
       {data && data.total > PAGE && (
         <div className="pager">
           <span>{tx('testTable.fromToOfTotal', { total: fmtInt(data.total), from: (q.page ?? 0) * PAGE + 1, to: Math.min(data.total, ((q.page ?? 0) + 1) * PAGE) })}</span>
-          <Button size="sm" disabled={!q.page} onClick={() => setQ({ ...q, page: (q.page ?? 0) - 1 })}>{tx('testTable.previous')}</Button>
-          <Button size="sm" disabled={(q.page ?? 0) + 1 >= pages} onClick={() => setQ({ ...q, page: (q.page ?? 0) + 1 })}>{tx('testTable.next')}</Button>
+          <Button size="sm" data-ui="list-previous" data-ui-press disabled={!q.page} onClick={() => setQ({ ...q, page: (q.page ?? 0) - 1 })}>{tx('testTable.previous')}</Button>
+          <Button size="sm" data-ui="list-next" data-ui-press disabled={(q.page ?? 0) + 1 >= pages} onClick={() => setQ({ ...q, page: (q.page ?? 0) + 1 })}>{tx('testTable.next')}</Button>
         </div>
       )}
     </div>
@@ -162,7 +165,7 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
   return (
     <tr>
       <td>
-        <input type="checkbox" aria-label={tx('common.selectName', { name: t.name })} checked={checked} onChange={onCheck} />
+        <input type="checkbox" data-ui={`list-select:${t.id}`} aria-label={tx('common.selectName', { name: t.name })} checked={checked} onChange={onCheck} />
       </td>
       <td>
         <StatusBadge status={t.status} />
@@ -170,7 +173,7 @@ function Row({ t, checked, onCheck, onTag }: { t: TestRunSummary; checked: boole
       </td>
       <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
         <div className="name-cell">
-          <Link to={`/tests/${t.id}`}>{t.name}</Link>
+          <Link data-ui={`test:${t.id}`} to={`/tests/${t.id}`}>{t.name}</Link>
           {t.baseline && (
             <span className="chip chip--baseline" title={tx('testTable.thisScriptsBaselineRunReports')}>
               ★ <Term id="baseline">{tx('common.baseline')}</Term>

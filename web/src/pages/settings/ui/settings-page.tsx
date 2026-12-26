@@ -1,5 +1,6 @@
 import { AssistantSettingsForm } from '@/features/assistant-settings'
 import { LanguageSelect } from '@/features/change-language'
+import { AlertsToggle } from '@/features/run-insights'
 import { EnvEditor } from '@/features/manage-env'
 import { McpConnectCard } from '@/features/mcp-connect'
 import { useEffect } from 'react'
@@ -32,10 +33,13 @@ export function SettingsPage() {
           <span className="field__hint">{tx('settings.languageHint')}</span>
         </div>
       </Card>
-      <h2 id="env" className="section-head">{tx('settings.variablesAndSecrets')}</h2>
+      <h2 id="env" data-ui="settings-variables" className="section-head">{tx('settings.variablesAndSecrets')}</h2>
       <EnvEditor />
-      <h2 id="assistant" className="section-head">{tx('common.aiAssistant')}</h2>
+      <h2 id="assistant" data-ui="settings-assistant" className="section-head">{tx('common.aiAssistant')}</h2>
       <AssistantSettingsForm />
+      <Card title={tx('insight.alertsTitle')} sub={tx('insight.alertsHint')}>
+        <AlertsToggle />
+      </Card>
       <Card title={tx('settings.whatTheAiAssistantDoes')}>
         <ul className="settings-list">
           <li>{tx('settings.looksUpTestsAgentsAnd')}</li>
@@ -52,7 +56,7 @@ export function SettingsPage() {
           <li>{tr('settings.aLoadTestWithoutPermission', { strong: <strong>{tx('common.onlyLoadTestServersYou')}</strong> })}</li>
         </ul>
       </Card>
-      <h2 id="mcp" className="section-head">{tx('common.externalAiMcp')}</h2>
+      <h2 id="mcp" data-ui="settings-mcp" className="section-head">{tx('common.externalAiMcp')}</h2>
       <McpConnectCard />
     </main>
   )

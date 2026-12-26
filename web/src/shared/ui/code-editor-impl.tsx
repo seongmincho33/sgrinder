@@ -6,6 +6,7 @@ import { lua } from '@codemirror/legacy-modes/mode/lua'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { keymap } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
+import { registerEditor } from '@/shared/screen'
 
 export interface CodeEditorProps {
   value: string
@@ -16,10 +17,13 @@ export interface CodeEditorProps {
   onSubmit?(): void
   /** 처음 열 때 이 줄(1부터)을 선택하고 가운데로 스크롤 (에러 위치로 바로 가기) */
   line?: number
+  /** AI 도우미가 가리키고 고칠 때 쓰는 이름 (shared/screen) */
+  'data-ui'?: string
+  'aria-label'?: string
 }
 
 /** Lua 문법 강조가 있는 CodeMirror 6 편집기. */
-export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit, line }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit, line, ...ui }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const cb = useRef({ onChange, onSubmit })
@@ -50,6 +54,11 @@ export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit, 
       }),
     })
     view.current = v
+    registerEditor(host.current!, {
+      get: () => v.state.doc.toString(),
+      set: (text) => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } }),
+      readOnly: !!readOnly,
+    })
     if (line && line > 0) {
       const l = v.state.doc.line(Math.min(line, v.state.doc.lines))
       v.dispatch({ selection: { anchor: l.from, head: l.to }, effects: EditorView.scrollIntoView(l.from, { y: 'center' }) })
@@ -67,5 +76,5 @@ export function CodeEditor({ value, onChange, height = 420, readOnly, onSubmit, 
     }
   }, [value])
 
-  return <div ref={host} className="code-editor" style={{ height }} />
+  return <div ref={host} className="code-editor" style={{ height }} {...ui} />
 }

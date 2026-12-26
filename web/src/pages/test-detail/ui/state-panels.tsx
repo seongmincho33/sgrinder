@@ -20,7 +20,7 @@ export function FailurePanel({ test, error }: { test: TestRun; error: string | n
   const scriptPath = f?.path ?? test.config.script_path
   return (
     <Card>
-      <div className="failure">
+      <div className="failure" data-ui="failure">
         <h2 className="section-head">{tx('testDetail.theTestCouldntStart')}</h2>
         {f?.hint && <p className="failure__hint">{f.hint}</p>}
         {f && (
@@ -35,10 +35,10 @@ export function FailurePanel({ test, error }: { test: TestRun; error: string | n
           </div>
         )}
         <div className="toolbar">
-          <Link className="btn btn--primary" to={`/scripts/edit?path=${encodeURIComponent(scriptPath)}${f?.line ? `&line=${f.line}` : ''}`}>
+          <Link className="btn btn--primary" data-ui="failure-open-script" to={`/scripts/edit?path=${encodeURIComponent(scriptPath)}${f?.line ? `&line=${f.line}` : ''}`}>
             {f?.line ? tx('testDetail.openScriptAtLine', { line: f.line }) : tx('common.openScript')}
           </Link>
-          <Button onClick={rerun} disabled={start.isPending}>
+          <Button data-ui="test-run-again" onClick={rerun} disabled={start.isPending}>
             {start.isPending ? tx('common.starting') : tx('testDetail.runAgainWithTheSame')}
           </Button>
           <Link className="btn btn--ghost" to={`/tests/new?from=${test.id}`}>{tx('testDetail.changeSettingsAndRunAgain')}</Link>
@@ -114,16 +114,16 @@ export function ReadyPanel({ test, onStarted }: { test: TestRun; onStarted: () =
             <p className="card__sub" style={{ margin: '4px 0 0' }}>{tx('testDetail.vusersAgents', { total: fmtInt(total), n: c.agents, vusers: fmtInt(c.vusers_per_agent), threshold: c.threshold === 'duration' ? (secs ? fmtClock(secs) : '-') : tx('common.iterationsPerVuser', { n: c.iterations ?? '-' }), script: c.script_path })}</p>
           </div>
           <div className="toolbar ready__actions">
-            <Button variant="primary" className="ready__run" disabled={run.isPending} onClick={() => go(null)}>
+            <Button variant="primary" className="ready__run" data-ui="test-run" disabled={run.isPending} onClick={() => go(null)}>
               {run.isPending ? tx('common.starting') : tx('testDetail.runWithVusers', { n: fmtInt(total) })}
             </Button>
-            <Button aria-expanded={scheduling} onClick={() => setScheduling(!scheduling)}>{tr('testDetail.runLater', { term: <Term id="schedule">{tx('testDetail.schedule')}</Term> })}</Button>
+            <Button data-ui="test-schedule-open" data-ui-press aria-expanded={scheduling} onClick={() => setScheduling(!scheduling)}>{tr('testDetail.runLater', { term: <Term id="schedule">{tx('testDetail.schedule')}</Term> })}</Button>
           </div>
         </div>
         {scheduling && (
           <div className="toolbar ready__schedule">
-            <input className="input" type="datetime-local" lang="ko" value={at} aria-label={tx('testDetail.scheduledTime')} aria-invalid={badAt} onChange={(e) => setAt(e.target.value)} />
-            <Button disabled={badAt || run.isPending} onClick={() => go(atMs)}>
+            <input className="input" data-ui="test-schedule-time" type="datetime-local" lang="ko" value={at} aria-label={tx('testDetail.scheduledTime')} aria-invalid={badAt} onChange={(e) => setAt(e.target.value)} />
+            <Button data-ui="test-schedule" disabled={badAt || run.isPending} onClick={() => go(atMs)}>
               {badAt ? tx('testDetail.chooseATimeInThe') : tx('testDetail.scheduleFor', { time: fmtDateTime(atMs) })}
             </Button>
           </div>

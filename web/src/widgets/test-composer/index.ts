@@ -1,1 +1,1 @@
-export { TestComposer } from './ui/test-composer'
+export { TestComposer, type TestPreset } from './ui/test-composer'

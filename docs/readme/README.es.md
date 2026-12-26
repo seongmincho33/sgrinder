@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 Abre <http://localhost:7777>, crea una prueba con el script `examples/basic.lua` e iníciala. El perfil demo incluye un servidor de práctica, así que puedes probarlo todo sin tocar un sistema real.
 
+¿Es tu primera prueba de carga? Pulsa **Empezar el tutorial** en la página de inicio. Te guía en unos 5 minutos y no necesita clave de API.
+
 El controlador todavía no tiene inicio de sesión. Abre el puerto 7777 solo en una red de confianza.
 
 ### Línea de comandos
@@ -114,6 +116,8 @@ sgrinder es un proyecto joven (versión 0.1.0), así que pruébalo primero en un
 - [Mediciones (en inglés)](../benchmarks.md): método, resultados completos y dónde ganan otras herramientas
 
 ¿Has encontrado un error, una cifra incorrecta o una traducción poco natural? [Abre un issue](https://github.com/seongmincho33/sgrinder/issues) en cualquier idioma.
+
+¿Quieres ayudar? Todo el mundo es bienvenido: consulta [CONTRIBUTING.md](../../CONTRIBUTING.md) (en inglés). Informa de los problemas de seguridad [en privado](../../SECURITY.md).
 
 Prueba solo sistemas que sean tuyos o para los que tengas permiso.
 

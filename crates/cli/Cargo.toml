@@ -18,3 +18,4 @@ humantime.workspace = true
 serde_json.workspace = true
 mimalloc.workspace = true
 rlimit.workspace = true
+serde = { workspace = true, features = ["derive"] }

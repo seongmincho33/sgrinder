@@ -50,4 +50,16 @@ describe('appendLive', () => {
       { kind: 'thinking', text: '음' },
     ])
   })
+
+  it('shows a screen action as running, and as done while another action waits for approval', () => {
+    const use = (name: string, id: string) => ({ type: 'tool_use', id, name, input: {} })
+    const messages = [
+      { role: 'user' as const, content: 'hi' },
+      { role: 'assistant' as const, content: [use('set_fields', 'a'), use('create_test', 'b')] },
+    ]
+    const status = (p: boolean | 'running') => toChatItems(messages, p, p === true ? [{ id: 'a', ok: true, content: {} }] : []).flatMap((i) => (i.kind === 'tool' ? [i.status] : []))
+    expect(status('running')).toEqual(['running', 'running'])
+    expect(status(true)).toEqual(['ok', 'waiting'])
+    expect(status(false)).toEqual(['error', 'error'])
+  })
 })

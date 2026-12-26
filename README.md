@@ -46,6 +46,8 @@ docker compose --profile demo up -d --build --scale agent=3
 
 Open <http://localhost:7777>, create a test with the script `examples/basic.lua`, and start it. The demo profile includes a practice server, so you can try everything without touching a real system.
 
+New to load testing? Click **Start the tutorial** on the home page. It walks you through a first test in about 5 minutes and needs no API key.
+
 The controller has no login yet. Keep port 7777 on a network you trust.
 
 ### Command line
@@ -112,6 +114,8 @@ sgrinder is young (version 0.1.0), so try it on a staging system first. Not avai
 - [Benchmarks](docs/benchmarks.md): method, full results, and where other tools win
 
 Found a bug, a wrong number, or an awkward translation? Please [open an issue](https://github.com/seongmincho33/sgrinder/issues) in any language.
+
+Want to help? Everyone is welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
 
 Only test systems you own or have permission to test.
 

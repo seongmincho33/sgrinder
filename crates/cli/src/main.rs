@@ -3,6 +3,8 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod goals;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
@@ -34,7 +36,7 @@ enum Cmd {
     Serve {
         #[arg(long, env = "SGRINDER_LISTEN", default_value = "127.0.0.1:7777")]
         listen: SocketAddr,
-        /// Built web UI to serve (web/dist).
+        /// Built web UI to serve (default: the `web` folder next to this program, if any).
         #[arg(long, env = "SGRINDER_WEB_DIR")]
         web_dir: Option<PathBuf>,
         /// Directory for scripts and test results. Without it nothing survives a restart.
@@ -95,6 +97,18 @@ struct RunArgs {
     /// Script variable readable as env.NAME (repeatable): -e BASE_URL=http://host
     #[arg(short = 'e', long = "env", value_name = "NAME=VALUE")]
     env: Vec<String>,
+    /// Goal: highest error rate in percent. A missed goal ends with exit code 99.
+    #[arg(long, value_name = "PERCENT", default_value_t = 1.0)]
+    max_error_rate: f64,
+    /// Goal: highest p95 response time, e.g. 300ms.
+    #[arg(long, value_name = "TIME", value_parser = parse_duration)]
+    max_p95: Option<Duration>,
+    /// Goal: highest p99 response time, e.g. 1s.
+    #[arg(long, value_name = "TIME", value_parser = parse_duration)]
+    max_p99: Option<Duration>,
+    /// Goal: lowest average number of requests per second.
+    #[arg(long, value_name = "RPS")]
+    min_rps: Option<f64>,
     /// Write the full report (summary and per-second timeline) as JSON.
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -152,7 +166,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
         } => {
             sgrinder_controller::server::serve(sgrinder_controller::server::ServeConfig {
                 listen,
-                web_dir,
+                web_dir: web_dir.or_else(bundled_web_dir),
                 data_dir,
                 require_approval,
             })
@@ -188,6 +202,12 @@ async fn real_main(cli: Cli) -> Result<i32> {
             Ok(0)
         }
     }
+}
+
+/// Release archives ship the web UI in `web/` beside the program.
+fn bundled_web_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("web");
+    dir.join("index.html").is_file().then_some(dir)
 }
 
 fn load(path: &PathBuf) -> Result<(String, String)> {
@@ -228,6 +248,13 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
         o.rate = Some(r);
     }
     o.validate()?;
+    let goals = goals::Goals {
+        max_error_rate_pct: a.max_error_rate,
+        max_p95_ms: a.max_p95.map(|d| d.as_secs_f64() * 1000.0),
+        max_p99_ms: a.max_p99.map(|d| d.as_secs_f64() * 1000.0),
+        min_rps: a.min_rps,
+    };
+    goals.validate()?;
     let mut env = std::collections::BTreeMap::new();
     for kv in &a.env {
         let (k, v) = kv
@@ -296,8 +323,17 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
     .await?;
 
     print_report(&report);
+    let results = goals.judge(&report);
+    let passed = results.iter().all(|g| g.ok);
+    println!("\ngoals:");
+    for g in &results {
+        println!("  {}", g.line());
+    }
     if let Some(path) = a.out {
-        std::fs::write(&path, serde_json::to_vec_pretty(&report)?)
+        let mut json = serde_json::to_value(&report)?;
+        json["passed"] = passed.into();
+        json["goals"] = serde_json::to_value(&results)?;
+        std::fs::write(&path, serde_json::to_vec_pretty(&json)?)
             .with_context(|| format!("cannot write {}", path.display()))?;
         eprintln!("report written to {}", path.display());
     }
@@ -307,6 +343,10 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
              a failing login in init() is the usual cause)"
         );
         return Ok(1);
+    }
+    if !passed {
+        eprintln!("error: a goal was missed");
+        return Ok(goals::EXIT_GOAL_MISSED);
     }
     Ok(0)
 }

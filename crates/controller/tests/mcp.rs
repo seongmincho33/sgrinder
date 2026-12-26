@@ -217,6 +217,33 @@ async fn mcp_serves_both_eras_and_waits_for_approval() {
     assert_eq!(v["result"]["isError"], false);
     assert_eq!(v["result"]["content"][0]["text"], "[]");
 
+    // Neither asking for approval nor validating may let a script touch this machine.
+    let marker = std::env::temp_dir().join(format!("sgrinder-escape-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let escape = format!(
+        "pcall(function() io.open({0:?}, 'w'):close() end)\n\
+         pcall(function() os.execute('touch ' .. {0:?}) end)\n",
+        marker.display().to_string()
+    );
+    let r = c
+        .post(format!("{base}/api/scripts/validate"))
+        .header("sec-fetch-site", "same-origin")
+        .header("content-type", "application/json")
+        .body(
+            json!({ "content": format!("{escape}function run(vu)\n{escape}end\n"), "target_hosts": [] })
+                .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let v: Value = r.text().await.unwrap().parse().unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(
+        !marker.exists(),
+        "validating ran a command or opened a file"
+    );
+
     // A tool that sends traffic waits for a person.
     let call = {
         let (c, base, token) = (c.clone(), base.clone(), token.clone());
@@ -228,7 +255,9 @@ async fn mcp_serves_both_eras_and_waits_for_approval() {
                 "save_script",
                 json!({
                     "path": "mcp/demo.lua",
-                    "content": "function run(vu)\n  http.get(\"http://10.0.1.7:8080/\")\nend\n",
+                    "content": format!(
+                        "{escape}function run(vu)\n  http.get(\"http://10.0.1.7:8080/\")\nend\n"
+                    ),
                     "message": "MCP 테스트",
                 }),
             )
@@ -253,6 +282,7 @@ async fn mcp_serves_both_eras_and_waits_for_approval() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let item = &pending[0];
+    assert!(!marker.exists(), "the script ran before it was approved");
     assert_eq!(item["client"], "test-client");
     assert_eq!(item["item"]["targets"][0], "http://10.0.1.7:8080");
     let id = item["id"].as_str().unwrap();

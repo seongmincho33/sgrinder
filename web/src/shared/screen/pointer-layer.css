@@ -1,0 +1,18 @@
+/* 본문과 헤더 위, 도우미 패널(40)과 승인 창(60) 아래 */
+.pointers { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
+.pointers__ring { position: fixed; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent); }
+.pointers__ring--range { border-radius: 4px; border-width: 0 2px; background: color-mix(in oklab, var(--accent) 14%, transparent); box-shadow: none; }
+.pointers__note {
+  position: fixed; left: 0; top: 0; pointer-events: auto;
+  display: flex; align-items: flex-start; gap: 8px; width: max-content; max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 8px 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  background: var(--accent-bg); color: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+.pointers__text { min-width: 0; overflow-wrap: anywhere; }
+.pointers__n { flex: none; min-width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; background: #fff; color: #1c69c7; font-size: 12px; font-weight: 700; }
+.pointers__measured { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.35); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pointers__measured span { font-weight: 600; }
+.pointers__close { flex: none; width: 24px; height: 24px; margin: -2px 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.pointers__close:hover { background: rgba(255, 255, 255, 0.18); }
+.pointers__close:focus-visible { outline: 2px solid #fff; }
+@media print { .pointers { display: none; } }

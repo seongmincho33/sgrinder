@@ -1,6 +1,8 @@
 import { serverText, tx } from '@/shared/i18n'
 import { Markdown } from '@/shared/ui'
 import { TOOL_LABELS, type ChatItem } from '../model/history'
+import { parseSetResult, SCREEN_TOOLS } from '../model/screen-tools'
+import { ChangeCard } from './change-card'
 
 const STATUS: Record<string, string> = {
   running: tx('assistantChat.running'),
@@ -45,13 +47,16 @@ export function ChatItems({ items }: { items: ChatItem[] }) {
             )
           case 'tool': {
             const detail = inputSummary(it.name, it.input)
+            const set = it.name === 'set_fields' ? parseSetResult(it.result) : null
             return (
               <div key={i} className={`chat-tool chat-tool--${it.status}`}>
                 <span className="chat-tool__dot" aria-hidden />
                 <span className="chat-tool__name">{TOOL_LABELS[it.name] ?? it.name}</span>
                 {detail && <code className="chat-tool__arg">{detail}</code>}
                 <span className="chat-tool__status">{STATUS[it.status]}</span>
-                {it.summary && <div className="chat-tool__summary">{serverText(it.summary)}</div>}
+                {set && set.changed.length > 0 && <ChangeCard result={set} />}
+                {/* 화면 도구의 실패 이유는 AI 에게 하는 말이라 보여주지 않음 */}
+                {it.summary && !SCREEN_TOOLS.has(it.name) && <div className="chat-tool__summary">{serverText(it.summary)}</div>}
               </div>
             )
           }

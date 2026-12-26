@@ -1,0 +1,36 @@
+.tutorial {
+  position: fixed; right: 16px; bottom: 16px; z-index: 40;
+  width: min(400px, calc(100vw - 32px)); max-height: min(600px, calc(100vh - var(--header-h) - 32px));
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+}
+.tutorial--left { right: auto; left: 16px; }
+.tutorial__head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.tutorial__head strong { flex: 1; min-width: 0; }
+.tutorial__count { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tutorial__bar { height: 3px; background: var(--surface-3); }
+.tutorial__bar > div { height: 100%; background: var(--accent-bg); transition: width 0.25s; }
+.tutorial__body { flex: 1; min-height: 0; overflow: auto; padding: 14px; display: grid; gap: 10px; align-content: start; }
+.tutorial__body h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.tutorial__body p { margin: 0; }
+.tutorial__body .md { display: grid; gap: 8px; line-height: 1.6; }
+.tutorial__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.tutorial__foot-main { margin-left: auto; display: flex; gap: 8px; }
+
+.tutorial-target { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 8px; scroll-margin: calc(var(--header-h) + 24px) 0 160px; animation: tutorial-pulse 1.2s ease-in-out infinite alternate; }
+/* 버튼은 스크롤 영역에 테두리가 잘리지 않게 안쪽으로 */
+.btn.tutorial-target { outline-offset: -3px; }
+@keyframes tutorial-pulse { to { outline-color: color-mix(in oklab, var(--accent) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-target { animation: none; }
+  .tutorial__bar > div { transition: none; }
+}
+
+/* 카드에 가린 아래쪽 내용도 끝까지 스크롤할 수 있게 */
+body.tutorial-open { padding-bottom: 340px; }
+@media (max-width: 860px) {
+  .tutorial, .tutorial--left { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 48vh; }
+  body.tutorial-open { padding-bottom: 52vh; }
+}
+@media print { .tutorial { display: none; } }

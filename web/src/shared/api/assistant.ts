@@ -41,6 +41,18 @@ export interface ConfirmItem {
   warnings: string[]
 }
 
+export interface ScreenCall {
+  id: string
+  name: string
+  input: unknown
+}
+
+export interface ScreenResult {
+  id: string
+  ok: boolean
+  content: unknown
+}
+
 export interface PageContext {
   path: string
   /** 화면 언어 코드. 메시지만으로 언어를 알 수 없을 때 이 언어로 답함 */
@@ -49,6 +61,8 @@ export interface PageContext {
   test_id?: string
   script_path?: string
   agent_id?: string
+  /** 튜토리얼 중이면 단계 ("5/8 start") */
+  tutorial?: string
 }
 
 export type ChatEvent =
@@ -57,6 +71,8 @@ export type ChatEvent =
   | { type: 'tool_start'; id: string; name: string; input: unknown }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; summary: string }
   | { type: 'confirm'; items: ConfirmItem[] }
+  /** 이 브라우저가 화면에서 실행하고 결과를 screen_results 로 돌려줄 도구 호출 */
+  | { type: 'screen'; calls: ScreenCall[] }
   | { type: 'notice'; message: string }
   | { type: 'error'; message: string }
   | { type: 'done'; messages: AssistantMessage[]; pending: boolean; model: string }
@@ -66,6 +82,7 @@ export interface ChatRequest {
   input?: string
   context?: PageContext
   decisions?: { id: string; approved: boolean }[]
+  screen_results?: ScreenResult[]
 }
 
 async function json<T>(method: string, path: string, body?: unknown): Promise<T> {

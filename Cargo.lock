@@ -1760,6 +1760,7 @@ dependencies = [
  "humantime",
  "mimalloc",
  "rlimit",
+ "serde",
  "serde_json",
  "sgrinder-controller",
  "sgrinder-engine",

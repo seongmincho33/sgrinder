@@ -40,9 +40,9 @@ export function ScriptFileActions({ folder, selected, onDeleted }: { folder: str
           <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>{tx('common.cancel')}</Button>
         </>
       ) : (
-        <Button size="sm" onClick={() => setNaming(true)}>{tx('scriptFiles.createFolder')}</Button>
+        <Button size="sm" data-ui="script-new-folder" onClick={() => setNaming(true)}>{tx('scriptFiles.createFolder')}</Button>
       )}
-      <Button size="sm" disabled={up.isPending} onClick={() => file.current?.click()}>
+      <Button size="sm" data-ui="script-upload" disabled={up.isPending} onClick={() => file.current?.click()}>
         {up.isPending ? tx('scriptFiles.uploading') : tx('scriptFiles.uploadFiles')}
       </Button>
       <input
@@ -59,6 +59,7 @@ export function ScriptFileActions({ folder, selected, onDeleted }: { folder: str
       <Button
         size="sm"
         variant={armed ? 'danger' : 'default'}
+        data-ui="script-delete"
         disabled={!selected.length || del.isPending}
         onClick={() => (armed ? (setArmed(false), del.mutate(selected, { onSuccess: onDeleted })) : setArmed(true))}
       >
