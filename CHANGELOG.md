@@ -8,6 +8,7 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ### Added
 
+- Security check next to a load test: tick a box when you create a test, or open the Security tab of a report, and an agent looks at the tested servers for open ports, HTTPS problems, missing web protections and old versions, with how to fix each. It only looks (no passwords, no attacks), asks you to confirm that you manage the servers, and never runs during a load test. Agents need this version for it.
 - "Seen from outside" on the nearby-servers page: a drawing of your network as the internet sees it, with public and private, static and dynamic addresses explained in plain words. A button finds out your public IP by asking checkip.amazonaws.com. Agents need this version for the button.
 
 ## 0.2.0 - 2026-12-26

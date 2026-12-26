@@ -1,4 +1,5 @@
 import { serverText } from '@/shared/i18n'
+import type { SecurityState } from './security'
 import type {
   Agent,
   CreateTestRequest,
@@ -44,6 +45,12 @@ export interface SgrinderApi {
   setComment(id: string, comment: string): Promise<void>
   /** Makes it the baseline run of its script, or removes it (one per script) */
   setBaseline(id: string, baseline: boolean): Promise<void>
+  /** Result of the security check, and the servers it covers */
+  getSecurity(id: string): Promise<SecurityState>
+  /** Starts a check. Call it only after the person confirmed that they may check these servers */
+  checkSecurity(id: string): Promise<SecurityState>
+  /** Servers a test with this script would check */
+  securityTargets(content: string, env: EnvVar[]): Promise<string[]>
   subscribe(id: string, h: LiveHandlers): LiveSubscription
 
   // Script storage

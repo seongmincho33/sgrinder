@@ -22,6 +22,7 @@ export function ConfigSummary({ config: c, revision }: { config: TestConfig; rev
     ['param', c.param || '-', 'param'],
     [tx('common.requestTimeout'), c.timeout, 'timeout'],
     ['graceful stop', c.graceful_stop, 'graceful-stop'],
+    [tx('security.optIn'), c.security_check ? tx('testRun.on') : tx('testRun.off')],
     [tx('testRun.skipTlsVerification'), c.insecure ? tx('testRun.on') : tx('testRun.off'), 'insecure'],
   ]
   return (

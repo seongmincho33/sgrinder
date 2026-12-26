@@ -23,6 +23,7 @@ export type {
 } from './assistant'
 export { mcpApi } from './mcp'
 export type { McpApproval, McpSettings } from './mcp'
+export type { SecurityCheck, SecuritySite, SecurityState } from './security'
 export { discoveryApi } from './discovery'
 export type {
   DiscoveredService,

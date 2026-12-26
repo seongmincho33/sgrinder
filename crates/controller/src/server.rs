@@ -82,6 +82,7 @@ pub struct App {
     pub(crate) own_url: OnceLock<String>,
     pub(crate) discovery: crate::discovery::Discovery,
     pub(crate) mcp: crate::mcp::Mcp,
+    pub(crate) security: crate::security::Checks,
     data_dir: Option<PathBuf>,
     require_approval: bool,
     agent_key: Option<String>,
@@ -303,6 +304,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         own_url: OnceLock::new(),
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
+        security: Default::default(),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
         agent_key,
@@ -338,6 +340,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .merge(crate::assistant::routes())
         .merge(crate::discovery::routes())
         .merge(crate::mcp::routes())
+        .merge(crate::security::routes())
         .merge(crate::practice::routes())
         .with_state(app.clone());
 
@@ -392,6 +395,10 @@ fn load_tests(dir: Option<&PathBuf>) -> (BTreeMap<String, TestEntry>, Vec<(Strin
                 if let Some(why) = missed {
                     run.status = TestStatus::Failed;
                     run.error = Some(why.into());
+                    save(dir, &run);
+                }
+                if let Some(c) = run.security.as_mut().filter(|c| c.is_running()) {
+                    c.fail("Interrupted because the controller restarted");
                     save(dir, &run);
                 }
                 let timeline = run.report.as_ref().map(|r| r.timeline.clone());
@@ -604,7 +611,7 @@ async fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
 
 /// The hosts of a test that have an address to pin them to. Anything that could not
 /// take effect is an error: load must never go to the unpinned server by surprise.
-fn pinned_hosts(hosts: &[TargetHost]) -> Result<Vec<(String, IpAddr)>> {
+pub(crate) fn pinned_hosts(hosts: &[TargetHost]) -> Result<Vec<(String, IpAddr)>> {
     let mut out = Vec::new();
     for h in hosts {
         let domain = h.domain.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -707,6 +714,7 @@ pub(crate) async fn create_test(
         logs: vec![],
         baseline: false,
         data_files,
+        security: None,
     };
     let cancel = CancelToken::new();
     st.tests.insert(
@@ -1041,6 +1049,9 @@ async fn drive(
         set_status(e, TestStatus::Queued, None);
     }
 
+    // From here on the test counts as active, so no new check starts either.
+    crate::security::make_way(&app);
+
     // Never start without the pins the test asks for: the load would go elsewhere.
     let hosts = {
         let mut st = app.lock();
@@ -1335,6 +1346,7 @@ async fn drive(
     }
 
     finish(&app, &id, &opts);
+    crate::security::after_test(app, id, agent_ids).await;
 }
 
 /// Turns everything agents sent since the last sample into one tick.
@@ -1670,6 +1682,11 @@ fn finish(app: &App, id: &str, opts: &Options) {
     } else {
         (TestStatus::Finished, None)
     };
+    // Only after a normal end: a server that broke down, or that someone wanted left alone,
+    // doesn't get more requests.
+    if e.run.config.security_check && status == TestStatus::Finished {
+        e.run.security = Some(crate::security::SecurityCheck::running());
+    }
     set_status(e, status, err);
     emit(
         e,
@@ -2152,6 +2169,9 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                 };
                 match serde_json::from_str::<ToController>(&text) {
                     Ok(ToController::Discovery { event }) => app.discovery.on_event(&id, event),
+                    Ok(ToController::Security { check_id, result }) => {
+                        app.security.answer(&id, &check_id, result)
+                    }
                     Ok(m) => on_agent_message(&app, &id, m),
                     Err(e) => eprintln!("bad message from agent {id}: {e}"),
                 }
@@ -2161,6 +2181,7 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
 
     // Disconnected.
     app.discovery.agent_gone(&id);
+    app.security.agent_gone(&id);
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     let Some(slot) = agents.get_mut(&id) else {
@@ -2197,7 +2218,9 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     match m {
-        ToController::Hello { .. } | ToController::Discovery { .. } => {}
+        ToController::Hello { .. }
+        | ToController::Discovery { .. }
+        | ToController::Security { .. } => {}
         ToController::Status {
             cpu_pct,
             mem_used_bytes,
@@ -2288,6 +2311,24 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
 
 impl App {
     /// Sends a message to a connected agent. False if it is not connected.
+    /// A test, and whether any test is running, seen at the same moment.
+    pub(crate) fn with_test<T>(
+        &self,
+        id: &str,
+        f: impl FnOnce(&mut TestRun, bool) -> T,
+    ) -> Option<T> {
+        let mut st = self.lock();
+        let active = st.tests.values().any(|e| e.run.status.is_active());
+        st.tests.get_mut(id).map(|e| f(&mut e.run, active))
+    }
+
+    pub(crate) fn save_test(&self, id: &str) {
+        let st = self.lock();
+        if let Some(e) = st.tests.get(id) {
+            persist(self, &e.run);
+        }
+    }
+
     pub(crate) fn send_to_agent(&self, id: &str, m: ToAgent) -> bool {
         let st = self.lock();
         st.agents

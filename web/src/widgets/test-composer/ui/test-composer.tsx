@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { defaultTestConfig, type TestConfig, type TestRun } from '@/shared/api'
 import { useAgents } from '@/entities/agent'
 import { useScriptFile, useScripts } from '@/entities/script'
-import { capacityWarnings, RampUpPreview, TestConfigForm, validateConfig } from '@/features/configure-test'
+import { capacityWarnings, RampUpPreview, SecurityOption, TestConfigForm, validateConfig } from '@/features/configure-test'
 import { applyPatch, loadShape, useScriptRuns, useTest, type TestPatch } from '@/entities/test-run'
 import { useRunTest, useStartTest, useUpdateTest } from '@/features/start-test'
 import { useValidateScript, ValidationLog } from '@/features/validate-script'
@@ -90,7 +90,8 @@ export function TestComposer({ from, edit, script, patch, preset }: { from?: Tes
   }, [free])
   const setConfig = (c: TestConfig) => {
     if (c.agents !== config.agents) agentsTouched.current = true
-    setDraft(c)
+    // Another script may be aimed at other servers, so the permission has to be given again
+    setDraft(c.script_path !== config.script_path ? { ...c, security_check: false } : c)
   }
 
   // Previous test of the same script: used for warnings about pool size and agent saturation
@@ -169,6 +170,13 @@ export function TestComposer({ from, edit, script, patch, preset }: { from?: Tes
         </Card>
 
         <TestConfigForm value={config} onChange={setConfig} errors={errors} />
+
+        <SecurityOption
+          content={file.data?.content}
+          env={config.env ?? []}
+          checked={!!config.security_check}
+          onChange={(v) => setDraft({ ...config, security_check: v })}
+        />
 
         <Card
           title={<>{tr('testComposer.termContentValidation', { term: <Term id="script">{tx('common.script')}</Term>, validation: <Term id="validation">{tx('testComposer.validation')}</Term> })}</>}

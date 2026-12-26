@@ -420,3 +420,123 @@ async fn practice_server_works_from_an_agent() {
     assert_eq!(r["total"]["errors"].as_u64().unwrap(), 0, "{r}");
     assert!(r["total"]["mean_ms"].as_f64().unwrap() >= 20.0, "{r}");
 }
+
+async fn call(
+    c: &reqwest::Client,
+    method: &str,
+    url: String,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    let r = c
+        .request(method.parse().unwrap(), url)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let status = r.status().as_u16();
+    let text = r.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or_default())
+}
+
+async fn wait_check(c: &reqwest::Client, base: &str, id: &str) -> serde_json::Value {
+    for _ in 0..200 {
+        let v = json(c, "GET", format!("{base}/api/tests/{id}/security"), None).await;
+        if ["done", "failed"].contains(&v["check"]["status"].as_str().unwrap_or_default()) {
+            return v;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("security check did not finish");
+}
+
+/// The check runs after the load, only when a person asked for it, and gives way to a
+/// load test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn security_check_follows_the_load_and_gives_way() {
+    let target = sgrinder_engine::target::start("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let base = start_controller().await;
+    tokio::spawn(run_agent(AgentConfig {
+        controller: base.clone(),
+        name: "a1".into(),
+        region: "default".into(),
+        allow_discovery: true,
+        key: Some("test-key".into()),
+        key_file: None,
+    }));
+    let c = reqwest::Client::new();
+    for _ in 0..100 {
+        let a = json(&c, "GET", format!("{base}/api/agents"), None).await;
+        if a.as_array().unwrap().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let script = format!(
+        "function run(vu)\n  http.get(\"{}/?delay_ms=20\")\nend\n",
+        target.url()
+    );
+    let body = serde_json::json!({"path": "ci/test.lua", "content": script, "message": "ci"});
+    json(
+        &c,
+        "PUT",
+        format!("{base}/api/scripts/file"),
+        Some(body.to_string()),
+    )
+    .await;
+    let tests = format!("{base}/api/tests");
+
+    // Not asked for: nothing is checked.
+    let plain: serde_json::Value = serde_json::from_str(&config(1, "1s")).unwrap();
+    let (_, t) = call(&c, "POST", tests.clone(), plain.clone()).await;
+    let first = t["id"].as_str().unwrap().to_string();
+    let url = format!("{tests}/{first}/security");
+    let yes = serde_json::json!({ "confirmed": true });
+    // Not during the load either.
+    assert_eq!(call(&c, "POST", url.clone(), yes.clone()).await.0, 409);
+    assert!(wait_done(&c, &base, &first).await["security"].is_null());
+
+    // Asked for together with the test.
+    let mut with_check = plain.clone();
+    with_check["config"]["security_check"] = true.into();
+    let (_, t) = call(&c, "POST", tests.clone(), with_check).await;
+    let id = t["id"].as_str().unwrap().to_string();
+    let done = wait_done(&c, &base, &id).await;
+    assert_eq!(done["security"]["status"], "running");
+    let v = wait_check(&c, &base, &id).await;
+    let site = &v["check"]["sites"][0];
+    assert_eq!(v["check"]["status"], "done", "{v}");
+    assert_eq!(v["targets"][0], target.url());
+    assert_eq!(site["origin"], target.url());
+    assert_eq!(site["place"], "same_computer");
+    assert_eq!(site["checked"]["doors"], false);
+    let ids: Vec<&str> = site["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["plain_http", "missing_headers"]);
+    // The numbers of the load test are the same as before the check.
+    let after = json(&c, "GET", format!("{tests}/{id}"), None).await;
+    assert_eq!(after["report"], done["report"]);
+
+    // Later, by hand: only with the confirmation, and a new load test ends it.
+    let no = serde_json::json!({ "confirmed": false });
+    assert_eq!(call(&c, "POST", url.clone(), no).await.0, 400);
+    let (status, v) = call(&c, "POST", url.clone(), yes.clone()).await;
+    assert_eq!((status, &v["check"]["status"]), (200, &"running".into()));
+    assert_eq!(call(&c, "POST", url, yes).await.0, 409);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, t) = call(&c, "POST", tests, plain).await;
+    let v = wait_check(&c, &base, &first).await;
+    assert_eq!(v["check"]["status"], "failed");
+    assert!(v["check"]["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("Stopped so that"));
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "finished", "{t}");
+}

@@ -333,6 +333,8 @@ fn create_config(c: &CreateIn, script_options: Option<&TestOptions>) -> TestConf
         load_model: LoadModel::Vusers,
         rate: None,
         env: vec![],
+        // Only a person can say that the server may be checked.
+        security_check: false,
     }
 }
 
@@ -741,6 +743,9 @@ fn test_view(t: &TestRun, timeline: bool, script: bool) -> Value {
                 v["timeline_note"] = json!(format!("Reduced to {step}-second intervals"));
             }
         }
+    }
+    if let Some(c) = &t.security {
+        v["security_check"] = crate::security::for_tool(c);
     }
     if script {
         v["script"] = json!(t.script);

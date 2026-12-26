@@ -16,6 +16,7 @@ import type {
 import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
 import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
 import { Simulator } from './simulator'
+import { securityState, startCheck, targetsOf } from './security'
 
 interface Entry {
   run: TestRun
@@ -151,6 +152,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     e.run.report = e.sim.report()
     if (e.sim.endReason === 'slo_breach') e.run.logs.push({ at_unix_ms: Date.now(), level: 'warn', source: 'controller', message: `Stopping automatically because a goal was missed: ${e.sim.abortReason}` })
     setStatus(e, e.sim.endReason === 'duration' || e.sim.endReason === 'iterations' ? 'finished' : 'stopped')
+    if (e.run.config.security_check && e.run.status === 'finished') startCheck(e.run)
     emit(e, { type: 'report', report: e.run.report })
   }
 
@@ -491,6 +493,19 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         if (x.run.id === id) x.run.baseline = baseline
         else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
       }
+    },
+    async getSecurity(id) {
+      await delay()
+      return securityState(get(id).run)
+    },
+    async checkSecurity(id) {
+      await delay()
+      const { run } = get(id)
+      startCheck(run)
+      return securityState(run)
+    },
+    async securityTargets(content) {
+      return targetsOf(content)
     },
     subscribe(id, h) {
       let closed = false

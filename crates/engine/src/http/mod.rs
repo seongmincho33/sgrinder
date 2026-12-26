@@ -17,7 +17,7 @@
 
 mod cookies;
 mod response;
-mod tls;
+pub mod tls;
 
 use crate::options::Options;
 use anyhow::{Context as _, Result};
