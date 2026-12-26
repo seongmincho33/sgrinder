@@ -1,5 +1,6 @@
 import { AssistantSettingsForm } from '@/features/assistant-settings'
 import { LanguageSelect } from '@/features/change-language'
+import { AlertsToggle } from '@/features/run-insights'
 import { EnvEditor } from '@/features/manage-env'
 import { McpConnectCard } from '@/features/mcp-connect'
 import { useEffect } from 'react'
@@ -36,6 +37,9 @@ export function SettingsPage() {
       <EnvEditor />
       <h2 id="assistant" data-ui="settings-assistant" className="section-head">{tx('common.aiAssistant')}</h2>
       <AssistantSettingsForm />
+      <Card title={tx('insight.alertsTitle')} sub={tx('insight.alertsHint')}>
+        <AlertsToggle />
+      </Card>
       <Card title={tx('settings.whatTheAiAssistantDoes')}>
         <ul className="settings-list">
           <li>{tx('settings.looksUpTestsAgentsAnd')}</li>

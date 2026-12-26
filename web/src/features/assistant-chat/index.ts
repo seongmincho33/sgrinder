@@ -1,5 +1,6 @@
 import './ui/assistant-chat.css'
 export { isAssistantRunning, useAssistantChat } from './model/use-assistant-chat'
+export { askAssistant, takeAsk, usePendingAsk } from './model/ask'
 export { toChatItems, TOOL_LABELS, type ChatItem } from './model/history'
 export { ChatItems } from './ui/chat-items'
 export { ConfirmCard } from './ui/confirm-card'
