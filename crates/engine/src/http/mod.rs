@@ -15,16 +15,19 @@
 //! vusers shared them, a test with think time would open only a few connections, and the
 //! server would be spared most of the work that real users cause.
 
+mod cookies;
 mod response;
 mod tls;
 
 use crate::options::Options;
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
+pub use cookies::Cookies;
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, Uri};
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::proxy::matcher::Matcher;
+use reqwest::cookie::CookieStore as _;
 use reqwest::Url;
 use response::Decoder;
 pub use response::Reply;
@@ -110,6 +113,7 @@ pub struct Client {
 /// Per-vuser state.
 #[derive(Default)]
 pub struct Session {
+    pub cookies: Arc<Cookies>,
     timer: Mutex<Option<Pin<Box<Sleep>>>>,
     /// Open connections by [`Target::pool_key`]. A vuser sends one request at a time, so
     /// there is at most one for each server.
@@ -358,6 +362,7 @@ impl Client {
             .pool_idle_timeout(IDLE_TIMEOUT)
             .connect_timeout(self.connect_timeout)
             .tls_backend_preconfigured(ClientConfig::clone(self.tls(session)))
+            .cookie_provider(session.cookies.clone())
             .user_agent(USER_AGENT);
         if self.proxies.is_none() {
             client = client.no_proxy();
@@ -428,8 +433,18 @@ impl Client {
             Some(c) => c,
             None => self.connect(session, target).await?,
         };
+        // A Cookie header in the script replaces the stored cookies.
+        let cookie = match req.headers.contains_key(header::COOKIE) {
+            true => None,
+            false => session.cookies.cookies(&target.url),
+        };
         let built;
-        let head = if req.method == Method::GET && req.headers.is_empty() && req.body.is_none() {
+        let head = if let Some(c) = cookie {
+            let mut headers = req.headers.clone();
+            headers.insert(header::COOKIE, c);
+            built = request_head(target, &req.method, &headers, req.body.as_deref());
+            &built
+        } else if req.method == Method::GET && req.headers.is_empty() && req.body.is_none() {
             &target.plain_get
         } else {
             built = request_head(target, &req.method, &req.headers, req.body.as_deref());
@@ -450,6 +465,7 @@ impl Client {
                     detail: format!("{what} for url ({}): {}", target.url, e.reason),
                 }
             })?;
+        session.cookies.store(&reply, &target.url);
         if reusable {
             session.release(&target.pool_key, conn);
         }

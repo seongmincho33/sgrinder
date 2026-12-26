@@ -18,6 +18,7 @@ Nothing has been released yet. The first release will be 0.1.0. What sgrinder ca
 
 ### Added
 
+- Each virtual user keeps the cookies servers set and sends them back, like a browser, so a login lasts. `http.clear_cookies()` forgets them.
 - `sgrinder start` runs the controller, the web UI and one agent with one command.
 - Installers for Linux, macOS and Windows, and a Windows build.
 - Goals for `sgrinder run`: `--max-error-rate`, `--max-p95`, `--max-p99` and `--min-rps`.

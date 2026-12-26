@@ -442,7 +442,16 @@ fn install_stub_api(lua: &Lua) -> mlua::Result<()> {
     let g = lua.globals();
     let noop = lua.create_function(|_, _: MultiValue| Ok(()))?;
     let http = lua.create_table()?;
-    for m in ["get", "post", "put", "patch", "delete", "head", "request"] {
+    for m in [
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "request",
+        "clear_cookies",
+    ] {
         http.set(m, noop.clone())?;
     }
     g.set("http", http)?;
@@ -816,6 +825,7 @@ fn install_api(lua: &Lua, vuser: Arc<Vuser>) -> mlua::Result<mlua::Function> {
         },
     )?;
     // sleep(seconds)
+    let cookies = vuser.http.cookies.clone();
     let sleep_start = lua.create_function(move |_, secs: f64| {
         let secs = if secs.is_finite() { secs } else { 0.0 };
         vuser.wait_for(Wait::Sleep(Duration::from_secs_f64(
@@ -828,6 +838,14 @@ fn install_api(lua: &Lua, vuser: Arc<Vuser>) -> mlua::Result<mlua::Function> {
         lua.load(API)
             .set_name("=sgrinder")
             .call((http_start, sleep_start, wait, done))?;
+
+    // Cookies are kept per vuser. A script that plays a new visitor in every iteration
+    // starts over with this.
+    let clear = lua.create_function(move |_, ()| {
+        cookies.clear();
+        Ok(())
+    })?;
+    g.get::<Table>("http")?.set("clear_cookies", clear)?;
 
     // check(condition, name, res?) -> condition as boolean. When it fails and the
     // response is given, the response is kept as an error sample.

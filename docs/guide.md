@@ -125,6 +125,7 @@ end
 | `http.get/head/delete(url, opts)` | `opts`: `name`, `headers`, `timeout` (seconds), `discard_body` |
 | `http.post/put/patch(url, body, opts)` | Same options |
 | `http.request{method=, url=, body=, ...}` | Any method |
+| `http.clear_cookies()` | Forgets this virtual user's cookies. Each virtual user keeps the cookies servers set and sends them back, so a login in `init` lasts. A `cookie` header in the script replaces them for that request |
 | Response | `status` (0 on failure), `ok`, `body`, `headers`, `size`, `duration_ms`, `error` |
 | `check(condition, name, res)` | Counts the pass rate and returns the condition as a boolean. If you pass `res`, a failed check keeps that request and response as a sample |
 | `sleep(seconds)` | Waits without blocking a thread |
