@@ -1,4 +1,4 @@
-/** 지금 화면을 연 번호와, 그 화면에서 저장하지 않은 입력이 있는지. */
+/** Number of the current screen visit, and whether it has input that is not saved. */
 
 let visit = 0
 let edited: Element | null = null
@@ -10,13 +10,13 @@ export const goTo = (path: string) => {
   navigate(path)
 }
 
-/** app/root/router.tsx 의 경로와 같아야 합니다 (screen.test.ts 가 확인). */
+/** Must match the paths in app/root/router.tsx (checked by screen.test.ts). */
 export const PAGE_PATHS = ['/', '/tests', '/tests/new', '/tests/:id', '/tests/:id/edit', '/compare', '/scripts', '/scripts/edit', '/agents', '/agents/discover', '/agents/:id', '/glossary', '/settings']
 const PAGE_RE = new RegExp(`^(?:${PAGE_PATHS.map((p) => p.replace(/:id/g, '[\\w.%-]+')).join('|')})$`)
 
 export const isKnownPath = (path: string) => PAGE_RE.test(path.split(/[?#]/)[0])
 
-/** data-ui-form 안의 입력만 셉니다. 검색 칸 같은 것은 잃어도 되니까 */
+/** Counts only input inside data-ui-form. Losing the text of a search box, for example, does not matter */
 export function markEdited(el: Element) {
   edited = el.closest('[data-ui-form]') ?? edited
 }

@@ -1,12 +1,12 @@
 import { serverText, tx } from '@/shared/i18n'
 
-/** 실패 메시지에서 스크립트 위치와, 사람이 읽기 쉬운 설명을 뽑습니다. */
+/** Extracts the script position and an easy explanation from a failure message. */
 export interface FailureInfo {
   path: string | null
   line: number | null
-  /** 위치를 뺀 원래 메시지 */
+  /** Original message without the position */
   message: string
-  /** 흔한 원인이면 쉬운 말 설명 */
+  /** Plain explanation, if the cause is a common one */
   hint: string | null
 }
 

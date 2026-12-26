@@ -3,7 +3,7 @@ import { undoChange, useUndoState, type SetResult } from '@/shared/screen'
 import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 
-/** AI 가 화면에서 바꾼 값과 되돌리기 */
+/** Values the AI changed on the screen, with undo */
 export function ChangeCard({ result }: { result: SetResult }) {
   const state = useUndoState(result.change_id ?? '')
   const [kept, setKept] = useState(0)

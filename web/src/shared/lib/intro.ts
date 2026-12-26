@@ -1,4 +1,4 @@
-/** 첫 진입 인트로를 이미 봤는지 (브라우저마다 한 번). 도움말 메뉴에서 다시 볼 수 있음. */
+/** Whether the intro for first-time visitors was already seen (once per browser). It can be replayed from the help menu. */
 const KEY = 'sgrinder.intro.seen'
 const EVENT = 'sgrinder:intro'
 
@@ -14,7 +14,7 @@ export function markIntroSeen() {
   try {
     localStorage.setItem(KEY, '1')
   } catch {
-    /* 저장소를 못 쓰면 이번 세션에서만 안 보임 */
+    /* if storage is unavailable, it stays hidden only for this session */
   }
 }
 
@@ -22,7 +22,7 @@ export function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** 인트로를 다시 재생 (헤더 도움말 메뉴에서) */
+/** Plays the intro again (from the help menu in the header) */
 export function replayIntro() {
   dispatchEvent(new Event(EVENT))
 }

@@ -7,7 +7,7 @@ export interface McpSnippet {
   code: string
 }
 
-/** 클라이언트별 연결 설정. token 이 없으면 자리 표시자를 넣습니다. */
+/** Connection settings for each client. Uses a placeholder without a token. */
 export function mcpSnippets(url: string, token: string | null): McpSnippet[] {
   const t = token ?? tx('mcpConnect.apiToken')
   return [

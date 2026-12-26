@@ -3,7 +3,7 @@ import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { useCreateFolder, useDeleteScripts, useUploadFiles } from '../model/mutations'
 
-/** 폴더 만들기, 파일 올리기, 선택 삭제. */
+/** Create a folder, upload files, delete the selection. */
 export function ScriptFileActions({ folder, selected, onDeleted }: { folder: string; selected: string[]; onDeleted(): void }) {
   const mk = useCreateFolder()
   const up = useUploadFiles()

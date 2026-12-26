@@ -204,7 +204,7 @@ src/
 - 버튼은 `data-ui-press` 가 있어야 AI 가 누를 수 있습니다. 부하를 쏘거나, 스크립트를 저장하거나, 지우거나, 승인하는 버튼에는 달지 않습니다. 허용 목록은 `screen.test.ts` 가 확인합니다.
 - `data-ui-secret` 이 있거나 password 칸이면 값이 AI 로 가지 않습니다.
 - `data-ui-form` 안에 저장하지 않은 입력이 있으면 AI 가 마음대로 다른 화면으로 옮기지 못합니다.
-- 코드에서 직접 짚기: `pointAt([{ target: 'goal-p95', note: '설명' }])`, 차트 구간은 `from_secs`·`to_secs`, 지우기는 `clearPointers()`. API 키가 없어도 됩니다.
+- 코드에서 직접 짚기: `pointAt([{ target: 'goal-p95', note: '설명' }])`, 차트 구간은 `from_secs`·`to_secs`, 지우기는 `clearPointers()`. `note`를 빼면 테두리만 그립니다(튜토리얼이 이렇게 씁니다). API 키가 없어도 됩니다.
 
 말풍선의 "측정값"은 차트에 그려진 엔진 값에서 가장 작은 값과 큰 값을 고른 것입니다. AI 가 쓴 숫자가 아닙니다.
 

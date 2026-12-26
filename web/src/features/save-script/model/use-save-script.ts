@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
 import { scriptKeys } from '@/entities/script'
 
-/** 저장할 때마다 리비전이 하나 늘어남 (nGrinder 의 SVN 커밋과 같음). */
+/** Every save adds one revision (the same as an SVN commit in nGrinder). */
 export function useSaveScript() {
   const qc = useQueryClient()
   return useMutation({

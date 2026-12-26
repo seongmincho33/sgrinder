@@ -4,7 +4,7 @@ import { fmtClock, fmtCompact, fmtInt, fmtMs, fmtPct } from '@/shared/lib'
 
 export interface FindingText {
   title: string
-  /** 함께 보인 증상과, 원인을 짐작할 만한 측정값 */
+  /** Symptoms seen together, and measurements that hint at the cause */
   details: string[]
   time: string
 }
@@ -39,7 +39,7 @@ export function findingText(f: Finding): FindingText {
   return { title, details, time }
 }
 
-/** 누르면 AI 도우미에게 보낼 질문. 찾은 수치를 함께 넘김 */
+/** Question sent to the AI assistant when pressed. Includes the figures that were found */
 export function askText(f: Finding): string {
   const t = findingText(f)
   return tx('insight.askWhy', { time: t.time, title: t.title })

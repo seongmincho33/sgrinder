@@ -6,7 +6,7 @@ export interface VerdictInput {
   requests: number
   errors: number
   p95_ms: number
-  /** 평균 TPS */
+  /** Average TPS */
   rps: number
   checkPasses: number
   checkFails: number
@@ -18,20 +18,20 @@ export interface VerdictItem {
   actual: string
   target: string
   ok: boolean
-  /** 어겼을 때 실패인지, 주의인지 */
+  /** Whether missing it means a failure or a warning */
   severity: 'fail' | 'warn'
 }
 
 export interface Verdict {
   level: 'pass' | 'warn' | 'fail' | 'none'
   items: VerdictItem[]
-  /** 테스트에 목표가 저장돼 있지 않아 기본값으로 판정했는지 */
+  /** Whether defaults were used because the test has no saved goals */
   defaulted: boolean
 }
 
 /**
- * 목표(SLO)와 비교해 통과/주의/실패를 정합니다.
- * 목표를 어기면 실패, 목표는 지켰지만 check 가 일부 실패하면 주의.
+ * Compares with the goals (SLO) and decides pass, warning or fail.
+ * Missing a goal is a fail. Meeting the goals with some failed checks is a warning.
  */
 export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   const s = slo ?? DEFAULT_SLO
@@ -70,7 +70,7 @@ export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   return { level: failed ? 'fail' : warned ? 'warn' : items.length ? 'pass' : 'none', items, defaulted: !slo }
 }
 
-/** 끝난 테스트 목록용 요약 판정. 실행 결과가 없으면 null. */
+/** Short verdict for the list of finished tests. null without a result. */
 export function summaryVerdict(t: TestRunSummary): Verdict | null {
   const s = t.summary
   if (!s) return null

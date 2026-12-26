@@ -6,7 +6,7 @@ use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Recommendation {
-    /// Short label: "API 서버 (OpenAPI)", "웹 서버", ...
+    /// Short label: "API server (OpenAPI)", "Web server", ...
     pub kind: String,
     /// One sentence on why these endpoints.
     pub reason: String,

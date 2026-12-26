@@ -49,20 +49,22 @@ export function PointerLayer() {
       {pointers.map((p, i) => (
         <div key={p.key}>
           <div className={`pointers__ring${p.range ? ' pointers__ring--range' : ''}`} aria-hidden />
-          <div className="pointers__note">
-            {pointers.length > 1 && <span className="pointers__n">{i + 1}</span>}
-            <div className="pointers__text">
-              {p.note}
-              {p.measured && p.measured.length > 0 && (
-                <div className="pointers__measured">
-                  <span>{tx('screen.measured')}</span> {p.measured.join(' · ')}
-                </div>
-              )}
+          {(p.note || p.measured) && (
+            <div className="pointers__note">
+              {pointers.length > 1 && <span className="pointers__n">{i + 1}</span>}
+              <div className="pointers__text">
+                {p.note}
+                {p.measured && p.measured.length > 0 && (
+                  <div className="pointers__measured">
+                    <span>{tx('screen.measured')}</span> {p.measured.join(' · ')}
+                  </div>
+                )}
+              </div>
+              <button type="button" className="pointers__close" aria-label={tx('common.close')} onClick={() => removePointer(p.key)}>
+                ✕
+              </button>
             </div>
-            <button type="button" className="pointers__close" aria-label={tx('common.close')} onClick={() => removePointer(p.key)}>
-              ✕
-            </button>
-          </div>
+          )}
         </div>
       ))}
     </div>
@@ -80,14 +82,14 @@ function boxOf(p: Pointer): Box | null {
 function layout(root: HTMLElement, pointers: Pointer[]) {
   const rows = [...root.children] as HTMLElement[]
   const boxes = pointers.map(boxOf)
-  const notes = rows.map((r) => r.children[1] as HTMLElement)
+  const notes = rows.map((r) => r.children[1] as HTMLElement | undefined)
   const header = document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0
   // 패널이 짚은 곳을 가리는데 왼쪽은 비어 있으면 왼쪽으로 비켜 줌
   const panel = document.querySelector('.assistant-panel')?.getBoundingClientRect()
   const over = (left: number) => !!panel && boxes.some((b) => b && hit(b, { left, top: panel.top, width: panel.width, height: panel.height }))
   const view = document.documentElement.clientWidth
   if (panel && !document.body.classList.contains('pointers-left') && over(view - panel.width - 16) && !over(16)) document.body.classList.add('pointers-left')
-  const spots = placeNotes(boxes, notes.map((n) => ({ width: n.offsetWidth, height: n.offsetHeight })), { width: view, height: innerHeight, top: header }, panel ? [panel] : [])
+  const spots = placeNotes(boxes, notes.map((n) => ({ width: n?.offsetWidth ?? 0, height: n?.offsetHeight ?? 0 })), { width: view, height: innerHeight, top: header }, panel ? [panel] : [])
   rows.forEach((row, i) => {
     const b = boxes[i]
     const s = spots[i]
@@ -97,6 +99,7 @@ function layout(root: HTMLElement, pointers: Pointer[]) {
     ring.style.transform = `translate(${b.left}px, ${b.top}px)`
     ring.style.width = `${b.width}px`
     ring.style.height = `${b.height}px`
-    notes[i].style.transform = `translate(${s.left}px, ${s.top}px)`
+    const note = notes[i]
+    if (note) note.style.transform = `translate(${s.left}px, ${s.top}px)`
   })
 }

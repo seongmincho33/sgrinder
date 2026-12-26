@@ -7,7 +7,7 @@ export const agentKeys = {
   monitor: (id: string) => [...agentKeys.all, 'monitor', id] as const,
 }
 
-/** nGrinder 처럼 몇 초마다 상태를 새로 읽음 */
+/** Re-reads agent states every few seconds, like nGrinder */
 export const useAgents = (refreshMs = 3000) =>
   useQuery({ queryKey: agentKeys.list(), queryFn: () => api.listAgents(), refetchInterval: refreshMs })
 

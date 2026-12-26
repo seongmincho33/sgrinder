@@ -25,5 +25,5 @@ export function monitorSeries(samples: MonitorSample[]): MonitorTimeSeries {
   return s
 }
 
-/** 대상 서버에 정의된 사용자 지표 개수 (nGrinder custom monitor 1~5) */
+/** Number of custom metrics defined on the target server (nGrinder custom monitor 1-5) */
 export const customCount = (samples: MonitorSample[]) => Math.min(5, samples.reduce((n, s) => Math.max(n, s.custom?.length ?? 0), 0))

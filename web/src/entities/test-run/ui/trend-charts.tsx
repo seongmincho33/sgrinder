@@ -16,8 +16,8 @@ const TPS: ChartSeries[] = [
 const md = new Intl.DateTimeFormat(languageCode(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 /**
- * 같은 스크립트로 돌린 실행들의 p95·TPS 추이 (오래된 것 → 최근). 점선은 기준 실행 값.
- * x 축은 실행 순서이고 눈금에는 날짜를 씁니다.
+ * Trend of p95 and TPS over runs of the same script (oldest → newest). The dashed line is the baseline run.
+ * The x axis is the order of runs, labeled with dates.
  */
 export function TrendCharts({ runs, syncKey }: { runs: RunKpis[]; syncKey?: string }) {
   const ordered = useMemo(() => [...runs].sort((a, b) => a.at - b.at), [runs])

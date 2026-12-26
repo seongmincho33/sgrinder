@@ -12,7 +12,7 @@ const LAT: ChartSeries[] = [
 const ERR: ChartSeries[] = [{ label: tx('testRun.errorsS'), color: '--critical' }]
 const BPS: ChartSeries[] = [{ label: tx('testRun.responseBytesS'), color: '--series-1', fill: true }]
 
-/** nGrinder 리포트의 테스트별(요청 이름별) 차트. */
+/** Charts per test (request name), as in nGrinder's report. */
 export function RequestCharts({
   perRequest,
   version,

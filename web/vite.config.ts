@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-// VITE_API=http 로 실행하면 실제 엔진 서버(기본 127.0.0.1:7777)로 프록시합니다.
+// With VITE_API=http, proxies to a real engine server (127.0.0.1:7777 by default).
 const engine = process.env.SGRINDER_ENGINE ?? 'http://127.0.0.1:7777'
 
 export default defineConfig({

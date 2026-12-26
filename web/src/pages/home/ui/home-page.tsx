@@ -13,7 +13,7 @@ import './home-page.css'
 const DONE = new Set(['finished', 'stopped', 'failed'])
 const RECENT = 6
 
-/** 몇 분 전 같은 상대 시간 (홈은 "지금"에 대한 화면이라 절대 시각보다 읽기 쉬움) */
+/** Relative time, such as minutes ago (home is about "now", so it is easier to read than a clock time) */
 function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
   if (s < 60) return tx('home.justNow')
@@ -34,8 +34,8 @@ function until(ms: number): string {
 const vusers = (t: TestRunSummary) => t.config.agents * t.config.vusers_per_agent
 
 /**
- * 홈: "지금 무엇이 돌고 있고, 최근 결과는 괜찮았고, 다음에 무엇이 실행되는가"를 한 화면에.
- * 각 목록은 자기 장소(테스트·에이전트)로 이어집니다.
+ * Home: "what is running now, were the latest results fine, and what runs next" on one screen.
+ * Each list leads to its own place (tests, agents).
  */
 export function HomePage() {
   const running = useTestList({ filter: 'running', page: 0, size: 5 })
@@ -262,7 +262,7 @@ function AgentSummary({ agents, loading }: { agents: Agent[]; loading: boolean }
   )
 }
 
-/** 테스트가 하나도 없을 때: 처음 해야 할 일 3단계 */
+/** When there are no tests at all: the first 3 steps */
 function GettingStarted() {
   return (
     <Card title={tx('home.newHere')} sub={tx('home.threeStepsToYourFirst')}>

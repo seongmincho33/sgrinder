@@ -27,7 +27,7 @@ function CopyBlock({ code }: { code: string }) {
   )
 }
 
-/** 설정 화면의 "MCP 연결": 토큰 발급·폐기와 클라이언트별 연결 방법 */
+/** "MCP connection" on the settings screen: issue and revoke the token, and how to connect each client */
 export function McpConnectCard() {
   const settings = useMcpSettings()
   const issue = useIssueMcpToken()

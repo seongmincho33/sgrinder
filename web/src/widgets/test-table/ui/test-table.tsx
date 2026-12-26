@@ -18,7 +18,7 @@ const FILTERS = [
   ['done', tx('testTable.finished')],
 ] as const
 
-/** 테스트 목록: 검색, 태그, 실행 중/예약 필터, 선택 삭제, 실행 중 중지·예약 취소. */
+/** List of tests: search, tags, running/scheduled filter, delete the selection, stop a run or cancel a schedule. */
 export function TestTable() {
   const [q, setQ] = useState<TestListQuery>({ filter: 'all', page: 0, size: PAGE })
   const [text, setText] = useState('')
@@ -26,13 +26,13 @@ export function TestTable() {
   const [hidden, setHidden] = useState<string[] | null>(null)
   const { data, error, isPending } = useTestList(q)
   const search = useRef<HTMLInputElement>(null)
-  // 입력을 멈추면 바로 검색 (버튼 없이)
+  // Search as soon as typing stops (no button)
   useEffect(() => {
     if ((q.q ?? '') === text) return
     const t = setTimeout(() => (setQ((cur) => ({ ...cur, page: 0, q: text })), setSelected(new Set())), 250)
     return () => clearTimeout(t)
   }, [text, q.q])
-  // "/" 로 검색 칸으로
+  // "/" jumps to the search box
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement

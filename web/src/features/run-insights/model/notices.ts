@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import type { Finding } from '@/entities/test-run'
 
-/** 도우미가 먼저 건네는 말 */
+/** What the assistant says first */
 export type Notice = { key: string; testId: string; testName: string } & (
   | { kind: 'finding'; finding: Finding }
   | { kind: 'finished'; goalsMet: boolean | null; findings: number }
   | { kind: 'failed' }
 )
 
-/** 한 실행에서 이보다 많이 알리지 않음. 나머지는 테스트 화면에 있음 */
+/** At most this many notices for one run. The rest are on the test screen */
 const PER_TEST = 3
 const STORAGE = 'sgrinder.alerts.closed'
 
@@ -36,7 +36,7 @@ export const useNotices = () =>
     return () => subs.delete(f)
   }, () => notices)
 
-/** 이미 떠 있으면 수치만 바꾸고, 닫은 것은 다시 띄우지 않음 */
+/** If it is already showing, only update the figures. Do not show a closed one again */
 export function putNotice(n: Notice) {
   if (closed.has(n.key)) return
   const i = notices.findIndex((x) => x.key === n.key)
@@ -51,7 +51,7 @@ export function dismissNotice(key: string) {
   try {
     sessionStorage.setItem(STORAGE, JSON.stringify([...closed].slice(-200)))
   } catch {
-    /* 저장하지 못해도 이 화면에서는 닫힘 */
+    /* closed on this screen even if it cannot be saved */
   }
   set(notices.filter((n) => n.key !== key))
 }

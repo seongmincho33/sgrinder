@@ -1,11 +1,11 @@
 /**
- * AI 도우미와 튜토리얼이 가리키고 바꿀 수 있는 화면 요소.
+ * Screen elements that the AI assistant and the tutorial can point at and change.
  *
- * 요소에 `data-ui="이름"` 을 달면 목록에 나타납니다. 이름을 단 것만 보이고, 그중에서도:
- * - 입력칸은 값을 바꿀 수 있습니다.
- * - 버튼은 `data-ui-press` 가 있어야 대신 누를 수 있습니다. 없으면 짚어 주기만 합니다.
- *   부하를 쏘거나, 스크립트를 저장하거나, 지우는 버튼에는 절대 달지 않습니다.
- * - `data-ui-secret` 이 있거나 password 칸이면 값을 읽지 않습니다.
+ * An element appears in the list when it has `data-ui="name"`. Only named elements are visible, and among those:
+ * - Input fields can be changed.
+ * - Buttons can be pressed for the user only with `data-ui-press`. Without it they can only be pointed at.
+ *   Never add it to a button that sends load, saves a script, or deletes something.
+ * - With `data-ui-secret`, or in a password field, the value is not read.
  */
 export type TargetKind = 'text' | 'number' | 'select' | 'checkbox' | 'radio' | 'editor' | 'button' | 'link' | 'chart' | 'area'
 
@@ -16,9 +16,9 @@ export interface TargetInfo {
   value?: string
   options?: string[]
   disabled?: true
-  /** 접힌 "고급" 같은 곳 안에 있음. 짚거나 바꾸면 저절로 펼쳐짐 */
+  /** Inside something folded, such as "Advanced". It unfolds by itself when it is pointed at or changed */
   collapsed?: true
-  /** 사람만 누를 수 있는 버튼 */
+  /** A button only a person can press */
   person_only?: true
   error?: string
   href?: string
@@ -37,9 +37,9 @@ export interface ChartHandle {
   data(): ArrayLike<number | null>[]
   formatX(v: number): string
   formatY(v: number): string
-  /** 구간이 확대 범위 밖이면 전체 보기로 */
+  /** If the stretch is outside the zoomed range, go back to the full view */
   reveal(from: number, to: number): void
-  /** 화면(뷰포트) 좌표 */
+  /** Screen (viewport) coordinates */
   rect(from: number, to: number): { left: number; top: number; width: number; height: number } | null
 }
 
@@ -54,7 +54,7 @@ export const HIDDEN_VALUE = '(hidden)'
 const MAX_VALUE = 300
 const MAX_OPTIONS = 40
 
-/** 접힌 details 안(제목 줄은 제외) */
+/** Inside a closed details element (except its summary line) */
 function closedDetails(el: Element): HTMLDetailsElement | null {
   const d = el.closest<HTMLDetailsElement>('details:not([open])')
   return d && !el.closest('summary') ? d : null
@@ -74,7 +74,7 @@ export function findTarget(id: string): HTMLElement | null {
   return all.find(isShown) ?? null
 }
 
-/** 화면이 바뀌는 중이면 나타날 때까지 잠깐 기다림 */
+/** If the screen is changing, wait a moment for it to appear */
 export async function waitForTarget(id: string, ms = 600): Promise<HTMLElement | null> {
   const until = Date.now() + ms
   for (;;) {
@@ -84,7 +84,7 @@ export async function waitForTarget(id: string, ms = 600): Promise<HTMLElement |
   }
 }
 
-/** 백그라운드 탭에서도 멈추지 않도록 requestAnimationFrame 대신 타이머 */
+/** A timer instead of requestAnimationFrame, so that it does not stall in a background tab */
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -109,7 +109,7 @@ export function labelOf(el: HTMLElement): string {
   if (lb) {
     const head = lb.querySelector('.field__label')
     if (head) return clean(head.textContent)
-    // 설명이 딸린 선택지는 제목만
+    // For choices with a description, only the title
     const strong = lb.querySelector('strong')
     if (strong) return clean(strong.textContent)
     const c = lb.cloneNode(true) as HTMLElement
@@ -119,7 +119,7 @@ export function labelOf(el: HTMLElement): string {
   const kind = kindOf(el)
   if (kind === 'button' || kind === 'link') return clean(el.textContent).slice(0, 120)
   const title = el.querySelector('.card__title, .chart-title') ?? el.closest('.card')?.querySelector('.card__title')
-  // 요청별 차트처럼 카드 하나에 차트가 여럿이면 바로 앞 제목이 더 정확함
+  // When one card has several charts, such as the per-request charts, the heading right before it is more exact
   const near = el.previousElementSibling?.matches('.chart-title, .card__sub') ? el.previousElementSibling : null
   return clean((near ?? title)?.textContent).slice(0, 120) || clean(el.textContent).slice(0, 120)
 }
@@ -128,7 +128,7 @@ export const isSecret = (el: Element) => (el instanceof HTMLInputElement && el.t
 
 export const isPressable = (el: Element) => kindOf(el) === 'link' || (el instanceof HTMLButtonElement && el.hasAttribute('data-ui-press'))
 
-/** 지금 값. 비밀값도 그대로 돌려주므로 되돌리기에만 쓰고, 밖으로는 publicValue 로 */
+/** Current value. It returns secrets as they are, so use it only for undo, and publicValue for anything that leaves */
 export function rawValue(el: Element): string | null {
   const ed = editors.get(el)
   if (ed) return ed.get()
@@ -184,7 +184,7 @@ export interface ScreenInfo {
 
 const MAX_ELEMENTS = 150
 
-/** 지금 화면에서 짚거나 바꿀 수 있는 것들. ids 를 주면 그것만 자세히 */
+/** What can be pointed at or changed on the current screen. With ids, only those, in detail */
 export function readScreen(ids?: string[]): ScreenInfo {
   const all = allTargets().filter((el) => !ids?.length || ids.includes(el.dataset.ui!))
   const s: ScreenInfo = {

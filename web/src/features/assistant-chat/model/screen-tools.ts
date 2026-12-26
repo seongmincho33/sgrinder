@@ -1,10 +1,10 @@
 import { openPage, pointAt, pressTarget, readScreen, setFields, undoChange, type FieldValue, type PointRequest, type SetResult } from '@/shared/screen'
 import type { ScreenCall, ScreenResult } from '@/shared/api'
 
-/** 컨트롤러가 아니라 이 브라우저가 실행하는 도구 (crates/controller/src/assistant/screen.rs 와 같은 이름) */
+/** Tools run by this browser instead of the controller (same names as in crates/controller/src/assistant/screen.rs) */
 export const SCREEN_TOOLS = new Set(['read_screen', 'open_page', 'set_fields', 'press', 'point_at', 'undo_changes'])
 
-/** 메시지 하나에 화면 조작을 주고받는 횟수의 상한 */
+/** Upper limit of screen-control round trips for one message */
 export const MAX_SCREEN_ROUNDS = 20
 
 async function run(name: string, raw: unknown): Promise<unknown> {
@@ -34,7 +34,7 @@ async function run(name: string, raw: unknown): Promise<unknown> {
   }
 }
 
-/** 차례로 실행합니다. 앞의 것이 화면을 바꾸면 뒤의 것은 바뀐 화면에서 돕니다. */
+/** Runs them in order. If one changes the screen, the next one works on the changed screen. */
 export async function runScreenCalls(calls: ScreenCall[], onEach: (c: ScreenCall, r: ScreenResult | null) => void, signal: AbortSignal): Promise<ScreenResult[]> {
   const out: ScreenResult[] = []
   for (const c of calls) {
@@ -52,7 +52,7 @@ export async function runScreenCalls(calls: ScreenCall[], onEach: (c: ScreenCall
   return out
 }
 
-/** 대화 기록에 남은 set_fields 결과 */
+/** A set_fields result kept in the conversation history */
 export function parseSetResult(content: string | undefined): SetResult | null {
   try {
     const r = JSON.parse(content ?? '') as SetResult

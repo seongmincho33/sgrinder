@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type CreateTestRequest } from '@/shared/api'
 import { testKeys } from '@/entities/test-run'
 
-/** 저장하고 시작 (예약 시각이 있으면 예약). */
+/** Save and start (or schedule, if a time is set). */
 export function useStartTest() {
   const qc = useQueryClient()
   return useMutation({
@@ -14,7 +14,7 @@ export function useStartTest() {
   })
 }
 
-/** 저장만 한(ready) 테스트 실행. scheduledAt 이 있으면 예약. */
+/** Run a test that was only saved (ready). Schedules it if scheduledAt is set. */
 export function useRunTest() {
   const qc = useQueryClient()
   return useMutation({
@@ -26,7 +26,7 @@ export function useRunTest() {
   })
 }
 
-/** 저장만 한(ready) 테스트 고치기 */
+/** Edit a test that was only saved (ready) */
 export function useUpdateTest() {
   const qc = useQueryClient()
   return useMutation({

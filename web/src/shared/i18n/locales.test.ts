@@ -4,7 +4,7 @@ import { en } from './locales/en/messages'
 import { SERVER_MESSAGES } from './locales/en/server'
 import { TERM_TEXTS } from './locales/en/terms'
 
-/** {name}, {n|one|other} 에서 이름만. 순서와 횟수는 언어마다 다를 수 있습니다. */
+/** Only the names in {name} and {n|one|other}. Their order and number may differ between languages. */
 const names = (s: string) => [...new Set([...s.matchAll(/\{(\w+)(?:\|[^{}]*)?\}/g)].map((m) => m[1]))].sort()
 const links = (s: string) => [...new Set([...s.matchAll(/\[\[([a-z0-9-]+)/g)].map((m) => m[1]))].sort()
 

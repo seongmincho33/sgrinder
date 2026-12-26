@@ -6,8 +6,8 @@ import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 
 /**
- * 두 번 눌러야 멈춤(브라우저 confirm 창 없이). 멈추면 새 반복을 시작하지 않고,
- * 진행 중 요청은 graceful_stop 동안 기다린 뒤 끊습니다.
+ * Takes two presses to stop (without the browser's confirm window). After that, no new iterations start,
+ * and requests in flight get graceful_stop to finish before they are cut off.
  */
 export function StopTestButton({
   id,
@@ -19,7 +19,7 @@ export function StopTestButton({
   id: string
   disabled?: boolean
   scheduled?: boolean
-  /** 실행 중 화면의 비상 버튼: 처음부터 빨간색 */
+  /** Emergency button on the running screen: red from the start */
   prominent?: boolean
   size?: 'sm'
 }) {

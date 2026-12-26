@@ -15,17 +15,17 @@ import { useStepTarget } from '../model/use-step-target'
 interface StepView {
   title: string
   body: ReactNode
-  /** 이 단계를 마쳤는지. 아니면 "다음" 대신 "건너뛰기"가 보임 */
+  /** Whether this step is done. If not, "Skip" is shown instead of "Next" */
   done: boolean
-  /** 다음 버튼 자리에 놓을 다른 버튼 */
+  /** Another button to put in place of Next */
   action?: ReactNode
-  /** 건너뛸 때 갈 단계 (기본은 바로 다음) */
+  /** Step to go to when skipped (the next one by default) */
   skipTo?: StepId
 }
 
 /**
- * AI 도우미가 실제 화면을 옮겨 다니며 첫 테스트를 함께 해 보는 안내 카드.
- * 누르는 일은 사용자가 하고, 카드는 결과를 보고 설명을 바꿉니다.
+ * Guide card with which the AI assistant goes through the real screens and does a first test together with the user.
+ * The user does the pressing, and the card changes its explanation according to the result.
  */
 export function TutorialCard({ tutorial: t, onAsk }: { tutorial: Tutorial; onAsk?: () => void }) {
   const side = useStepTarget(t.step, t.onPage)
@@ -154,7 +154,7 @@ function ScriptStep(p: StepProps) {
         check: tx('tutorial.codeCheck'),
         sleep: tx('tutorial.codeSleep'),
       })
-      // 튜토리얼을 다시 할 때 같은 내용으로 리비전만 늘리지 않게 함. 고친 스크립트는 이전 리비전으로 남음
+      // Repeating the tutorial with the same content must not add revisions. An edited script stays as an earlier revision
       const exists = (await api.listScripts()).some((s) => s.path === SCRIPT_PATH)
       if (exists && (await api.getScript(SCRIPT_PATH)).content === content) return
       await api.saveScript(SCRIPT_PATH, content, tx('tutorial.commitMessage'))
@@ -187,7 +187,7 @@ function ScriptStep(p: StepProps) {
 }
 
 function ValidateStep(p: StepProps) {
-  // 검증 버튼은 편집기 안에 있으므로, 그 버튼이 부른 결과를 캐시에서 읽음
+  // The validate button is inside the editor, so read the result of its call from the cache
   const runs = useMutationState({
     filters: { mutationKey: validateScriptKey },
     select: (m) => ({
@@ -223,10 +223,10 @@ function ValidateStep(p: StepProps) {
 function StartStep(p: StepProps) {
   const { tutorial: t } = p
   const { pathname } = useLocation()
-  // 저장하면 새 테스트 화면으로 넘어감. 튜토리얼 스크립트로 만든 테스트일 때만 다음 단계로
+  // Saving leads to the new-test screen. Go to the next step only for a test made from the tutorial script
   const id = testIdFromPath(pathname)
   const test = useTest(id)
-  // 방금 본 테스트(t.testId)는 제외: '이전'이나 '다시 실행'을 누른 순간에는 아직 그 화면임
+  // Leave out the test just viewed (t.testId): right after pressing "Back" or "Run again" it is still that screen
   const mine = !!id && id !== t.testId && test.data?.config.script_path === SCRIPT_PATH
   const { goTo } = t
   useEffect(() => {
@@ -240,7 +240,7 @@ function StartStep(p: StepProps) {
   )
 }
 
-/** 실행을 지켜보는 단계와 결과를 읽는 단계. 둘 다 같은 테스트를 봄 */
+/** The step that watches the run and the one that reads the result. Both look at the same test */
 function RunStep(p: StepProps) {
   const { tutorial: t } = p
   const query = useTest(t.testId, { poll: true })

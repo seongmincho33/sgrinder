@@ -15,7 +15,7 @@ type Tab = 'result' | 'config' | 'logs' | 'script'
 
 export function TestDetailPage() {
   const { id = '' } = useParams()
-  // 저장만 한 테스트를 실행/예약하면 실시간 연결을 새로 엶 (예약 시각 등 최신 상태를 받음)
+  // Running or scheduling a saved test opens a new live connection (to get the latest state, such as the scheduled time)
   const [gen, setGen] = useState(0)
   return <TestDetail key={`${id}:${gen}`} id={id} onStarted={() => setGen((n) => n + 1)} />
 }

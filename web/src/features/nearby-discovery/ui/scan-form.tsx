@@ -6,7 +6,7 @@ import { Alert, Button, Card, Checkbox, Field, Labeled, Term } from '@/shared/ui
 import { checkCidr, parsePorts } from '../model/ports'
 import { useStartScan } from '../model/queries'
 
-/** 에이전트와 대역을 고르고, 범위를 확인받은 뒤 탐색을 시작합니다 */
+/** Choose an agent and a range, confirm the scope, and start the scan */
 export function ScanForm({ overview, onStarted }: { overview: DiscoveryOverview; onStarted(id: string): void }) {
   const agents = overview.agents
   const [agentId, setAgentId] = useState(() => agents.find((a) => a.supported && a.allowed && a.state === 'ready')?.id ?? agents[0]?.id ?? '')

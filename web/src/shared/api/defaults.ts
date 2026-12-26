@@ -1,9 +1,9 @@
 import type { Slo, TestConfig, TestOptions } from './types'
 
-/** 컨트롤러에 내장된 연습용 서버 주소. 에이전트가 실행할 때 채워 주므로 따로 정하지 않아도 됨 */
+/** Address of the practice server built into the controller. The agent fills it in at run time, so it needs no setting */
 export const PRACTICE_ENV = 'SGRINDER_PRACTICE_URL'
 
-/** 목표를 따로 정하지 않은 테스트에 쓰는 기본 판정 기준 */
+/** Default criteria for tests without goals of their own */
 export const DEFAULT_SLO: Slo = {
   max_error_rate_pct: 1,
   max_p95_ms: null,
@@ -12,7 +12,7 @@ export const DEFAULT_SLO: Slo = {
   abort_window_secs: 10,
 }
 
-/** 스크립트 options 값으로 채운 기본 테스트 설정. */
+/** Default test settings, filled in from the script's options. */
 export function defaultTestConfig(scriptPath: string, o?: TestOptions | null): TestConfig {
   return {
     agents: 1,

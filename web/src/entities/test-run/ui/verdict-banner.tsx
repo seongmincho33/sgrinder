@@ -10,7 +10,7 @@ const HEAD = {
   fail: tx('testRun.goalsNotMet'),
 } as const
 
-/** 리포트·실시간 화면 맨 위의 판정. "그래서 괜찮은가?"에 먼저 답합니다. */
+/** Verdict at the top of the report and live screens. Answers "so, is it OK?" first. */
 export function VerdictBanner({ verdict: v, live, cloneHref }: { verdict: Verdict; live?: boolean; cloneHref?: string }) {
   if (v.level === 'none') return null
   return (

@@ -1,7 +1,7 @@
 import type { ConfirmItem } from './assistant'
 import { requestJson } from './request'
 
-/** 외부 AI(Claude Code 등)가 붙는 MCP 연결 설정. 토큰 자체는 발급할 때 한 번만 내려옵니다. */
+/** MCP connection settings for outside AI tools (Claude Code and so on). The token itself is sent only once, when it is issued. */
 export interface McpSettings {
   enabled: boolean
   token_hint: string | null
@@ -13,7 +13,7 @@ export interface McpSettings {
   protocol_versions: string[]
 }
 
-/** MCP 로 들어와 사람의 승인을 기다리는 작업 */
+/** An action that came in through MCP and waits for a person's approval */
 export interface McpApproval {
   id: string
   client: string

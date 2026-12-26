@@ -29,7 +29,7 @@ export interface LiveTotals {
   ttfbSum: number
   bytes: number
   peakRps: number
-  /** 도착률 모델에서 vuser 가 모자라 시작 못 한 반복 */
+  /** Iterations that could not start in the arrival-rate model because no vuser was free */
   dropped: number
 }
 
@@ -40,16 +40,16 @@ export interface LiveState {
   test: TestRun | null
   latest: Tick | null
   totals: LiveTotals
-  /** 요청 이름별 누적 */
+  /** Totals by request name */
   accum: Record<string, RequestAccum>
-  /** 실행 중에 새로 나타난 스크립트 에러 (최근 것이 앞) */
+  /** Script errors that first appeared during the run (newest first) */
   scriptErrors: { at: number; message: string }[]
   logs: LogEntry[]
-  /** 실패한 요청 샘플 (요청·응답 본문 포함, 오래된 것이 앞) */
+  /** Samples of failed requests (with request and response bodies, oldest first) */
   errorSamples: ErrorSample[]
   monitors: MonitorSeries[]
   report: Report | null
-  /** 시계열이 바뀔 때마다 증가. 차트가 다시 그릴 신호. */
+  /** Goes up whenever the time series change. Tells the charts to redraw. */
   version: number
 }
 
@@ -72,12 +72,12 @@ const initial = (): LiveState => ({
 })
 
 /**
- * 테스트 하나의 실시간 스트림. 시계열은 변경 가능한 배열에 쌓고(복사 없음),
- * React 에는 작은 상태 객체만 알립니다. 여러 이벤트가 몰려도 알림은 마이크로태스크당 한 번.
+ * Live stream of one test. Time series are appended to mutable arrays (no copying),
+ * and React is told only about a small state object. However many events arrive, it is notified once per microtask.
  */
 export class LiveTestStore {
   readonly series: TickSeries = createTickSeries()
-  /** 받은 구간 값 그대로 (이상 찾기에 씀) */
+  /** Interval values as received (used to find anomalies) */
   readonly ticks: Tick[] = []
   readonly perRequest = new Map<string, RequestSeries>()
   private state: LiveState = initial()
@@ -98,7 +98,7 @@ export class LiveTestStore {
     return () => this.listeners.delete(l)
   }
 
-  /** 이번 마이크로태스크 동안 쓸 수정 가능한 사본 */
+  /** Editable copy for the current microtask */
   private edit(): LiveState {
     if (!this.draft) {
       const s = this.state
@@ -129,7 +129,7 @@ export class LiveTestStore {
     pushTick(this.series, t)
     this.ticks.push(t)
     pushRequestTicks(this.perRequest, t, dt)
-    // 요청 이름별 누적은 객체를 바꿔 끼워서 React 가 변화를 알게 함
+    // Replace the totals by request name with a new object so that React sees the change
     const acc = { ...d.accum }
     for (const k of Object.keys(t.per_request ?? {})) acc[k] = acc[k] ? { ...acc[k] } : emptyAccum()
     accumulate(acc, t, dt)

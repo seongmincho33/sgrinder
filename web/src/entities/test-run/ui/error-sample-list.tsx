@@ -6,8 +6,8 @@ import { fmtBytes, fmtDateTime, fmtInt, fmtMs } from '@/shared/lib'
 import { groupSamples, prettyBody, toCurl } from '../model/error-samples'
 
 /**
- * 실패한 요청의 실제 요청·응답. 에러 종류별로 묶고, 묶음마다 최근 몇 건을 펼쳐 볼 수 있습니다.
- * 비밀값과 인증 헤더는 수집할 때 이미 가려져 있습니다.
+ * Actual requests and responses that failed. Grouped by kind of error, with the latest few in each group to expand.
+ * Secrets and authentication headers were already masked when they were collected.
  */
 export function ErrorSampleList({ samples, empty }: { samples: ErrorSample[]; empty?: string }) {
   const groups = groupSamples(samples)
@@ -52,7 +52,7 @@ function Sample({ s }: { s: ErrorSample }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      /* 권한 없으면 무시 */
+      /* ignore when not permitted */
     }
   }
   return (

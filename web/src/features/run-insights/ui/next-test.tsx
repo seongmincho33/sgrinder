@@ -16,7 +16,7 @@ const WHY: Record<NextTest['reason'], string> = {
   higher: tx('insight.nextHigher'),
 }
 
-/** 다음에 해 볼 테스트 하나. 링크는 값을 채운 새 테스트 화면을 열 뿐, 저장과 실행은 사람이 누름 */
+/** One test to try next. The link only opens the new-test screen with values filled in; a person saves and runs it */
 export function NextTestCard({ testId, config, next }: { testId: string; config: TestConfig; next: NextTest }) {
   const to = applyPatch(config, next.patch)
   const agents = to.agents !== config.agents ? ` · ${tx('insight.nAgents', { n: to.agents })}` : ''

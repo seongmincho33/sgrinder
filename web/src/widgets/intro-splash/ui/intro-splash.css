@@ -1,4 +1,4 @@
-/* 시작 화면: 그래프가 차오르고(0–1.3s) → 로고·문구(0.9–1.6s) → 로고가 헤더로 날아가며 사라짐(2.5s~) */
+/* Intro: the chart fills up (0-1.3s) → logo and text (0.9-1.6s) → the logo flies to the header and the intro disappears (2.5s on) */
 .intro {
   position: fixed; inset: 0; z-index: 100;
   display: grid; place-items: center;
@@ -6,7 +6,7 @@
   cursor: pointer;
 }
 .intro--leaving { pointer-events: none; animation: intro-out 650ms cubic-bezier(.6, 0, .2, 1) forwards; }
-/* 로고는 날아가는 동안 보여야 하므로 배경만 투명해지고, 나머지 내용은 먼저 사라짐 */
+/* The logo must stay visible while it flies, so only the background fades, and the other content disappears first */
 .intro__fade { display: block; margin: 0; }
 .intro--leaving .intro__skip { visibility: hidden; }
 .intro--leaving .intro__graph,
@@ -22,14 +22,14 @@
   stroke-dasharray: 1; stroke-dashoffset: 1;
   animation: intro-draw 1300ms cubic-bezier(.33, 0, .2, 1) 80ms forwards;
 }
-/* 면은 곡선과 같은 속도로 왼쪽부터 드러남 */
+/* The area appears from the left at the same speed as the curve */
 .intro__area { clip-path: inset(0 100% 0 0); animation: intro-wipe 1300ms cubic-bezier(.33, 0, .2, 1) 80ms forwards; }
 
 .intro__readout { position: absolute; left: 0; top: -6px; display: flex; align-items: baseline; gap: 8px; z-index: 1; }
 .intro__readout-label { font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--text-2); }
 .intro__readout-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-1); min-width: 7ch; }
 
-/* 아래쪽 점 = 하나씩 붙는 vuser (램프업) */
+/* Dots at the bottom = vusers joining one by one (ramp-up) */
 .intro__vusers { position: absolute; left: 0; right: 0; bottom: -18px; display: flex; justify-content: space-between; }
 .intro__vusers i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0; transform: scale(.4); animation: intro-pop 260ms ease-out forwards; }
 
@@ -59,7 +59,7 @@
 @media (max-width: 600px) {
   .intro__word { display: inline-block; font-size: 28px; }
 }
-/* 혹시 재생 중에 설정이 바뀌어도 움직이지 않게 */
+/* Do not move even if the setting changes during playback */
 @media (prefers-reduced-motion: reduce) {
   .intro, .intro * { animation-duration: 1ms !important; animation-delay: 0ms !important; transition: none !important; }
 }

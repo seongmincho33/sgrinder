@@ -7,7 +7,7 @@ import './glossary-page.css'
 
 const ORDER: TermCategory[] = ['metric', 'load', 'error', 'component', 'script', 'monitoring']
 
-/** 모든 용어를 한 곳에서. 본문의 밑줄 친 용어에도 마우스를 올려 보세요. */
+/** All terms in one place. Underlined terms in the text can be hovered as well. */
 export function GlossaryPage() {
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState(params.get('q') ?? '')

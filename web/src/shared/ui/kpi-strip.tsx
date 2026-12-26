@@ -8,7 +8,7 @@ export interface Kpi {
   tone?: 'critical'
 }
 
-/** 판단에 꼭 필요한 숫자 4개는 크게, 나머지는 한 줄로 작게. */
+/** The 4 numbers needed for a decision are large, the others small on one line. */
 export function KpiStrip({ main, more }: { main: Kpi[]; more: { label: ReactNode; value: ReactNode }[] }) {
   return (
     <div className="kpi">

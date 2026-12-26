@@ -4,7 +4,7 @@ import { tx } from '@/shared/i18n'
 import type { TermId } from '@/shared/glossary'
 import { Term } from '@/shared/ui'
 
-/** 테스트 설정을 읽기 전용으로. */
+/** Test settings, read-only. */
 export function ConfigSummary({ config: c, revision }: { config: TestConfig; revision?: number }) {
   const r = c.ramp_up
   const items: [string, string, TermId?][] = [
