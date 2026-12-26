@@ -19,8 +19,8 @@ import './compare-page.css'
 const COLORS = ['--series-1', '--series-2', '--series-3', '--series-4']
 
 /**
- * 끝난 실행 2~4개를 나란히. 첫 열(기준 실행이 있으면 그것, 없으면 가장 오래된 실행)을
- * 기준으로 변화와 좋아짐/나빠짐을 보여주고, TPS·p95 를 경과 시간에 겹쳐 그립니다.
+ * Two to four finished runs side by side. The first column (the baseline run if there is one, otherwise the oldest run)
+ * is the reference for changes and better or worse, and TPS and p95 are drawn over each other by elapsed time.
  */
 export function ComparePage() {
   const [params] = useSearchParams()
@@ -152,7 +152,7 @@ function Headline({ d }: { d: KpiDelta[] }) {
   return <span className={`compare-runs__head${h.tone ? ` is-${h.tone}` : ''}`}>{h.text}</span>
 }
 
-/** 설정이 다른 항목만. 수치 차이가 설정 차이 때문인지 바로 보이게 */
+/** Only the settings that differ, to see at once whether they explain a difference in the figures */
 function ConfigDiff({ runs }: { runs: TestRun[] }) {
   const rows: [string, (c: TestConfig, t: TestRun) => string][] = [
     [tx('common.script'), (_c, t) => `${t.config.script_path} r${t.script_revision}`],

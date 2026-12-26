@@ -11,12 +11,12 @@ function pluralRules() {
   return rules.value
 }
 
-/** 지금 언어의 문구 (문자열) */
+/** UI text in the current language (string) */
 export function tx(key: MessageKey, args: MessageArgs = {}): string {
   return splitMessage(currentLocale().messages[key], args, pluralRules()).join('')
 }
 
-/** 문구 맨 앞에 온 용어의 첫 글자를 대문자로 ("objectifs récents" → "Objectifs récents"). p95 같은 기호는 그대로 둡니다. */
+/** Capitalizes the first letter of a term at the start of a message ("objectifs récents" → "Objectifs récents"). Symbols such as p95 stay as they are. */
 function capitalized(node: ReactNode): ReactNode {
   if (!isValidElement<{ children?: ReactNode }>(node) || typeof node.type === 'string') return node
   const text = node.props.children
@@ -24,13 +24,13 @@ function capitalized(node: ReactNode): ReactNode {
   return cloneElement(node, undefined, text[0].toLocaleUpperCase(languageCode()) + text.slice(1))
 }
 
-/** 문구 안에 용어·링크 같은 요소를 끼워 넣을 때. 어순은 번역문이 정합니다. */
+/** For putting elements such as terms and links into a message. The translation decides the word order. */
 export function tr(key: MessageKey, args: Record<string, ReactNode>): ReactNode {
   const [first, ...rest] = splitMessage<ReactNode>(currentLocale().messages[key], args, pluralRules())
   return createElement(Fragment, null, capitalized(first), ...rest)
 }
 
-// ── 컨트롤러 문구 ─────────────────────────────────────────────────
+// ── Messages from the controller ──────────────────────────────────
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -48,12 +48,12 @@ const patterns = SERVER_MESSAGES.map((text) => {
     .join('')
   return { text, names, re: new RegExp(`^${re}$`) }
 })
-  // 고정된 글자가 많은(더 구체적인) 것부터
+  // Start with the ones that have the most fixed text (the most specific)
   .sort((a, b) => b.text.replace(/\{\w+\}/g, '').length - a.text.replace(/\{\w+\}/g, '').length)
 
 /**
- * 컨트롤러는 로그와 에러를 영어로만 만들고 저장합니다. 화면에 보일 때 아는 문구면 지금 언어로 바꿉니다.
- * 모르는 문구(엔진·OS 에러, 예전 버전 기록)는 그대로 둡니다. 값 자리에 또 아는 문구가 오면 그것도 바꿉니다.
+ * The controller creates and stores logs and errors in English only. Known messages are translated when they are shown.
+ * Unknown ones (engine and OS errors, records of older versions) stay as they are. A known message inside a value slot is translated too.
  */
 export function serverText(message: string): string {
   const table = currentLocale().server

@@ -8,7 +8,7 @@ export const scriptKeys = {
   revisions: (path: string) => [...scriptKeys.all, 'revisions', path] as const,
 }
 
-/** 스크립트 검증 mutation 의 키. 튜토리얼이 검증 결과를 보고 다음 단계로 넘어감 */
+/** Mutation key of script validation. The tutorial watches the result to move to its next step */
 export const validateScriptKey = ['validate-script'] as const
 
 export const useScripts = () => useQuery({ queryKey: scriptKeys.list(), queryFn: () => api.listScripts() })
@@ -23,7 +23,7 @@ export const useScriptFile = (path: string | null, revision?: number) =>
 export const useScriptRevisions = (path: string | null) =>
   useQuery({ queryKey: scriptKeys.revisions(path ?? ''), queryFn: () => api.listRevisions(path!), enabled: !!path })
 
-/** 스크립트와 같은 폴더(와 그 아래 resources, lib)에 있는 파일: nGrinder 의 Script Resources */
+/** Files in the script's folder (and resources, lib below it): nGrinder's Script Resources */
 export function resourcesOf(all: { path: string; kind: string }[], script: string): string[] {
   const dir = script.includes('/') ? script.slice(0, script.lastIndexOf('/') + 1) : ''
   return all

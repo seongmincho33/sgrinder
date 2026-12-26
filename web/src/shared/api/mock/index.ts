@@ -35,15 +35,15 @@ const clone = <T>(v: T): T => structuredClone(v)
 const GB = 1024 ** 3
 
 /**
- * 브라우저 안에서 도는 가짜 컨트롤러. 실제 서버와 같은 계약(SgrinderApi)을 지키므로
- * 화면 코드는 어느 쪽에 붙었는지 모릅니다. tickMs 를 줄이면 빨리 감기처럼 돌아갑니다.
+ * A fake controller that runs in the browser. It keeps the same contract as the real server (SgrinderApi),
+ * so the screens do not know which one they talk to. A smaller tickMs plays it like a fast-forward.
  */
 export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): SgrinderApi {
   const tickMs = opts.tickMs ?? 1000
   const tests = new Map<string, Entry>()
   let seq = 0
 
-  // ── 스크립트 저장소 ──
+  // ── Script storage ──
   const scripts = new Map<string, StoredScript>()
   const putFile = (path: string, content: string, message: string, at = Date.now()) => {
     const parts = path.split('/')
@@ -71,14 +71,14 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   putFile('shop/login.lua', LOGIN_SCRIPT, 'Login scenario', now0 - 86_400_000)
   putFile('shop/resources/users.csv', USERS_CSV, 'Test accounts', now0 - 86_400_000)
 
-  // ── 전역 변수·비밀값 ──
+  // ── Global variables and secrets ──
   let envVars: { name: string; value: string; secret: boolean }[] = [
     { name: 'BASE_URL', value: 'http://api.shop.local', secret: false },
     { name: 'API_TOKEN', value: 'tok_live_51Hx9QaZ', secret: true },
   ]
   const publicEnv = (): GlobalVar[] =>
     envVars.map((v) => ({ name: v.name, secret: v.secret, value: v.secret ? null : v.value, hint: v.secret ? `…${v.value.slice(-2)}` : null }))
-  /** 스크립트 폴더 기준으로 data.csv 등의 파일을 찾아 리비전을 고정 */
+  /** Finds files for data.csv and so on relative to the script's folder, and pins their revisions */
   const resolveDataFiles = (scriptPath: string, content: string): DataFileRef[] => {
     const dir = scriptPath.includes('/') ? scriptPath.slice(0, scriptPath.lastIndexOf('/')) : ''
     return dataFileNames(content).map((name) => {
@@ -90,7 +90,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     })
   }
 
-  // ── 에이전트 ──
+  // ── Agents ──
   const agents: Agent[] = [1, 2, 3, 4, 5].map((i) => ({
     id: `a${i}`,
     name: `agent-${i}`,
@@ -133,7 +133,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   }
   const usable = () => agents.filter((a) => a.approved && a.state === 'ready')
 
-  // ── 테스트 ──
+  // ── Tests ──
   const emit = (e: Entry, ev: LiveEvent) => {
     for (const l of e.listeners) l.onEvent(clone(ev))
   }
@@ -305,7 +305,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       createdAt: now - 3_600_000,
       failed: "shop/login.lua:12: attempt to call a nil value (global 'htpp')",
     })
-    // 같은 스크립트로 여러 번 돌린 기록: 추이와 비교 화면에 씁니다.
+    // Several earlier runs of the same script, for the trend and comparison screens.
     for (const [i, days] of [5, 4, 3, 2].entries()) {
       add({
         name: i === 0 ? 'Orders API smoke (baseline)' : `Orders API smoke #${i + 1}`,

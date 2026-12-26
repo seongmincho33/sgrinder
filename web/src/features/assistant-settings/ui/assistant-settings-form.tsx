@@ -5,7 +5,7 @@ import type { AssistantSettings } from '@/shared/api'
 import { Alert, Button, Card, Field, Labeled } from '@/shared/ui'
 import { useAssistantSettings, useDeleteAssistantKey, useSaveAssistantSettings } from '../model/queries'
 
-/** Claude API 키와 모델을 정하는 폼. 키는 컨트롤러에 암호화되어 저장되고 다시 보여주지 않습니다. */
+/** Form for the Claude API key and model. The key is stored encrypted on the controller and never shown again. */
 export function AssistantSettingsForm() {
   const settings = useAssistantSettings()
   const save = useSaveAssistantSettings()
@@ -99,7 +99,7 @@ export function AssistantSettingsForm() {
 
 const CUSTOM = '__custom__'
 
-/** 목록에서 고르거나 모델 ID 를 직접 입력. 목록에 없는 ID 는 컨트롤러가 Claude API 에 있는지 확인합니다. */
+/** Pick from the list or type a model ID. The controller asks the Claude API whether an ID outside the list exists. */
 function ModelCard({ settings: s }: { settings: AssistantSettings }) {
   const save = useSaveAssistantSettings()
   const listed = s.models.some((m) => m.id === s.model)

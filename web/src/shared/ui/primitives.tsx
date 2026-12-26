@@ -28,7 +28,7 @@ export function Card({
   actions?: ReactNode
   children: ReactNode
   className?: string
-  /** AI 도우미가 짚을 때 쓰는 이름 (shared/screen) */
+  /** Name the AI assistant uses to point at it (shared/screen) */
   'data-ui'?: string
 }) {
   return (
@@ -89,7 +89,7 @@ export function Field({
   )
 }
 
-/** label 로 감싼 select/textarea 등 */
+/** For a select, textarea and so on wrapped in a label */
 export function Labeled({ label, hint, error, children }: { label: ReactNode; hint?: string; error?: string; children: ReactNode }) {
   return (
     <label className="field">
@@ -118,7 +118,7 @@ export function Tabs<T extends string>({
   value: T
   onChange(v: T): void
   items: { value: T; label: ReactNode }[]
-  /** 각 탭의 data-ui 이름 앞부분 */
+  /** First part of each tab's data-ui name */
   ui?: string
 }) {
   return (

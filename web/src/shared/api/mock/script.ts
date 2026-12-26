@@ -12,7 +12,7 @@ export const DEFAULT_OPTIONS: TestOptions = {
 
 const UNITS: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600 }
 
-/** "30s", "1m 30s", "1h30m", "90" → 초. 엔진의 parse_duration 과 같은 범위만 지원. */
+/** "30s", "1m 30s", "1h30m", "90" → seconds. Supports only what parse_duration in the engine does. */
 export function parseDuration(s: string): number | null {
   const t = s.trim()
   if (t === '') return null
@@ -36,7 +36,7 @@ export function formatDuration(secs: number): string {
   return [h && `${h}h`, m && `${m}m`, (r || (!h && !m)) && `${r}s`].filter(Boolean).join(' ')
 }
 
-/** 목업용 간이 파서: options 테이블의 단순 값만 읽습니다. 실제 검증은 엔진이 Lua 로 합니다. */
+/** Simple parser for the mock: reads only plain values of the options table. The engine does the real check with Lua. */
 export function checkScript(src: string): ScriptCheckResult {
   if (!/function\s+run\s*\(/.test(src)) {
     return { ok: false, error: 'script must define a global function run(vu)' }
@@ -93,7 +93,7 @@ export function applyOverrides(o: TestOptions, ov: OptionOverrides): ScriptCheck
   return validate(r)
 }
 
-/** 엔진 options.rs 의 validate 와 같은 규칙. */
+/** Same rules as validate in the engine's options.rs. */
 function validate(o: TestOptions): ScriptCheckResult {
   const d = parseDuration(o.duration) ?? 0
   const ru = parseDuration(o.ramp_up) ?? 0
@@ -106,12 +106,12 @@ function validate(o: TestOptions): ScriptCheckResult {
   return { ok: true, options: o }
 }
 
-/** data.csv("users.csv") 처럼 스크립트가 이름으로 읽는 데이터 파일 (엔진의 data_file_names 와 같음) */
+/** Data files a script reads by name, as in data.csv("users.csv") (same as data_file_names in the engine) */
 export function dataFileNames(src: string): string[] {
   return [...new Set([...src.matchAll(/data\.(?:csv|text|json)\(\s*["']([^"']+)["']/g)].map((m) => m[1]))]
 }
 
-/** 스크립트의 name = "..." 들. 목업 리포트의 요청별 표에 씁니다. */
+/** The name = "..." values in a script. Used for the per-request table of the mock report. */
 export function requestNames(src: string): string[] {
   const names = [...src.matchAll(/name\s*=\s*["']([^"']+)["']/g)].map((m) => m[1])
   return names.length ? [...new Set(names)] : ['GET /']
@@ -121,7 +121,7 @@ export function checkNames(src: string): string[] {
   return [...new Set([...src.matchAll(/check\([^,]+,\s*["']([^"']+)["']\)/g)].map((m) => m[1]))]
 }
 
-/** 테스트 설정(TestConfig)을 엔진 옵션으로. 램프업이 켜져 있으면 마지막 단계까지 걸리는 시간을 ramp_up 으로. */
+/** Turns test settings (TestConfig) into engine options. With ramp-up on, ramp_up is the time to reach the last step. */
 export function configToOverrides(c: TestConfig): OptionOverrides {
   const ov: OptionOverrides = {
     vusers: c.agents * c.vusers_per_agent,
@@ -141,7 +141,7 @@ export function configToOverrides(c: TestConfig): OptionOverrides {
   return ov
 }
 
-/** 1 vuser 로 한 번 돌린 것처럼 로그를 만듭니다 (목업 전용). */
+/** Writes a log as if the script had run once with 1 vuser (mock only). */
 export function fakeValidationLog(src: string): string[] {
   const log = ['Running init() and run() once with 1 vuser']
   const re = /http\.(get|post|put|patch|delete|head)\(([^,\n]+)/g

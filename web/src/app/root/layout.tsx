@@ -6,7 +6,7 @@ import { IntroSplash } from '@/widgets/intro-splash'
 import { McpApprovals } from '@/widgets/mcp-approvals'
 import { PointerLayer } from '@/shared/screen'
 
-/** 입력 중이 아닐 때만 쓰는 단축키: N = 새 테스트 (목록의 / = 검색은 목록에서) */
+/** Shortcut that works only while not typing: N = new test (/ = search is handled by the list) */
 function useShortcuts() {
   const nav = useNavigate()
   useEffect(() => {

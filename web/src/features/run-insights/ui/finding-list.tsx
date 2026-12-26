@@ -7,9 +7,9 @@ import './run-insights.css'
 
 const MAX = 5
 
-/** 규칙으로 찾은 이상. 그래프에서 짚어 주거나, 원인을 AI 에게 물어볼 수 있음 */
+/** Anomalies found by rules. Can point at them on the chart, or ask the AI about the cause */
 export function FindingList({ testId, findings, onAsk }: { testId: string; findings: Finding[]; onAsk(f: Finding): void }) {
-  // 많으면 최근 것부터 남김
+  // If there are many, keep the latest
   const shown = findings.slice(-MAX)
   return (
     <ul className="findings">

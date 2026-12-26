@@ -2,7 +2,7 @@ import type { MonitorSeries } from '@/shared/api'
 import { tx } from '@/shared/i18n'
 import { fmtBytes } from '@/shared/lib'
 
-/** 에이전트·대상 서버의 가장 최근 값 (nGrinder 실행 화면의 Agent / Target State). */
+/** Latest values of agents and target servers (Agent / Target State on nGrinder's running screen). */
 export function MonitorTable({ monitors, empty }: { monitors: MonitorSeries[]; empty: string }) {
   if (!monitors.length) return <p className="card__sub">{empty}</p>
   return (

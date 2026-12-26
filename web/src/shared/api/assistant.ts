@@ -1,12 +1,12 @@
 import { ApiError } from './client'
 
-/** Claude Messages API 형식의 대화. 브라우저가 들고 있다가 매번 통째로 컨트롤러에 보냅니다. */
+/** Conversation in the format of the Claude Messages API. The browser keeps it and sends all of it to the controller every time. */
 export interface AssistantMessage {
   role: 'user' | 'assistant'
   content: string | AssistantBlock[]
 }
 
-/** 내용 블록. thinking 서명 같은 필드는 손대지 않고 그대로 돌려보내야 해서 열어 둡니다. */
+/** Content block. Left open because fields such as the thinking signature must be sent back untouched. */
 export type AssistantBlock =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string; signature?: string }
@@ -21,15 +21,15 @@ export interface AssistantModel {
 
 export interface AssistantSettings {
   configured: boolean
-  /** 키 끝 4자리. 키 자체는 브라우저로 오지 않습니다. */
+  /** Last 4 characters of the key. The key itself never reaches the browser. */
   key_hint: string | null
   model: string
   models: AssistantModel[]
-  /** 컨트롤러를 재시작해도 키가 남는지 (--data-dir 사용 여부) */
+  /** Whether the key survives a controller restart (whether --data-dir is used) */
   persisted: boolean
 }
 
-/** 실제 트래픽을 보내기 전에 사용자 승인을 받는 작업 */
+/** An action that needs the user's approval before it sends real traffic */
 export interface ConfirmItem {
   id: string
   tool: string
@@ -55,13 +55,13 @@ export interface ScreenResult {
 
 export interface PageContext {
   path: string
-  /** 화면 언어 코드. 메시지만으로 언어를 알 수 없을 때 이 언어로 답함 */
+  /** UI language code. The reply uses this language when the message alone does not tell */
   language?: string
   title?: string
   test_id?: string
   script_path?: string
   agent_id?: string
-  /** 튜토리얼 중이면 단계 ("5/8 start") */
+  /** The step, during the tutorial ("5/8 start") */
   tutorial?: string
 }
 
@@ -71,7 +71,7 @@ export type ChatEvent =
   | { type: 'tool_start'; id: string; name: string; input: unknown }
   | { type: 'tool_end'; id: string; name: string; ok: boolean; summary: string }
   | { type: 'confirm'; items: ConfirmItem[] }
-  /** 이 브라우저가 화면에서 실행하고 결과를 screen_results 로 돌려줄 도구 호출 */
+  /** Tool calls that this browser runs on the screen and answers through screen_results */
   | { type: 'screen'; calls: ScreenCall[] }
   | { type: 'notice'; message: string }
   | { type: 'error'; message: string }
@@ -97,7 +97,7 @@ async function json<T>(method: string, path: string, body?: unknown): Promise<T>
   return data
 }
 
-/** 줄 단위 JSON(NDJSON) 스트림을 이벤트로 나눕니다. */
+/** Splits a stream of JSON lines (NDJSON) into events. */
 export function splitNdjson(buffer: string): { events: ChatEvent[]; rest: string } {
   const lines = buffer.split('\n')
   const rest = lines.pop() ?? ''
@@ -107,7 +107,7 @@ export function splitNdjson(buffer: string): { events: ChatEvent[]; rest: string
     try {
       events.push(JSON.parse(l) as ChatEvent)
     } catch {
-      /* 깨진 줄은 버림 */
+      /* drop damaged lines */
     }
   }
   return { events, rest }
@@ -119,7 +119,7 @@ export const assistantApi = {
     json<{ settings: AssistantSettings; warning: string | null }>('PUT', '/api/assistant/settings', b),
   deleteKey: () => json<AssistantSettings>('DELETE', '/api/assistant/settings/key'),
 
-  /** 응답을 스트리밍으로 받으며 이벤트마다 onEvent 를 부릅니다. */
+  /** Receives the response as a stream and calls onEvent for each event. */
   async chat(req: ChatRequest, onEvent: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
     const res = await fetch('/api/assistant/chat', {
       method: 'POST',
@@ -132,7 +132,7 @@ export const assistantApi = {
       try {
         msg = ((await res.json()) as { error?: string }).error ?? msg
       } catch {
-        /* 본문이 JSON 이 아님 */
+        /* the body is not JSON */
       }
       throw new ApiError(res.status, msg)
     }

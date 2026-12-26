@@ -11,11 +11,11 @@ const MUTATING = new Set(['create_test', 'stop_test', 'save_script'])
 interface Saved {
   messages: AssistantMessage[]
   confirm: ConfirmItem[]
-  /** 이미 화면에서 실행했지만 아직 보내지 않은 결과 (승인을 기다리거나 중단했을 때) */
+  /** Results already run on the screen but not sent yet (while waiting for approval, or after an interruption) */
   screen?: ScreenResult[]
 }
 
-/** 응답 중에는 AI 가 화면을 옮겨도 패널이 닫히면 안 됨 (assistant-panel) */
+/** While answering, the panel must not close even if the AI moves to another screen (assistant-panel) */
 let running = 0
 export const isAssistantRunning = () => running > 0
 
@@ -24,12 +24,12 @@ function load(): Saved {
     const s = JSON.parse(sessionStorage.getItem(STORAGE) ?? '') as Saved
     if (Array.isArray(s.messages)) return { messages: s.messages, confirm: s.confirm ?? [], screen: s.screen }
   } catch {
-    /* 없거나 깨짐 */
+    /* missing or damaged */
   }
   return { messages: [], confirm: [] }
 }
 
-/** AI 도우미 대화 상태. 대화는 이 탭의 sessionStorage 에 남아서 화면을 옮겨도 이어집니다. */
+/** State of the AI assistant's conversation. It is kept in this tab's sessionStorage, so it continues across screens. */
 export function useAssistantChat() {
   const qc = useQueryClient()
   const [saved, setSaved] = useState<Saved>(load)
@@ -121,7 +121,7 @@ export function useAssistantChat() {
             ctl.signal,
           )
           ctl.signal.throwIfAborted()
-          // 함께 부른 작업이 승인을 기다리면 결과는 결정과 함께 보냄
+          // If an action called together with it waits for approval, send the result along with the decision
           if (confirming) {
             setLive((l) => l.filter((x) => x.kind === 'notice'))
             break

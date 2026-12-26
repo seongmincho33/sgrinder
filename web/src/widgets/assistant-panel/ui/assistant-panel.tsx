@@ -12,27 +12,27 @@ import { pageInfo } from '../model/page-context'
 import { NoticeStack } from './notice-stack'
 import './assistant-panel.css'
 
-/** 본문을 옆으로 밀어도 본문이 1100px 이상 남는 너비. 이보다 좁으면 본문 위에 겹쳐 띄움 */
+/** Width at which the page keeps at least 1100px beside the panel. Below it, the panel floats above the page */
 const DOCK_MIN = 1600
 
-/** 모든 화면 오른쪽 아래에 붙는 AI 도우미. 지금 보고 있는 화면과 테스트를 함께 알려 줍니다. */
+/** The AI assistant at the bottom right of every screen. It is told which screen and test are being viewed. */
 export function AssistantPanel() {
   const loc = useLocation()
   const tutorial = useTutorial()
   const settings = useAssistantSettings()
   const canChat = API_MODE === 'http' && settings.data?.configured === true
-  // 연 화면의 경로. 겹쳐 띄운(좁은 화면) 상태에서 다른 화면으로 가면 닫힌 것으로 봐서 새 화면을 가리지 않음
+  // Path of the screen it was opened on. When floating (narrow screen), moving to another screen counts as closing it, so that it does not cover the new one
   const [openedAt, setOpenedAt] = useState<string | null>(null)
-  // AI 가 답하는 중에 화면을 옮기면 따라감. 닫히면 대화가 끊김
+  // Follow along when the screen changes while the AI is answering. Closing would cut off the conversation
   if (openedAt !== null && openedAt !== loc.pathname && isAssistantRunning()) setOpenedAt(loc.pathname)
-  // 다른 곳의 "AI에게 묻기" 버튼. 그 테스트 화면으로 옮긴 뒤에 엶
+  // "Ask AI" buttons elsewhere. Open after moving to that test's screen
   const viewing = matchPath('/tests/:id', loc.pathname)?.params.id
   const ask = usePendingAsk()
   if (ask && ask.testId === viewing && openedAt !== loc.pathname) setOpenedAt(loc.pathname)
   const open = openedAt !== null && (openedAt === loc.pathname || innerWidth >= DOCK_MIN)
   const setOpen = (v: boolean) => setOpenedAt(v ? loc.pathname : null)
   useEffect(() => {
-    // 넓은 화면에서만 본문을 밀어서 나란히 보여줌 (CSS 가 너비를 판단)
+    // Push the page aside only on wide screens (CSS decides by width)
     document.body.classList.toggle('assistant-open', open)
   }, [open])
   useEffect(() => {
@@ -47,7 +47,7 @@ export function AssistantPanel() {
   return (
     <>
       <InsightWatcher viewing={viewing} />
-      {/* 튜토리얼 카드와 같은 자리라, 안내 중에는 카드만 */}
+      {/* Same place as the tutorial card, so show only the card during the tutorial */}
       {!open && !tutorial.active && <NoticeStack viewing={viewing} />}
       {!open && tutorial.active && <TutorialCard tutorial={tutorial} onAsk={canChat ? () => setOpen(true) : undefined} />}
       {!open && !tutorial.active && (
@@ -71,12 +71,12 @@ function Panel({ viewing, tutorial, onClose }: { viewing?: string; tutorial: Tut
   const scroller = useRef<HTMLDivElement>(null)
 
   const waiting = chat.confirm.length > 0 || (chat.busy && 'running')
-  // 실행 중인 화면 도구는 live 에 있으므로 기록 쪽은 빼고 그림
+  // Screen tools that are running are in live, so leave them out of the history when drawing
   const items = useMemo(() => {
     const shown = new Set(chat.live.map((l) => l.kind === 'tool' && l.id))
     return toChatItems(chat.messages, waiting, chat.screen).filter((i) => i.kind !== 'tool' || !shown.has(i.id))
   }, [chat.messages, chat.live, chat.screen, waiting])
-  // 짚은 곳을 가리지 않도록 아래쪽으로 줄임. 넓은 화면에서는 본문과 나란하므로 그대로
+  // Shrink to the lower part so as not to cover what is pointed at. On wide screens it is beside the page and stays as it is
   const pointers = usePointers()
   const [expanded, setExpanded] = useState<unknown>(null)
   const compact = pointers.length > 0 && expanded !== pointers
@@ -87,7 +87,7 @@ function Panel({ viewing, tutorial, onClose }: { viewing?: string; tutorial: Tut
     if (el) el.scrollTop = el.scrollHeight
   }, [items, chat.live, chat.confirm, chat.error, compact])
 
-  // 도구 호출 ID 는 매번 새로 생기므로 이전 카드의 결정과 섞이지 않습니다.
+  // Tool call IDs are new every time, so they do not mix with decisions on earlier cards.
   const decide = (id: string, approved: boolean) => {
     const next = { ...decisions, [id]: approved }
     setDecisions(next)
@@ -103,13 +103,13 @@ function Panel({ viewing, tutorial, onClose }: { viewing?: string; tutorial: Tut
     void chat.send(t, tutorial.active ? { ...info.context, tutorial: `${tutorial.index + 1}/${tutorial.total} ${tutorial.step}` } : info.context)
   }
 
-  // 버튼으로 넘어온 질문: 보낼 수 있으면 바로 보내고, 아니면 입력칸에 적어 둠
+  // Question handed over by a button: send it at once if possible, otherwise put it in the input box
   const ask = usePendingAsk()
   const settled = API_MODE === 'mock' || !settings.isPending
   useEffect(() => {
     if (!ask || ask.testId !== viewing || !settled || !takeAsk()) return
     if (ready && !chat.busy && !chat.confirm.length) void chat.send(ask.text, info.context)
-    // 버튼에서 넘어온 질문은 한 번만 옮겨 적음
+    // Copy a question handed over by a button only once
     // oxlint-disable-next-line react/set-state-in-effect
     else setInput(ask.text)
   }, [ask, viewing, settled, ready, chat, info])
@@ -215,7 +215,7 @@ function Panel({ viewing, tutorial, onClose }: { viewing?: string; tutorial: Tut
   )
 }
 
-/** 튜토리얼 시작·이어 하기. 대화를 시작한 뒤에는 하던 튜토리얼이 있을 때만 보임 */
+/** Start or continue the tutorial. Once a conversation has begun, shown only if a tutorial is in progress */
 function TutorialBar({ tutorial: t, onOpen, prominent }: { tutorial: Tutorial; onOpen(): void; prominent: boolean }) {
   const going = t.active || t.paused
   if (!going && !prominent) return null

@@ -7,7 +7,7 @@ import { tr, tx } from '@/shared/i18n'
 import { Alert, Button, Card, Term } from '@/shared/ui'
 import { fmtClock, fmtDateTime, fmtInt, parseDurationSecs } from '@/shared/lib'
 
-/** 시작하지 못한 테스트: 원인을 쉬운 말로, 그리고 바로 할 수 있는 다음 행동. */
+/** A test that could not start: the cause in plain words, and what can be done right away. */
 export function FailurePanel({ test, error }: { test: TestRun; error: string | null }) {
   const f = explainFailure(error)
   const nav = useNavigate()
@@ -60,7 +60,7 @@ const until = (ms: number) => {
   return tx('testDetail.inS', { s })
 }
 
-/** 예약된 테스트: 언제 시작하는지와 무엇을 돌릴지. */
+/** A scheduled test: when it starts and what it runs. */
 export function ScheduledPanel({ test }: { test: TestRun }) {
   const at = test.scheduled_at_unix_ms
   const [, tick] = useState(0)
@@ -93,7 +93,7 @@ const toLocalInput = (ms: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** 저장만 한 테스트: 설정을 한 번 더 보고 실행하거나 예약. */
+/** A test that was only saved: check the settings once more, then run or schedule it. */
 export function ReadyPanel({ test, onStarted }: { test: TestRun; onStarted: () => void }) {
   const run = useRunTest()
   const [scheduling, setScheduling] = useState(false)

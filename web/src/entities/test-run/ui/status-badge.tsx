@@ -15,7 +15,7 @@ const LOOK: Record<TestStatus, [StateIconKind, StateTone]> = {
   canceled: ['slash', 'neutral'],
 }
 
-/** 상태마다 아이콘 모양·글자·색이 모두 달라서, 색을 구분하기 어려워도 읽힙니다. */
+/** Every state has its own icon shape, text and color, so it can be read without telling colors apart. */
 export function StatusBadge({ status }: { status: TestStatus }) {
   const [icon, tone] = LOOK[status]
   return (

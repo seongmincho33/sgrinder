@@ -33,8 +33,8 @@ function PairsEditor({ label, value, onChange }: { label: string; value: Pairs; 
 }
 
 /**
- * 새 스크립트 만들기. 세 가지 출발점:
- * URL 하나(nGrinder 방식), 개발자도구에서 복사한 curl, 브라우저에서 녹화한 HAR 파일.
+ * Create a script. Three starting points:
+ * a single URL (as in nGrinder), a curl command copied from the developer tools, or a HAR file recorded in the browser.
  */
 function suggestName(url: string | undefined): string {
   if (!url) return ''
@@ -65,7 +65,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
   let imported: { result?: ImportResult; error?: string } = {}
   if (mode === 'curl' && curl.trim()) imported = safe(() => ({ result: parseCurl(curl) })) ?? {}
   if (mode === 'har' && har) imported = safe(() => ({ result: parseHar(har.text, { hosts, skipStatic, keepThinkTime: think }) })) ?? {}
-  // 이름을 안 적으면 첫 요청 주소에서 지어 줌 (/v1/orders → orders)
+  // Without a name, make one from the address of the first request (/v1/orders → orders)
   const suggested = suggestName(mode === 'url' ? t.url : imported.result?.requests[0]?.url)
   const file = (name.trim() || suggested).replace(/\.lua$/, '')
   const path = `${folder ? `${folder}/` : ''}${file}.lua`
@@ -80,7 +80,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
     const text = await f.text()
     setHar({ file: f.name, text })
     const hs = safe(() => harHosts(text))
-    // 요청이 가장 많은 호스트(대개 테스트할 API)를 미리 골라 둠
+    // Preselect the host with the most requests (usually the API to test)
     setHosts(hs && 'length' in hs && hs.length ? [hs[0].host] : [])
     if (!name) setName(f.name.replace(/\.har$/i, '').replace(/[^\w-]+/g, '-'))
   }
@@ -204,7 +204,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
   )
 }
 
-/** 파싱 에러를 화면에 보여줄 메시지로 */
+/** Turns a parsing error into a message for the screen */
 function safe<T>(f: () => T): T | { error: string } {
   try {
     return f()

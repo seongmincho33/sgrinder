@@ -5,7 +5,7 @@ import { languageCode, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Term } from '@/shared/ui'
 
-/** 에이전트 주변의 HTTP 서버를 찾아 테스트 대상과 스크립트를 추천받는 화면 */
+/** Screen that finds HTTP servers near an agent and suggests test targets and scripts */
 export function DiscoverPage() {
   const overview = useDiscoveryOverview()
   const [picked, setPicked] = useState<string | null>(null)

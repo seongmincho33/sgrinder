@@ -1,4 +1,4 @@
-/* 본문과 헤더 위, 도우미 패널(40)과 승인 창(60) 아래 */
+/* Above the page and header, below the assistant panel (40) and approval window (60) */
 .pointers { position: fixed; inset: 0; z-index: 35; pointer-events: none; }
 .pointers__ring { position: fixed; left: 0; top: 0; border: 2px solid var(--accent); border-radius: 8px; box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent); }
 .pointers__ring--range { border-radius: 4px; border-width: 0 2px; background: color-mix(in oklab, var(--accent) 14%, transparent); box-shadow: none; }

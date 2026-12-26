@@ -6,7 +6,7 @@ export interface Measured {
   max_at_secs: number
 }
 
-/** x 가 [from, to] 안에 있는 점의 번호들. 하나도 없으면 가운데에서 가장 가까운 점 하나 */
+/** Indexes of the points whose x is in [from, to]. If there are none, the one point closest to the middle */
 export function indicesIn(xs: ArrayLike<number | null>, from: number, to: number): number[] {
   const inside: number[] = []
   let near = -1
@@ -22,7 +22,7 @@ export function indicesIn(xs: ArrayLike<number | null>, from: number, to: number
   return inside.length ? inside : near >= 0 ? [near] : []
 }
 
-/** 차트에 이미 그려진 값(엔진이 계산한 것)에서 구간의 가장 작은 값과 큰 값을 골라냅니다. 새로 계산하는 값은 없습니다. */
+/** Picks the smallest and largest value of a stretch from what the chart already shows (calculated by the engine). It calculates no new values. */
 export function measureRange(series: string[], data: ArrayLike<number | null>[], from: number, to: number): Measured[] {
   const xs = data[0] ?? []
   const idx = indicesIn(xs, from, to)
@@ -43,7 +43,7 @@ export function measureRange(series: string[], data: ArrayLike<number | null>[],
   return out
 }
 
-/** 순서는 무시하고 더해진 줄과 빠진 줄의 수 */
+/** Number of lines added and removed, ignoring order */
 export function lineDiff(before: string, after: string): { added: number; removed: number } {
   const count = new Map<string, number>()
   for (const l of after.split('\n')) count.set(l, (count.get(l) ?? 0) + 1)

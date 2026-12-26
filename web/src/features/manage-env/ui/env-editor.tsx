@@ -8,7 +8,7 @@ import { Alert, Button, Card, Empty, Term } from '@/shared/ui'
 interface Row {
   name: string
   secret: boolean
-  /** null = 저장된 비밀값을 그대로 둠 */
+  /** null = keep the saved secret as it is */
   value: string | null
   hint: string | null
 }
@@ -16,15 +16,15 @@ interface Row {
 const toRows = (vs: GlobalVar[]): Row[] => vs.map((v) => ({ name: v.name, secret: v.secret, value: v.secret ? null : (v.value ?? ''), hint: v.hint }))
 
 /**
- * 스크립트가 env.NAME 으로 읽는 값. 서버 주소처럼 환경마다 바뀌는 값과, 토큰·비밀번호처럼
- * 스크립트에 적으면 안 되는 값을 여기에 둡니다. 비밀값은 컨트롤러에 암호화해 두고 화면에는 끝 두 글자만 보입니다.
+ * Values a script reads as env.NAME. Things that differ by environment, such as a server address, and things that must
+ * not be in a script, such as tokens and passwords, go here. Secrets are stored encrypted on the controller, and the screen shows only their last two characters.
  */
 export function EnvEditor() {
   const q = useGlobalEnv()
   const qc = useQueryClient()
   const [edited, setRows] = useState<Row[] | null>(null)
   const [saved, setSaved] = useState(false)
-  // 고치기 전에는 서버 값을 그대로 보여줌
+  // Until it is edited, show the server's value
   const rows = edited ?? (q.data ? toRows(q.data) : null)
   const save = useMutation({
     mutationFn: (rs: Row[]) => api.saveEnv(rs.filter((r) => r.name.trim()).map((r) => ({ name: r.name.trim(), secret: r.secret, value: r.value }))),

@@ -1,8 +1,8 @@
 export type StateIconKind = 'clock' | 'pulse' | 'pause' | 'check' | 'stop' | 'x' | 'slash' | 'dot' | 'hollow' | 'sync'
 
 /**
- * 상태 아이콘. 색만으로 상태를 구분하지 않도록 모양이 모두 다릅니다
- * (예약 = 시계, 실행 = 깜빡이는 점, 완료 = 체크, 실패 = X …). 색은 currentColor.
+ * State icon. The shapes all differ, so that states are not told apart by color alone
+ * (scheduled = clock, running = blinking dot, finished = check, failed = X …). The color is currentColor.
  */
 export function StateIcon({ kind }: { kind: StateIconKind }) {
   const common = { width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': true, className: `state-icon state-icon--${kind}` }

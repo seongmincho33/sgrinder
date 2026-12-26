@@ -4,10 +4,10 @@ import { computeVerdict, findInsights, useLiveTest, useTestList } from '@/entiti
 import { clearFindings, putNotice } from '../model/notices'
 import { useAlertsOn } from '../model/preference'
 
-/** 한꺼번에 지켜볼 테스트 수 (실시간 연결 하나씩) */
+/** How many tests to watch at once (one live connection each) */
 const MAX_WATCHED = 3
 
-/** 어느 화면에 있든 실행 중인 테스트를 지켜보고, 이상이 보이거나 끝나면 먼저 알립니다. AI 는 부르지 않습니다. */
+/** Watches running tests from any screen, and speaks up when an anomaly shows or a run ends. It does not call the AI. */
 export function InsightWatcher({ viewing }: { viewing?: string }) {
   const on = useAlertsOn()
   return on ? <Watchers viewing={viewing} /> : null
@@ -15,7 +15,7 @@ export function InsightWatcher({ viewing }: { viewing?: string }) {
 
 function Watchers({ viewing }: { viewing?: string }) {
   const running = useTestList({ filter: 'running', page: 0, size: 20 })
-  // 끝난 테스트는 목록에서 먼저 빠지므로, 끝났다는 소식을 받을 때까지 따로 기억함
+  // A finished test leaves the list first, so remember it separately until the news that it ended arrives
   const [watched, setWatched] = useState<string[]>([])
   const [done, setDone] = useState<string[]>([])
   const fresh = (running.data?.items ?? []).filter((t) => isActive(t.status) && !watched.includes(t.id) && !done.includes(t.id)).map((t) => t.id)
@@ -42,7 +42,7 @@ function Watch({ id, viewing, onDone }: { id: string; viewing: boolean; onDone()
       test && status === 'running' && version > 0
         ? findInsights({ ticks, config: test.config, monitors, errorSamples, startedAt: test.started_at_unix_ms })
         : [],
-    // ticks 는 제자리에서 늘어나므로 version 으로 변화를 앎
+    // ticks grows in place, so changes are detected through version
     [test, status, version, ticks, monitors, errorSamples],
   )
 
@@ -59,7 +59,7 @@ function Watch({ id, viewing, onDone }: { id: string; viewing: boolean; onDone()
     const name = { testId: id, testName: test.name }
     if (report) {
       clearFindings(id)
-      // 보고 있던 화면은 그 자리에서 리포트로 바뀜
+      // The screen being viewed turns into the report on the spot
       if (!viewing) {
         const found = findInsights({
           ticks: report.timeline,
@@ -90,7 +90,7 @@ function Watch({ id, viewing, onDone }: { id: string; viewing: boolean; onDone()
       if (!viewing) putNotice({ kind: 'failed', key: `${id}|failed`, ...name })
       onDone()
     } else if (status === 'canceled') onDone()
-    // 소식은 한 번만: 끝난 순간에 보고 있던 화면을 기준으로 함
+    // Tell it only once: based on the screen that was open at the moment it ended
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [report, status, test, live.connection])
 

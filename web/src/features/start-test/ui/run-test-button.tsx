@@ -2,7 +2,7 @@ import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { useRunTest } from '../model/use-start-test'
 
-/** 저장만 한 테스트를 바로 실행 (목록 행 등에서) */
+/** Run a saved test right away (in list rows and so on) */
 export function RunTestButton({ id, label = tx('startTest.run'), size, onStarted }: { id: string; label?: string; size?: 'sm'; onStarted?: () => void }) {
   const run = useRunTest()
   return (

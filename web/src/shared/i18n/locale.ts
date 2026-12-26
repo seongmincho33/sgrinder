@@ -1,7 +1,7 @@
 import type { Locale } from './types'
 import en from './locales/en'
 
-/** 고를 수 있는 언어. label 은 그 언어로 적은 이름, english 는 AI 도우미에게 알려 줄 이름. */
+/** Languages to choose from. label is the name in that language, english is the name given to the AI assistant. */
 export const LANGUAGES = [
   { code: 'en', label: 'English', english: 'English' },
   { code: 'ko', label: '한국어', english: 'Korean' },
@@ -17,7 +17,7 @@ export type LanguageCode = (typeof LANGUAGES)[number]['code']
 
 const STORAGE = 'sgrinder.lang'
 
-/** 영어는 늘 들어 있고, 나머지는 고른 언어 하나만 내려받습니다. */
+/** English is always included, and only the one other language that was chosen is downloaded. */
 const LOADERS: Record<Exclude<LanguageCode, 'en'>, () => Promise<{ default: Locale }>> = {
   ko: () => import('./locales/ko'),
   ja: () => import('./locales/ja'),
@@ -47,15 +47,15 @@ function saved(): LanguageCode {
   }
 }
 
-/** 다시 불러오지 않고 바꿈 (테스트용) */
+/** Changes it without reloading (for tests) */
 export async function switchLocale(next: LanguageCode) {
   locale = await loadLocale(next)
   code = next
 }
 
 /**
- * 저장해 둔 언어를 불러옵니다. 앱 모듈보다 먼저 끝나야 합니다(모듈 맨 위의 상수에서도 문구를 쓰므로).
- * 처음 온 사람은 브라우저 언어와 상관없이 영어로 봅니다.
+ * Loads the saved language. It must finish before the app modules load (top-level constants use UI text too).
+ * First-time visitors see English, whatever their browser's language is.
  */
 export async function initLocale() {
   const next = saved()
@@ -63,12 +63,12 @@ export async function initLocale() {
     locale = await loadLocale(next)
     code = next
   } catch {
-    /* 언어 파일을 못 받으면 영어로 */
+    /* fall back to English if the language file cannot be loaded */
   }
   document.documentElement.lang = code
 }
 
-/** 언어를 바꾸고 화면을 다시 불러옵니다. 주소는 그대로라 보던 화면으로 돌아옵니다. */
+/** Changes the language and reloads the page. The address stays the same, so the user returns to the same screen. */
 export function changeLanguage(next: LanguageCode) {
   localStorage.setItem(STORAGE, next)
   location.reload()

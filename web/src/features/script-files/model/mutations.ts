@@ -18,7 +18,7 @@ export function useDeleteScripts() {
   return useMutation({ mutationFn: (paths: string[]) => api.deleteScripts(paths), onSuccess: done })
 }
 
-/** 리소스(CSV, JSON, 라이브러리 등)를 저장소에 올림. 텍스트 파일만. */
+/** Uploads a resource (CSV, JSON, library and so on) to the script storage. Text files only. */
 export function useUploadFiles() {
   const done = useInvalidate()
   return useMutation({

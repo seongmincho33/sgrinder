@@ -11,11 +11,11 @@ const EDGE = 8
 export const hit = (a: Box, b: Box) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
 
 /**
- * 말풍선 자리: 요소 바로 아래, 좁으면 위. 큰 요소면 안쪽 아래. 다른 말풍선과 겹치면 옆으로 비킵니다.
- * 요소가 화면 밖으로 스크롤되면 null (숨김).
+ * Position of a bubble: right below the element, or above if there is no room. Inside at the bottom for a large element. It moves aside if it would overlap another bubble.
+ * null (hidden) when the element is scrolled off the screen.
  */
 export function placeNotes(targets: (Box | null)[], sizes: { width: number; height: number }[], view: { width: number; height: number; top: number }, blocked: Box[] = []): ({ left: number; top: number } | null)[] {
-  // blocked: 말풍선을 덮는 것 (도우미 패널)
+  // blocked: something that covers bubbles (the assistant panel)
   const placed: Box[] = [...blocked]
   return targets.map((t, i) => {
     if (!t || t.top + t.height < view.top || t.top > view.height) return null
@@ -35,7 +35,7 @@ export function placeNotes(targets: (Box | null)[], sizes: { width: number; heig
     const boxes = spots.map(([x, y]) => ({ left: clampX(x), top: clampY(y), width, height }))
     const free = (b: Box) => !placed.some((p) => hit(p, b))
     const best = boxes.find((b) => free(b) && !hit(b, t)) ?? boxes.find(free) ?? boxes[0]
-    // 그래도 겹치면 먼저 놓인 말풍선 아래로
+    // If it still overlaps, put it below the bubble that was placed first
     for (let n = 0; n < placed.length && !free(best); n++) {
       const p = placed.find((x) => hit(x, best))!
       best.top = blocked.includes(p) ? p.top - height - GAP : p.top + p.height + GAP

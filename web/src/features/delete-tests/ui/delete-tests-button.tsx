@@ -8,8 +8,8 @@ import { Button } from '@/shared/ui'
 const UNDO_MS = 6000
 
 /**
- * 선택한 테스트 삭제. 두 번 눌러야 하고, 누른 뒤에도 몇 초 동안 되돌릴 수 있습니다
- * (그동안 목록에서는 숨기고, 시간이 지나면 실제로 지움). 실행 중인 테스트는 서버가 거절.
+ * Deletes the selected tests. It takes two presses, and can be undone for a few seconds after that
+ * (they are hidden from the list meanwhile and deleted when the time is up). The server refuses to delete a running test.
  */
 export function DeleteTestsButton({
   ids,
@@ -18,7 +18,7 @@ export function DeleteTestsButton({
 }: {
   ids: string[]
   onDone(): void
-  /** 지울 예정인 ID (되돌리기 가능한 동안). null 이면 없음 */
+  /** IDs about to be deleted (while undo is possible). null if none */
   onPending?(ids: string[] | null): void
 }) {
   const qc = useQueryClient()
@@ -38,7 +38,7 @@ export function DeleteTestsButton({
     const t = setTimeout(() => setArmed(false), 4000)
     return () => clearTimeout(t)
   }, [armed])
-  // 화면을 떠나면 기다리지 않고 바로 지움 (되돌리기 창이 사라지므로)
+  // When leaving the screen, delete at once without waiting (the undo bar disappears)
   const pendingRef = useRef(pending)
   useLayoutEffect(() => {
     pendingRef.current = pending

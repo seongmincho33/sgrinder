@@ -3,10 +3,10 @@ import { SERVER_MESSAGES } from './locales/en/server'
 
 const sources = import.meta.glob<string>('../../../../crates/controller/src/**/*.rs', { query: '?raw', import: 'default', eager: true })
 
-/** 값 자리는 이름과 상관없이 {} 로. 붙어 있는 자리는 하나로 봅니다. */
+/** Turns value slots into {} whatever their name. Adjacent slots count as one. */
 const slots = (s: string) => s.replace(/\{[^{}"\n]*\}/g, '{}').replace(/(?:\{\})+/g, '{}')
 
-/** 러스트에서 조각을 이어 만드는 문구는 고정된 부분만 확인합니다. */
+/** For messages that Rust builds from pieces, only the fixed parts are checked. */
 const COMPOSED: Record<string, string> = {
   'Agent not found': '{} not found',
   'Failed request: {request} -> {response}': 'Failed request: {} {} -> {}',

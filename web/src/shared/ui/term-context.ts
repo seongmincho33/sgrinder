@@ -1,11 +1,11 @@
 import { createContext, useContext } from 'react'
 import type { TermId } from '@/shared/glossary'
 
-/** 마우스를 올리고 이만큼 있으면 툴팁이 열림 */
+/** A tooltip opens after hovering this long */
 export const OPEN_MS = 250
-/** 툴팁이 열린 뒤 이만큼 계속 올려 두면 고정 (빅토리아 3 처럼) */
+/** A tooltip is pinned after hovering this much longer (as in Victoria 3) */
 export const LOCK_MS = 900
-/** 툴팁을 벗어난 뒤 닫히기까지 여유 */
+/** Grace period before a tooltip closes after the mouse leaves it */
 export const CLOSE_MS = 300
 export const MAX_DEPTH = 10
 
@@ -13,7 +13,7 @@ export interface Entry {
   key: number
   id: TermId
   anchor: HTMLElement
-  /** 이 툴팁을 연 Term 의 useId */
+  /** useId of the Term that opened this tooltip */
   owner: string
   locked: boolean
 }
@@ -27,7 +27,7 @@ export interface Ctx {
 }
 
 export const TermCtx = createContext<Ctx | null>(null)
-/** 이 Term 이 몇 번째 툴팁 안에 있는지 (0 = 페이지) */
+/** How many tooltips deep this Term is (0 = page) */
 export const DepthCtx = createContext(0)
 
 export function useTermSettings() {

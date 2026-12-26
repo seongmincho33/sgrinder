@@ -3,12 +3,12 @@ import { languageCode, tr, tx } from '@/shared/i18n'
 import { introSeen, markIntroSeen, onIntroReplay, prefersReducedMotion } from '@/shared/lib'
 import './intro-splash.css'
 
-/** 램프업 → 정상 구간 → 살짝 흔들리는 TPS 곡선 (480×160 안) */
+/** TPS curve: ramp-up → steady → slight wobble (within 480×160) */
 const CURVE =
   'M0 150 C40 150 60 148 90 128 S150 60 190 46 S240 38 270 40 S310 34 340 38 S390 42 420 36 S460 40 480 38'
 const AREA = `${CURVE} L480 160 L0 160 Z`
 const PEAK = 12480
-/** 곡선이 다 그려지는 시간과 숫자가 다 오르는 시간을 맞춤 */
+/** The curve finishes drawing when the number finishes counting up */
 const DRAW_MS = 1300
 const HOLD_MS = 2500
 const EXIT_MS = 650
@@ -16,9 +16,9 @@ const EXIT_MS = 650
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 /**
- * 처음 들어왔을 때 한 번 보이는 3초 남짓의 시작 화면.
- * 부하 그래프가 차오르고, 로고가 헤더의 제자리로 날아가며 사라집니다.
- * 아무 곳이나 누르거나 Esc 로 건너뛸 수 있고, 움직임 줄이기 설정이면 보이지 않습니다.
+ * Intro of about 3 seconds, shown once on the first visit.
+ * A load chart fills up, and the logo flies to its place in the header.
+ * Clicking anywhere or pressing Esc skips it, and it is not shown when reduced motion is set.
  */
 export function IntroSplash() {
   const [show, setShow] = useState(() => !introSeen() && !prefersReducedMotion())
@@ -27,7 +27,7 @@ export function IntroSplash() {
   const root = useRef<HTMLDivElement>(null)
   const mark = useRef<SVGSVGElement>(null)
   const skipBtn = useRef<HTMLButtonElement>(null)
-  /** 자동 종료 타이머와 건너뛰기가 겹쳐도 한 번만 나가게 */
+  /** Leave only once, even if the automatic end and a skip coincide */
   const leavingRef = useRef(false)
 
   useEffect(
@@ -53,7 +53,7 @@ export function IntroSplash() {
     leavingRef.current = true
     setLeaving(true)
     markIntroSeen()
-    // 로고를 헤더의 로고 자리로 (FLIP)
+    // Move the logo to its place in the header (FLIP)
     const target = document.querySelector('.app-header__brand svg')
     const from = mark.current
     if (target && from && typeof from.animate === 'function') {
@@ -71,7 +71,7 @@ export function IntroSplash() {
     setTimeout(finish, EXIT_MS)
   }, [finish])
 
-  // 숫자 카운트업 + 자동 종료
+  // Count the number up, and end automatically
   useEffect(() => {
     if (!show) return
     skipBtn.current?.focus({ preventScroll: true })

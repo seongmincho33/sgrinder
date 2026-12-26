@@ -13,7 +13,7 @@ function download(name: string, text: string, type: string) {
 }
 
 const safe = (s: string) => s.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60)
-/** 리포트 JSON (CLI 의 --out 과 같은 형식), 구간별 CSV, 로그, 인쇄. */
+/** Report as JSON (same format as --out on the command line), CSV by interval, log, and print. */
 export function ExportButtons({ test }: { test: TestRun }) {
   const r = test.report
   if (!r) return null

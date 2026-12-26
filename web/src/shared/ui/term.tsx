@@ -18,9 +18,9 @@ import './term.css'
 const STORAGE = 'sgrinder.hints'
 
 /**
- * 중첩 용어 툴팁. 용어에 마우스를 올리면 설명이 뜨고, 잠시 그대로 있으면 고정됩니다.
- * 고정된 툴팁 안으로 마우스를 옮겨 그 안의 용어에 다시 올리면 다음 툴팁이 열립니다(드릴다운).
- * 마우스가 벗어난 툴팁은 그 아래 것부터 닫히고, 클릭하면 바로 고정, Esc 는 맨 위 하나 닫기.
+ * Nested term tooltips. Hovering a term shows its explanation, and staying there for a moment pins it.
+ * Moving into a pinned tooltip and hovering a term inside it opens the next one (drill-down).
+ * Tooltips the mouse has left close from the lower ones on. A click pins at once, and Esc closes the top one.
  */
 export function TermProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabledState] = useState(() => localStorage.getItem(STORAGE) !== 'off')
@@ -41,7 +41,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
     if (!v) setStack([])
   }, [])
 
-  /** 마우스 위치로 남겨 둘 툴팁 개수를 구함 */
+  /** Finds how many tooltips to keep for the mouse position */
   const keepCount = useCallback(() => {
     const p = point.current
     const s = stackRef.current
@@ -86,7 +86,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
           key,
           setTimeout(() => {
             lockTimers.current.delete(key)
-            // 그때까지 용어 위에 있었으면 고정
+            // Pin it if the mouse was over the term until then
             const s = stackRef.current
             const i = s.findIndex((e) => e.key === key)
             if (i >= 0 && keepCount() > i) setStack((st) => st.map((e) => (e.key === key ? { ...e, locked: true } : e)))
@@ -99,7 +99,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
 
   const closeFrom = useCallback((depth: number) => setStack((s) => s.slice(0, depth)), [])
 
-  // 마우스 위치는 늘 기억해 둠(툴팁이 열리기 전 움직임도 고정 판정에 필요)
+  // Always remember the mouse position (movement before a tooltip opens matters for pinning too)
   useEffect(() => {
     const track = (e: PointerEvent) => {
       point.current = { x: e.clientX, y: e.clientY }
@@ -108,7 +108,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
     return () => removeEventListener('pointermove', track, { capture: true })
   }, [])
 
-  // 열린 툴팁이 있을 때만 닫기 판정, 키보드, 스크롤을 지켜봄
+  // Watch for closing, keys and scrolling only while a tooltip is open
   const active = stack.length > 0
   useEffect(() => {
     if (!active) return
@@ -140,7 +140,7 @@ export function TermProvider({ children }: { children: ReactNode }) {
     }
   }, [active, evaluate])
 
-  // 닫힌 툴팁의 타이머 정리
+  // Clean up timers of closed tooltips
   useEffect(() => {
     for (const [k, t] of lockTimers.current)
       if (!stack.some((e) => e.key === k)) {
@@ -172,8 +172,8 @@ export function TermProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * 용어. 마우스를 올리면 설명 툴팁이 뜹니다.
- * <Term id="tps">TPS</Term> 처럼 쓰고, children 을 생략하면 사전의 제목을 씁니다.
+ * A term. Hovering it shows a tooltip with its explanation.
+ * Use it as <Term id="tps">TPS</Term>. Without children, it shows the title from the glossary.
  */
 export function Term({ id, children }: { id: TermId; children?: ReactNode }) {
   const c = useContext(TermCtx)
@@ -245,7 +245,7 @@ function Tooltip({
     let top = a.bottom + gap
     if (top + h > innerHeight - 8) top = a.top - h - gap
     if (top < 8) {
-      // 위아래 둘 다 모자라면 옆으로
+      // If there is no room above or below, go to the side
       top = Math.max(8, Math.min(a.top, innerHeight - h - 8))
       left = a.right + gap + w < innerWidth ? a.right + gap : Math.max(8, a.left - w - gap)
     }
@@ -293,7 +293,7 @@ function Tooltip({
   )
 }
 
-/** 용어 본문. 안의 [[용어]] 는 다시 툴팁이 열리는 Term 으로. */
+/** Body of a term. [[term]] inside it becomes a Term that opens its own tooltip. */
 export function TermBody({ id }: { id: TermId }) {
   return (
     <>

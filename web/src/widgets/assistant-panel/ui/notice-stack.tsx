@@ -5,13 +5,13 @@ import { tx } from '@/shared/i18n'
 import { usePointers } from '@/shared/screen'
 import { Button } from '@/shared/ui'
 
-/** 본문을 너무 가리지 않게 최근 것부터. 닫으면 다음 것이 나타남 */
+/** Latest first, so as not to cover too much of the page. Closing one shows the next */
 const MAX_SHOWN = 2
 
-/** 도우미가 먼저 건네는 말. 닫혀 있으면 버튼 위에, 열려 있으면 대화 위에 보입니다. */
+/** What the assistant says first. Shown above the button when closed, and above the conversation when open. */
 export function NoticeStack({ viewing }: { viewing?: string }) {
   const notices = useNotices()
-  // 화면을 짚는 동안에는 가리지 않게 잠깐 숨김
+  // Hidden for a moment while pointing at the screen, so as not to cover it
   const pointing = usePointers().length > 0
   return (
     <div className="assistant-notices" role="status" aria-label={tx('insight.notices')}>

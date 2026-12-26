@@ -12,7 +12,7 @@ import type {
 } from '../types'
 import { checkNames, parseDuration, requestNames } from './script'
 
-/** 결정적인 난수(시드 고정)라 같은 시드면 같은 그래프가 나옵니다. */
+/** Deterministic random numbers (fixed seed): the same seed gives the same charts. */
 export function rng(seed: number) {
   let s = seed >>> 0 || 1
   return () => {
@@ -55,7 +55,7 @@ const newAcc = (): Acc => ({
 
 const GB = 1024 ** 3
 
-/** 램프업을 적용한 에이전트 한 대의 활성 vuser 수 (t: 그 에이전트 시작 후 초) */
+/** Active vusers of one agent with ramp-up (t: seconds since that agent started) */
 export function rampVusers(cfg: TestConfig, t: number): number {
   const max = cfg.vusers_per_agent
   if (t < 0) return 0
@@ -68,13 +68,13 @@ export function rampVusers(cfg: TestConfig, t: number): number {
   return Math.min(max, r.initial + r.step * steps)
 }
 
-/** 에이전트를 순서대로 띄울 때(safe distribution) 에이전트 사이 간격(초) */
+/** Seconds between agents when they start one after another (safe distribution) */
 export const SAFE_DISTRIBUTION_GAP = 2
 
 /**
- * 엔진 동작을 흉내 내는 시뮬레이터. step() 한 번이 sampling_interval 하나.
- * 단계 램프업, 부하에 따른 지연 증가, 가끔 생기는 에러 폭주, 반복 횟수 종료,
- * 에이전트/대상 서버 자원 사용량, 진행 로그를 재현합니다.
+ * Simulator that imitates the engine. One step() is one sampling_interval.
+ * It reproduces stepped ramp-up, latency that grows with load, occasional bursts of errors, ending by iterations,
+ * resource use of agents and target servers, and the progress log.
  */
 export class Simulator {
   readonly timeline: Tick[] = []
@@ -104,7 +104,7 @@ export class Simulator {
   abortReason: string | null = null
   stopping = false
   endReason: string | null = null
-  /** 새 로그·모니터 값을 바깥(목업 API)으로 알림 */
+  /** Passes new log lines and monitor values to the outside (the mock API) */
   onLog?: (e: LogEntry) => void
   onMonitor?: (kind: 'agent' | 'target', name: string, s: MonitorSample) => void
   onSamples?: (s: ErrorSample[]) => void
@@ -128,7 +128,7 @@ export class Simulator {
     ]
   }
 
-  /** 실제로 배정된 에이전트 이름으로 모니터 시리즈 이름을 맞춤 */
+  /** Names the monitor series after the agents that were really assigned */
   setAgentNames(names: string[]) {
     this.monitors.filter((m) => m.kind === 'agent').forEach((m, i) => (m.name = names[i] ?? m.name))
     this.agentNames = names
@@ -145,7 +145,7 @@ export class Simulator {
     this.onLog?.(e)
   }
 
-  /** 시작 로그 */
+  /** Log lines at the start */
   begin() {
     const c = this.config
     this.log('info', `Starting on ${c.agents} agent(s): ${this.monitors.filter((x) => x.kind === 'agent').map((x) => x.name).join(', ')} (${c.vusers_per_agent} vusers per agent)`)
@@ -155,7 +155,7 @@ export class Simulator {
     if (c.ignore_samples > 0) this.log('info', `First ${c.ignore_samples} intervals left out of the stats`)
   }
 
-  /** sampling_interval 만큼 진행. 끝났으면 null. */
+  /** Advances by one sampling_interval. null when finished. */
   step(): Tick | null {
     if (this.done) return null
     const r = this.rand
@@ -173,7 +173,7 @@ export class Simulator {
     if (c.ramp_up.enabled && active !== this.lastActive && active > 0) this.log('info', `Active vusers: ${active}`)
     this.lastActive = active
 
-    // 가끔 대상 서버가 느려지거나 5xx 를 냅니다.
+    // Now and then the target server slows down or returns 5xx.
     if (!this.incident && t > 5 && r() < 0.015 * dt) {
       const kinds = ['http_5xx', 'timeout', 'connect']
       this.incident = { to: t + 3 + Math.floor(r() * 8), kind: kinds[Math.floor(r() * kinds.length)] }
@@ -305,7 +305,7 @@ export class Simulator {
     return tick
   }
 
-  /** 컨트롤러의 slo_breach 와 같은 규칙: 최근 N초 에러율·p95 가 목표를 넘으면 */
+  /** Same rule as slo_breach in the controller: when the error rate or p95 of the last N seconds is over its goal */
   private breach(): string | null {
     const slo = this.config.slo
     if (!slo?.abort_on_breach) return null
@@ -323,7 +323,7 @@ export class Simulator {
     return null
   }
 
-  /** 에러 종류마다 최대 5건, 전체 200건까지 실패 요청을 남김 (엔진과 같은 한도) */
+  /** Keeps up to 5 failed requests per kind of error and 200 in total (the same limits as the engine) */
   private sampleErrors(t: number, errors: number, p95: number) {
     const kind = this.incident?.kind ?? 'http_4xx'
     const fresh: ErrorSample[] = []

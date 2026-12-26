@@ -1,7 +1,7 @@
 import type { Report, Tick, TestConfig, TestRun, TestRunSummary } from '@/shared/api'
 import { tx } from '@/shared/i18n'
 
-/** 비교에 쓰는 실행 하나의 핵심 수치 */
+/** Key figures of one run, for comparison */
 export interface RunKpis {
   id: string
   name: string
@@ -15,11 +15,11 @@ export interface RunKpis {
   requests: number
   vusers: number
   baseline: boolean
-  /** 부하 모양(모델·규모·시간). 다르면 수치를 그대로 비교하기 어려움 */
+  /** Shape of the load (model, size, time). If it differs, the figures are hard to compare directly */
   shape: string
 }
 
-/** "vuser 50명 · 30s" / "초당 300회 · 2m" */
+/** "50 vusers · 30s" / "300 per second · 2m" */
 export function loadShape(c: TestConfig): string {
   const load = c.load_model === 'rate' ? tx('common.iterationsS', { rate: c.rate ?? 0 }) : tx('common.nVusers', { n: c.agents * c.vusers_per_agent })
   return `${load} · ${c.threshold === 'duration' ? c.duration : tx('testRun.nIterations', { n: c.iterations ?? 0 })}`
@@ -75,7 +75,7 @@ export const KPI_DEFS: { key: KpiKey; label: string; higherIsBetter: boolean; un
   { key: 'peak_rps', label: tx('common.peakTps'), higherIsBetter: true, unit: 'rps' },
 ]
 
-/** 이 정도 안쪽 변화는 측정 오차로 보고 "비슷"으로 표시 */
+/** Changes within this range count as measurement noise and are shown as "similar" */
 export const NOISE_PCT = 5
 
 export interface KpiDelta {
@@ -83,7 +83,7 @@ export interface KpiDelta {
   label: string
   base: number
   cur: number
-  /** 기준 대비 % 변화 (기준이 0 이면 null) */
+  /** Change from the baseline in % (null if the baseline is 0) */
   pct: number | null
   /** better / worse / same */
   verdict: 'better' | 'worse' | 'same'
@@ -93,7 +93,7 @@ export function compareKpis(base: RunKpis, cur: RunKpis): KpiDelta[] {
   return KPI_DEFS.map((d) => {
     const b = base[d.key]
     const c = cur[d.key]
-    // 에러율은 % 포인트 차이로 판단 (0% → 0.1% 를 "무한대 증가"로 보이지 않게)
+    // Judge the error rate by percentage points, so that 0% → 0.1% does not look like an infinite increase
     if (d.key === 'error_pct') {
       const diff = c - b
       const verdict = Math.abs(diff) < 0.1 ? 'same' : diff < 0 ? 'better' : 'worse'
@@ -106,7 +106,7 @@ export function compareKpis(base: RunKpis, cur: RunKpis): KpiDelta[] {
   })
 }
 
-/** 한 줄 요약: "기준보다 p95 23% 느려짐, TPS 비슷" */
+/** One-line summary: "p95 23% slower than the baseline, TPS similar" */
 export function compareHeadline(deltas: KpiDelta[]): { tone: 'good' | 'critical' | undefined; text: string } {
   const main = deltas.filter((d) => d.key === 'rps' || d.key === 'p95_ms' || d.key === 'error_pct')
   const worse = main.filter((d) => d.verdict === 'worse')
@@ -123,8 +123,8 @@ export function compareHeadline(deltas: KpiDelta[]): { tone: 'good' | 'critical'
 }
 
 /**
- * 여러 실행의 타임라인을 경과 시간(초) 기준으로 겹치기 위해 x 를 합칩니다.
- * 어떤 실행에 그 시각 값이 없으면 null (차트는 그 사이를 이어 그림).
+ * Merges the x values of several runs so that their timelines overlap by elapsed seconds.
+ * A run without a value at that time gets null (the chart draws across the gap).
  */
 export function alignTimelines(timelines: Tick[][], pick: (t: Tick) => number): (number | null)[][] {
   const xs = [...new Set(timelines.flatMap((tl) => tl.map((t) => Math.round(t.elapsed_secs))))].sort((a, b) => a - b)

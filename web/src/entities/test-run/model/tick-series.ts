@@ -21,7 +21,7 @@ export type TickSeries = TimeSeries<TickKey>
 
 export const createTickSeries = (): TickSeries => new TimeSeries(TICK_KEYS)
 
-/** 구간 길이 (sampling_interval). 첫 점은 elapsed 자체. */
+/** Interval length (sampling_interval). For the first point, elapsed itself. */
 const span = (s: TimeSeries<string>, t: Tick) => {
   const prev = s.x.length ? s.x[s.x.length - 1] : 0
   return Math.max(1, t.elapsed_secs - (t.elapsed_secs > prev ? prev : 0))
@@ -52,7 +52,7 @@ export function seriesFromTimeline(timeline: Tick[]): TickSeries {
   return s
 }
 
-// ── 요청(테스트) 이름별 시계열: nGrinder 의 테스트별 차트 ──
+// ── Time series by request (test) name: nGrinder's per-test charts ──
 
 export const REQ_KEYS = ['rps', 'errors', 'mean', 'mttfb', 'bps'] as const
 export type RequestSeries = TimeSeries<(typeof REQ_KEYS)[number]>
@@ -79,7 +79,7 @@ export function requestSeriesFromTimeline(timeline: Tick[]): Map<string, Request
   return map
 }
 
-// ── 누적 통계 (nGrinder 실행 화면의 Accumulated) ──
+// ── Accumulated statistics (Accumulated on nGrinder's running screen) ──
 
 export interface RequestAccum {
   requests: number

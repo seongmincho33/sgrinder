@@ -18,14 +18,14 @@ function load(): Saved {
     const s = JSON.parse(localStorage.getItem(STORAGE) ?? '') as Saved
     if (STEPS.includes(s.step)) return { active: !!s.active, step: s.step, testId: s.testId ?? null }
   } catch {
-    /* 없거나 깨짐 */
+    /* missing or damaged */
   }
   return INITIAL
 }
 
 /**
- * AI 도우미 튜토리얼의 진행 상태. 새로 고쳐도 이어지게 이 브라우저에 저장합니다.
- * 문구가 정해져 있어서 Claude API 키가 없어도 됩니다.
+ * Progress of the AI assistant's tutorial. Stored in this browser so that it survives a reload.
+ * Its text is fixed, so it works without a Claude API key.
  */
 export function useTutorial() {
   const nav = useNavigate()
@@ -36,13 +36,13 @@ export function useTutorial() {
     try {
       localStorage.setItem(STORAGE, JSON.stringify(saved))
     } catch {
-      /* 저장소를 못 쓰면 이 탭에서만 이어짐 */
+      /* if storage is unavailable, it continues only in this tab */
     }
   }, [saved])
 
   const target = stepPath(saved.step, saved.testId, tx('tutorial.testName'))
 
-  /** 단계를 옮기고, 그 단계의 화면이 정해져 있으면 그 화면으로 감 */
+  /** Moves to a step, and to its screen if it has one */
   const goTo = useCallback(
     (step: StepId, testId: string | null = saved.testId) => {
       setSaved({ active: true, step, testId })
@@ -52,7 +52,7 @@ export function useTutorial() {
     [nav, saved.testId],
   )
 
-  // /?tutorial=1 로 들어오면 처음부터. 주소에서 지워서 새로 고쳐도 다시 시작하지 않게 함
+  // Opening /?tutorial=1 starts from the beginning. Remove it from the address so that a reload does not start over
   const asked = new URLSearchParams(loc.search).has('tutorial')
   const [handled, setHandled] = useState(false)
   if (asked !== handled) {
@@ -71,7 +71,7 @@ export function useTutorial() {
     ...saved,
     index,
     total: STEPS.length,
-    /** 도중에 닫았으면 이어서 할 수 있음 */
+    /** Closed halfway, so it can be continued */
     paused: !saved.active && index > 0 && saved.step !== 'next',
     target,
     onPage: onStepPage(target, loc.pathname, loc.search),

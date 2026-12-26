@@ -6,8 +6,8 @@ import { isKnownPath, PAGE_PATHS } from './visit'
 const sources = import.meta.glob<string>('../../**/*.tsx', { query: '?raw', import: 'default', eager: true })
 
 describe('buttons the assistant may press', () => {
-  // 새 버튼에 data-ui-press 를 달려면 여기에도 적습니다. 부하를 쏘거나(실행, 예약, 검증, 탐색),
-  // 스크립트를 저장하거나, 지우거나, 승인하는 버튼은 넣지 않습니다.
+  // When you add data-ui-press to a new button, list it here too. Never add buttons that send load (run, schedule, validate, scan),
+  // save a script, delete something, or approve something.
   const ALLOWED = [
     '{`${ui}-${it.value}`}', '{`list-filter-${v}`}', '{`new-script-from-${m}`}', '{`report-tab-${k}`}',
     'charts-as-table', 'charts-show-all', 'env-add', 'list-compare', 'list-next', 'list-previous', 'new-script-cancel',

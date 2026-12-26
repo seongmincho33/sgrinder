@@ -9,7 +9,7 @@ import { useValidateScript, ValidationLog } from '@/features/validate-script'
 import { Alert, Button, Card, CodeEditor, Empty, Term } from '@/shared/ui'
 import { fmtDateTime } from '@/shared/lib'
 
-/** 스크립트 편집: 리비전 보기, 검증(vuser 1명으로 한 번 실행), 커밋 메시지와 함께 저장. */
+/** Script editing: view revisions, validate (run once with 1 vuser), and save with a commit message. */
 export function ScriptWorkbench({ path, line }: { path: string; line?: number }) {
   const [rev, setRev] = useState<number | undefined>()
   const file = useScriptFile(path, rev)
@@ -24,7 +24,7 @@ export function ScriptWorkbench({ path, line }: { path: string; line?: number })
   const content = text ?? file.data?.content ?? ''
   const dirty = text !== null && text !== file.data?.content
 
-  // 저장 안 한 변경이 있으면 창을 닫을 때 확인
+  // Ask before closing the window if there are unsaved changes
   useEffect(() => {
     if (!dirty) return
     const h = (e: BeforeUnloadEvent) => e.preventDefault()

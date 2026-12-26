@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 
-/** 다른 화면의 버튼에서 도우미에게 넘기는 질문. 사람이 버튼을 눌렀을 때만 부릅니다. */
+/** A question handed to the assistant from a button on another screen. Call it only when a person pressed the button. */
 export interface Ask {
   text: string
-  /** 이 테스트를 보고 있는 것으로 알림 */
+  /** Tell it that this test is being viewed */
   testId: string
 }
 
@@ -16,7 +16,7 @@ const set = (a: Ask | null) => {
 
 export const askAssistant = (a: Ask) => set(a)
 
-/** 질문을 꺼내 비움. 두 번 보내지 않도록 */
+/** Takes the question out and clears it, so that it is not sent twice */
 export function takeAsk(): Ask | null {
   const a = ask
   if (a) set(null)

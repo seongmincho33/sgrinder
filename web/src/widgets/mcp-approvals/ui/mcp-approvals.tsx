@@ -9,8 +9,8 @@ import { Alert } from '@/shared/ui'
 const KEY = ['mcp', 'approvals'] as const
 
 /**
- * 외부 AI(MCP)가 요청한 작업의 승인 카드. 어느 화면에서나 오른쪽 위에 쌓입니다.
- * MCP 가 꺼져 있으면 목록이 비어 있어 아무것도 그리지 않습니다.
+ * Approval cards for actions requested by outside AI tools (MCP). They stack up at the top right of every screen.
+ * When MCP is off the list is empty and nothing is drawn.
  */
 export function McpApprovals() {
   const qc = useQueryClient()

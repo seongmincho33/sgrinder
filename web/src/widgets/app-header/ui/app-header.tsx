@@ -8,7 +8,7 @@ import { replayIntro } from '@/shared/lib'
 import { useTermSettings } from '@/shared/ui'
 import './app-header.css'
 
-/** 주 메뉴는 "장소"만. 하위 화면(/tests/:id, /scripts/edit, /agents/:id)에서도 위치가 보이게 prefix 로 활성화 */
+/** The main menu holds only "places". Matched by prefix, so that the position shows on lower screens too (/tests/:id, /scripts/edit, /agents/:id) */
 const PLACES = [
   { to: '/', label: tx('common.home'), match: (p: string) => p === '/' },
   { to: '/tests', label: tx('common.tests'), match: (p: string) => p.startsWith('/tests') && p !== '/tests/new' },
