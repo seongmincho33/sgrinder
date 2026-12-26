@@ -1,15 +1,14 @@
 import { AgentTable } from '@/widgets/agent-table'
 import { Link } from 'react-router'
+import { tx } from '@/shared/i18n'
 import { Card } from '@/shared/ui'
 
 export function AgentsPage() {
   return (
     <main className="page">
       <div className="page__head">
-        <h1>에이전트</h1>
-        <Link to="/agents/discover" className="btn">
-          주변 서버 찾기
-        </Link>
+        <h1>{tx('common.agents')}</h1>
+        <Link to="/agents/discover" className="btn">{tx('common.findNearbyServers')}</Link>
       </div>
       <Card>
         <AgentTable />

@@ -143,7 +143,7 @@ export function configToOverrides(c: TestConfig): OptionOverrides {
 
 /** 1 vuser 로 한 번 돌린 것처럼 로그를 만듭니다 (목업 전용). */
 export function fakeValidationLog(src: string): string[] {
-  const log = ['vuser 1명으로 init(), run() 을 한 번 실행합니다']
+  const log = ['Running init() and run() once with 1 vuser']
   const re = /http\.(get|post|put|patch|delete|head)\(([^,\n]+)/g
   let ms = 8
   for (const m of src.matchAll(re)) {
@@ -151,8 +151,8 @@ export function fakeValidationLog(src: string): string[] {
     log.push(`${m[1].toUpperCase()} ${url} -> 200 OK (${ms} ms)`)
     ms += 3
   }
-  for (const c of checkNames(src)) log.push(`check "${c}": 통과`)
+  for (const c of checkNames(src)) log.push(`check "${c}": passed`)
   for (const m of src.matchAll(/print\(([^)]*)\)/g)) log.push(`print: ${m[1]}`)
-  log.push('검증 성공: 에러 없음')
+  log.push('Validation passed: no errors')
   return log
 }

@@ -55,7 +55,7 @@ describe('parseHar', () => {
     expect(r.requests.map((x) => x.method + ' ' + x.url)).toEqual(['GET https://shop.local/', 'POST https://shop.local/api/cart/123'])
     expect(r.requests[1].thinkSecs).toBe(2)
     expect(r.requests[0].headers).toEqual([['accept', 'text/html']])
-    expect(r.notes.join(' ')).toMatch(/정적 파일.* 1개는/)
+    expect(r.notes.join(' ')).toMatch(/1 static file/)
   })
   it('rejects non-HAR text', () => {
     expect(() => parseHar('hello')).toThrow(/HAR/)
@@ -70,6 +70,6 @@ describe('toLuaScript', () => {
     expect(s).toContain('local BASE = env.BASE_URL or "https://shop.local"')
     expect(s).toContain('http.post(BASE .. "/api/cart/123", "{\\"qty\\":1}", { name = "POST /api/cart/{id}" })')
     expect(s).toContain('sleep(2)')
-    expect(s).toContain('check(r2.status < 400, "POST /api/cart/{id} 성공", r2)')
+    expect(s).toContain('check(r2.status < 400, "POST /api/cart/{id} ok", r2)')
   })
 })

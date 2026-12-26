@@ -297,7 +297,7 @@ async fn distributed_test_merges_agents_and_can_stop() {
     assert!(t["report"]["abort_reason"]
         .as_str()
         .unwrap()
-        .contains("에러율"));
+        .contains("error rate"));
     assert!(t["report"]["duration_secs"].as_f64().unwrap() < 20.0);
 
     // Baseline: one per script; list filtered by script.

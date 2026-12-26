@@ -4,6 +4,7 @@ import { StatusBadge, summaryVerdict, useTestList, VerdictBadge } from '@/entiti
 import { AgentStateBadge, useAgents } from '@/entities/agent'
 import { RunTestButton } from '@/features/start-test'
 import { StopTestButton } from '@/features/stop-test'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Card, Empty, Stat, Term } from '@/shared/ui'
 import { fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, ratio } from '@/shared/lib'
 import './home-page.css'
@@ -14,18 +15,18 @@ const RECENT = 6
 /** 몇 분 전 같은 상대 시간 (홈은 "지금"에 대한 화면이라 절대 시각보다 읽기 쉬움) */
 function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
-  if (s < 60) return '방금'
-  if (s < 3600) return `${Math.floor(s / 60)}분 전`
-  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)}일 전`
+  if (s < 60) return tx('home.justNow')
+  if (s < 3600) return tx('home.minAgo', { n: Math.floor(s / 60) })
+  if (s < 86400) return tx('home.hAgo', { n: Math.floor(s / 3600) })
+  if (s < 86400 * 7) return tx('home.daysAgo', { n: Math.floor(s / 86400) })
   return fmtDateTime(ms)
 }
 
 function until(ms: number): string {
   const s = Math.round((ms - Date.now()) / 1000)
-  if (s <= 60) return '곧'
-  if (s < 3600) return `${Math.ceil(s / 60)}분 뒤`
-  if (s < 86400) return `${Math.round(s / 3600)}시간 뒤`
+  if (s <= 60) return tx('home.soon')
+  if (s < 3600) return tx('home.inMin', { n: Math.ceil(s / 60) })
+  if (s < 86400) return tx('home.inH', { n: Math.round(s / 3600) })
   return fmtDateTime(ms)
 }
 
@@ -59,57 +60,53 @@ export function HomePage() {
     <main className="page home">
       <div className="page__head">
         <div>
-          <h1>홈</h1>
-          <p className="home__lede">지금 실행 중인 테스트, 최근 결과, 다음에 실행될 테스트를 한눈에 봅니다.</p>
+          <h1>{tx('common.home')}</h1>
+          <p className="home__lede">{tx('home.seeRunningTestsRecentResults')}</p>
         </div>
       </div>
 
-      {err && <Alert tone="critical">현황을 불러오지 못했습니다: {err.message}</Alert>}
+      {err && <Alert tone="critical">{tx('home.couldntLoadTheOverview', { message: err.message })}</Alert>}
 
       {empty && <GettingStarted />}
 
       <div className="home__kpis">
         <Card>
           <Stat
-            label="실행 중"
+            label={tx('common.running')}
             value={running.data ? fmtInt(running.data.total) : '–'}
-            hint={running.data?.total ? `vuser ${fmtInt((running.data.items ?? []).reduce((n, t) => n + vusers(t), 0))}명` : '쉬는 중'}
+            hint={running.data?.total ? tx('common.nVusers', { n: fmtInt((running.data.items ?? []).reduce((n, t) => n + vusers(t), 0)) }) : tx('home.idle')}
           />
         </Card>
         <Card>
           <Stat
             label={
-              <>
-                최근 <Term id="slo">목표</Term> 통과
-              </>
+              <>{tr('home.recentPassed', { term: <Term id="slo">{tx('common.goals')}</Term> })}</>
             }
             value={judged.length ? `${passed}/${judged.length}` : '–'}
-            hint={judged.length ? `통과율 ${fmtPct(ratio(passed, judged.length))}` : '끝난 테스트 없음'}
+            hint={judged.length ? tx('home.passRate', { pct: fmtPct(ratio(passed, judged.length)) }) : tx('home.noFinishedTests')}
             tone={judged.length && passed < judged.length ? 'critical' : undefined}
           />
         </Card>
         <Card>
           <Stat
-            label={<Term id="agent">에이전트</Term>}
+            label={<Term id="agent">{tx('common.agents')}</Term>}
             value={agents.data ? `${online}/${agentList.length}` : '–'}
-            hint="연결됨 / 전체"
+            hint={tx('home.connectedTotal')}
             tone={agents.data && agentList.length > 0 && online === 0 ? 'critical' : undefined}
           />
         </Card>
         <Card>
-          <Stat label="예정" value={scheduled.data ? fmtInt(scheduled.data.total) : '–'} hint={upcoming[0]?.scheduled_at_unix_ms ? `다음 ${until(upcoming[0].scheduled_at_unix_ms)}` : '예약 없음'} />
+          <Stat label={tx('home.upcoming')} value={scheduled.data ? fmtInt(scheduled.data.total) : '–'} hint={upcoming[0]?.scheduled_at_unix_ms ? tx('home.nextWhen', { when: until(upcoming[0].scheduled_at_unix_ms) }) : tx('home.nothingScheduled')} />
         </Card>
       </div>
 
       <div className="home__grid">
         <div className="home__col">
-          <Card title="실행 중" actions={running.data?.total ? <Link to="/tests" className="home__more">전체 보기</Link> : undefined}>
+          <Card title={tx('common.running')} actions={running.data?.total ? <Link to="/tests" className="home__more">{tx('home.viewAll')}</Link> : undefined}>
             {running.isPending ? (
-              <Empty>불러오는 중…</Empty>
+              <Empty>{tx('common.loading')}</Empty>
             ) : !running.data?.items.length ? (
-              <Empty>
-                지금 실행 중인 테스트가 없습니다. <Link to="/tests/new">새 테스트</Link>를 만들거나 아래 준비된 테스트를 실행해 보세요.
-              </Empty>
+              <Empty>{tr('home.noTestsAreRunningCreate', { link: <Link to="/tests/new">{tx('home.newTest')}</Link> })}</Empty>
             ) : (
               <ul className="home-list">
                 {running.data.items.map((t) => (
@@ -118,12 +115,10 @@ export function HomePage() {
                     <div className="home-list__main">
                       <Link to={`/tests/${t.id}`}>{t.name}</Link>
                       <span className="home-list__meta">
-                        vuser {fmtInt(vusers(t))} · {t.started_at_unix_ms ? `${ago(t.started_at_unix_ms)} 시작` : '준비 중'}
+                        vuser {fmtInt(vusers(t))} · {t.started_at_unix_ms ? tx('home.startedWhen', { when: ago(t.started_at_unix_ms) }) : tx('home.preparing')}
                       </span>
                     </div>
-                    <Link to={`/tests/${t.id}`} className="btn btn--sm">
-                      실시간 보기
-                    </Link>
+                    <Link to={`/tests/${t.id}`} className="btn btn--sm">{tx('home.watchLive')}</Link>
                     <StopTestButton id={t.id} disabled={t.status === 'stopping'} size="sm" />
                   </li>
                 ))}
@@ -131,22 +126,22 @@ export function HomePage() {
             )}
           </Card>
 
-          <Card title="최근 결과" sub="끝난 테스트를 목표(SLO)와 비교한 판정" actions={<Link to="/tests" className="home__more">테스트 목록</Link>}>
+          <Card title={tx('home.recentResults')} sub={tx('home.finishedTestsJudgedAgainstTheir')} actions={<Link to="/tests" className="home__more">{tx('common.testList')}</Link>}>
             {recent.isPending ? (
-              <Empty>불러오는 중…</Empty>
+              <Empty>{tx('common.loading')}</Empty>
             ) : !lastRuns.length ? (
-              <Empty>아직 끝난 테스트가 없습니다.</Empty>
+              <Empty>{tx('home.noFinishedTestsYet')}</Empty>
             ) : (
               <div className="table-wrap">
                 <table className="table home-recent">
                   <thead>
                     <tr>
-                      <th>판정</th>
-                      <th>이름</th>
+                      <th>{tx('common.verdict')}</th>
+                      <th>{tx('common.name')}</th>
                       <th className="num"><Term id="tps">TPS</Term></th>
                       <th className="num"><Term id="p95">p95</Term></th>
-                      <th className="num"><Term id="error-rate">에러율</Term></th>
-                      <th>시작</th>
+                      <th className="num"><Term id="error-rate">{tx('common.errorRate')}</Term></th>
+                      <th>{tx('home.started')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -161,9 +156,9 @@ export function HomePage() {
         </div>
 
         <div className="home__col">
-          <Card title="다음 할 일">
+          <Card title={tx('home.upNext')}>
             {!upcoming.length && !readyItems.length ? (
-              <Empty>예약되거나 실행을 기다리는 테스트가 없습니다.</Empty>
+              <Empty>{tx('home.noTestsAreScheduledOr')}</Empty>
             ) : (
               <ul className="home-list">
                 {upcoming.map((t) => (
@@ -171,7 +166,7 @@ export function HomePage() {
                     <StatusBadge status={t.status} />
                     <div className="home-list__main">
                       <Link to={`/tests/${t.id}`}>{t.name}</Link>
-                      <span className="home-list__meta">{t.scheduled_at_unix_ms ? `${until(t.scheduled_at_unix_ms)} · ${fmtDateTime(t.scheduled_at_unix_ms)}` : '예약'}</span>
+                      <span className="home-list__meta">{t.scheduled_at_unix_ms ? `${until(t.scheduled_at_unix_ms)} · ${fmtDateTime(t.scheduled_at_unix_ms)}` : tx('common.scheduled')}</span>
                     </div>
                   </li>
                 ))}
@@ -180,7 +175,7 @@ export function HomePage() {
                     <StatusBadge status={t.status} />
                     <div className="home-list__main">
                       <Link to={`/tests/${t.id}`}>{t.name}</Link>
-                      <span className="home-list__meta">저장만 함 · vuser {fmtInt(vusers(t))}</span>
+                      <span className="home-list__meta">{tx('home.savedOnlyVusers', { n: fmtInt(vusers(t)) })}</span>
                     </div>
                     <RunTestButton id={t.id} size="sm" />
                   </li>
@@ -189,24 +184,24 @@ export function HomePage() {
             )}
           </Card>
 
-          <Card title="에이전트" actions={<Link to="/agents" className="home__more">관리</Link>}>
+          <Card title={tx('common.agents')} actions={<Link to="/agents" className="home__more">{tx('home.manage')}</Link>}>
             <AgentSummary agents={agentList} loading={agents.isPending} />
           </Card>
 
-          <Card title="바로 가기">
-            <nav className="home-shortcuts" aria-label="바로 가기">
+          <Card title={tx('home.shortcuts')}>
+            <nav className="home-shortcuts" aria-label={tx('home.shortcuts')}>
               <Link to="/tests/new">
-                <strong>새 테스트</strong>
-                <span>스크립트와 vuser 수를 정해 부하를 겁니다</span>
+                <strong>{tx('common.newTest')}</strong>
+                <span>{tx('home.pickAScriptAndVusers')}</span>
                 <kbd>N</kbd>
               </Link>
               <Link to="/scripts">
-                <strong>스크립트</strong>
-                <span>Lua 시나리오를 만들고 검증합니다</span>
+                <strong>{tx('common.scripts')}</strong>
+                <span>{tx('home.createAndValidateLuaScenarios')}</span>
               </Link>
               <Link to="/glossary">
-                <strong>용어 사전</strong>
-                <span>TPS, p95, ramp-up 같은 용어를 풀어 봅니다</span>
+                <strong>{tx('common.glossary')}</strong>
+                <span>{tx('home.plainExplanationsOfTpsP95')}</span>
               </Link>
             </nav>
           </Card>
@@ -225,7 +220,7 @@ function RecentRow({ t }: { t: TestRunSummary }) {
       <td>{t.status === 'failed' && !s ? <StatusBadge status="failed" /> : v ? <VerdictBadge verdict={v} /> : <StatusBadge status={t.status} />}</td>
       <td className="home-recent__name">
         <Link to={`/tests/${t.id}`}>{t.name}</Link>
-        {t.status === 'stopped' && <span className="home-list__meta"> · 중간에 중지됨</span>}
+        {t.status === 'stopped' && <span className="home-list__meta">{tx('home.stoppedMidway')}</span>}
       </td>
       <td className="num">{s ? fmtCompact(s.rps) : '-'}</td>
       <td className="num">{s ? fmtMs(s.p95_ms) : '-'}</td>
@@ -240,12 +235,10 @@ function RecentRow({ t }: { t: TestRunSummary }) {
 const ORDER: AgentState[] = ['busy', 'ready', 'updating', 'offline']
 
 function AgentSummary({ agents, loading }: { agents: Agent[]; loading: boolean }) {
-  if (loading) return <Empty>불러오는 중…</Empty>
+  if (loading) return <Empty>{tx('common.loading')}</Empty>
   if (!agents.length)
     return (
-      <Empty>
-        연결된 에이전트가 없습니다. <Link to="/agents">에이전트 화면</Link>에서 붙이는 방법을 확인하세요.
-      </Empty>
+      <Empty>{tr('home.noAgentsAreConnectedSee', { link: <Link to="/agents">{tx('home.agentsPage')}</Link> })}</Empty>
     )
   const pending = agents.filter((a) => !a.approved).length
   return (
@@ -256,15 +249,13 @@ function AgentSummary({ agents, loading }: { agents: Agent[]; loading: boolean }
           return n ? (
             <li key={st}>
               <AgentStateBadge state={st} />
-              <span>{n}대</span>
+              <span>{tx('home.n', { n })}</span>
             </li>
           ) : null
         })}
       </ul>
       {pending > 0 && (
-        <p className="home-list__meta">
-          승인을 기다리는 에이전트 {pending}대 · <Link to="/agents">승인하기</Link>
-        </p>
+        <p className="home-list__meta">{tr('home.agentsWaitingForApproval', { n: pending, link: <Link to="/agents">{tx('home.approve')}</Link> })}</p>
       )}
     </div>
   )
@@ -273,20 +264,20 @@ function AgentSummary({ agents, loading }: { agents: Agent[]; loading: boolean }
 /** 테스트가 하나도 없을 때: 처음 해야 할 일 3단계 */
 function GettingStarted() {
   return (
-    <Card title="처음 오셨나요?" sub="세 단계면 첫 부하 테스트 결과를 볼 수 있습니다">
+    <Card title={tx('home.newHere')} sub={tx('home.threeStepsToYourFirst')}>
       <div className="home-start">
         <ol>
           <li>
-            <Link to="/scripts">스크립트 만들기</Link>
-            <span>요청을 보낼 주소와 확인할 내용을 Lua 로 적습니다. 템플릿에서 시작하면 됩니다.</span>
+            <Link to="/scripts">{tx('home.createAScript')}</Link>
+            <span>{tx('home.writeTheAddressToCall')}</span>
           </li>
           <li>
-            <Link to="/tests/new">테스트 만들기</Link>
-            <span>에이전트 수, vuser 수, 시간, 목표(에러율·p95)를 정해 저장하거나 바로 실행합니다.</span>
+            <Link to="/tests/new">{tx('home.createATest')}</Link>
+            <span>{tx('home.setAgentsVusersDurationAnd')}</span>
           </li>
           <li>
-            <Link to="/tests">결과 보기</Link>
-            <span>실시간 그래프를 보고, 끝나면 목표 통과 여부를 맨 위에서 확인합니다.</span>
+            <Link to="/tests">{tx('home.seeTheResults')}</Link>
+            <span>{tx('home.watchTheLiveChartsWhen')}</span>
           </li>
         </ol>
       </div>

@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { AgentStateBadge, useAgents } from '@/entities/agent'
 import { Meter } from '@/entities/monitor'
 import { AgentBulkActions, ApproveToggle } from '@/features/agent-control'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Empty, Term } from '@/shared/ui'
 import { fmtBytes } from '@/shared/lib'
 
@@ -24,61 +25,54 @@ export function AgentTable() {
     setSelected(s)
   }
   if (error) return <Alert tone="critical">{error.message}</Alert>
-  if (isPending) return <Empty>불러오는 중…</Empty>
+  if (isPending) return <Empty>{tx('common.loading')}</Empty>
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className="toolbar">
-        <select className="input" aria-label="리전" value={region} onChange={(e) => setRegion(e.target.value)}>
-          <option value="">모든 리전</option>
+        <select className="input" aria-label={tx('common.region')} value={region} onChange={(e) => setRegion(e.target.value)}>
+          <option value="">{tx('agentTable.allRegions')}</option>
           {regions.map((r) => (
             <option key={r}>{r}</option>
           ))}
         </select>
-        <label className="toolbar card__sub">
-          새로고침
-          <select className="input" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))}>
+        <label className="toolbar card__sub">{tr('agentTable.refreshSelect', { select: <select className="input" value={refresh} onChange={(e) => setRefresh(Number(e.target.value))}>
             {REFRESH.map((s) => (
-              <option key={s} value={s}>
-                {s}초
-              </option>
+              <option key={s} value={s}>{tx('common.nS', { n: s })}</option>
             ))}
-          </select>
-        </label>
-        <span className="card__sub">
-          대기 {rows.filter((a) => a.state === 'ready' && a.approved).length} · 테스트 중 {rows.filter((a) => a.state === 'busy').length} · 전체 {rows.length}
-        </span>
+          </select> })}</label>
+        <span className="card__sub">{tx('agentTable.idleRunningATestTotal', { idle: rows.filter((a) => a.state === 'ready' && a.approved).length, busy: rows.filter((a) => a.state === 'busy').length, total: rows.length })}</span>
         <span style={{ marginLeft: 'auto' }}>
           <AgentBulkActions ids={[...selected]} />
         </span>
       </div>
       {!rows.length ? (
-        <Empty>연결된 에이전트가 없습니다. 에이전트를 띄우면 여기에 나타납니다.</Empty>
+        <Empty>{tx('agentTable.noAgentsAreConnectedAgents')}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
                 <th>
-                  <span className="sr-only">선택</span>
+                  <span className="sr-only">{tx('common.select')}</span>
                 </th>
-                <th>상태</th>
-                <th>이름</th>
+                <th>{tx('common.status')}</th>
+                <th>{tx('common.name')}</th>
                 <th>IP</th>
-                <th className="num">포트</th>
-                <th><Term id="region">리전</Term></th>
-                <th>버전</th>
+                <th className="num">{tx('agentTable.port')}</th>
+                <th><Term id="region">{tx('common.region')}</Term></th>
+                <th>{tx('common.version')}</th>
                 <th><Term id="monitoring">CPU</Term></th>
-                <th>메모리</th>
-                <th className="num">네트워크 받음/보냄</th>
-                <th>테스트</th>
-                <th title="승인한 에이전트만 테스트에 쓰입니다">승인</th>
+                <th>{tx('common.memory')}</th>
+                <th className="num">{tx('agentTable.networkInOut')}</th>
+                <th>{tx('agentTable.test')}</th>
+                <th title={tx('agentTable.onlyApprovedAgentsAreUsed')}>{tx('agentTable.approval')}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((a) => (
                 <tr key={a.id}>
                   <td>
-                    <input type="checkbox" aria-label={`${a.name} 선택`} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
+                    <input type="checkbox" aria-label={tx('common.selectName', { name: a.name })} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
                   </td>
                   <td>
                     <AgentStateBadge state={a.state} />
@@ -91,7 +85,7 @@ export function AgentTable() {
                   <td>{a.region}</td>
                   <td>
                     {a.version}
-                    {a.version !== latestVersion && <span className="card__sub"> (업데이트 필요)</span>}
+                    {a.version !== latestVersion && <span className="card__sub">{tx('agentTable.needsUpdate')}</span>}
                   </td>
                   <td>{a.state === 'offline' ? '-' : <Meter pct={a.cpu_pct} label={`${Math.round(a.cpu_pct)}%`} />}</td>
                   <td>

@@ -1,6 +1,8 @@
-const nf0 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 })
-const nf1 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
-const nf2 = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 })
+import { languageCode } from '@/shared/i18n'
+
+const nf0 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 0 })
+const nf1 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat(languageCode(), { maximumFractionDigits: 2 })
 
 export const fmtInt = (v: number) => nf0.format(v)
 
@@ -48,11 +50,13 @@ export function fmtClock(secs: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`
 }
 
-const dtf = new Intl.DateTimeFormat('ko-KR', {
-  month: 'numeric',
+// 영어는 12/26 과 26/12 를 헷갈리지 않게 달을 글자로 적고, 시각은 어느 언어든 24시간제로 씁니다
+const dtf = new Intl.DateTimeFormat(languageCode(), {
+  month: languageCode() === 'en' ? 'short' : 'numeric',
   day: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  hourCycle: 'h23',
 })
 export const fmtDateTime = (ms: number) => dtf.format(new Date(ms))
 

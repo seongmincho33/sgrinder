@@ -1,4 +1,4 @@
-export const BASIC_SCRIPT = `-- 기본 예제. 먼저 내장 대상 서버를 띄우세요:
+export const BASIC_SCRIPT = `-- Basic example. Start the built-in target server first:
 --   sgrinder target --listen 127.0.0.1:8080
 
 options = {
@@ -7,11 +7,11 @@ options = {
   ramp_up = "5s",
 }
 
--- 설정 > 환경 변수의 BASE_URL (없으면 로컬 대상 서버)
+-- BASE_URL from Settings > Variables and secrets (local target server if unset)
 local BASE = env.BASE_URL or "http://127.0.0.1:8080"
 
 function init(vu)
-  -- vuser마다 첫 반복 전에 한 번 (로그인 등)
+  -- runs once per vuser before its first iteration (login and so on)
 end
 
 function run(vu)
@@ -30,7 +30,7 @@ function run(vu)
 end
 `
 
-export const MAX_RPS_SCRIPT = `-- 대기 없이 최대 처리량 측정
+export const MAX_RPS_SCRIPT = `-- Measures maximum throughput with no pauses
 options = {
   vusers = 200,
   duration = "1m",
@@ -42,7 +42,7 @@ function run(vu)
 end
 `
 
-export const LOGIN_SCRIPT = `-- 로그인 후 상품 조회. resources/users.csv 의 계정을 vuser 마다 하나씩 씀
+export const LOGIN_SCRIPT = `-- Logs in, then lists products. Each vuser uses its own account from resources/users.csv
 options = {
   vusers = 20,
   duration = "2m",

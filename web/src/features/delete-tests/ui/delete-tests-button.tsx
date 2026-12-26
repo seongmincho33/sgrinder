@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
 import { testKeys } from '@/entities/test-run'
+import { tr, tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 
 const UNDO_MS = 6000
@@ -68,15 +69,10 @@ export function DeleteTestsButton({
     <span className="toolbar">
       {del.error && <span style={{ color: 'var(--critical-text)', fontSize: 13 }}>{del.error.message}</span>}
       <Button size="sm" variant={armed ? 'danger' : 'default'} disabled={!ids.length || del.isPending || !!pending} onClick={() => (armed ? schedule() : setArmed(true))}>
-        {armed ? `${ids.length}개 정말 삭제` : `선택 삭제${ids.length ? ` (${ids.length})` : ''}`}
+        {armed ? tx('common.reallyDelete', { n: ids.length }) : tx('common.deleteSelected', { n: ids.length ? ` (${ids.length})` : '' })}
       </Button>
       {pending && (
-        <div className="toast" role="status">
-          테스트 {pending.length}개를 지웠습니다.
-          <Button size="sm" onClick={undo}>
-            되돌리기
-          </Button>
-        </div>
+        <div className="toast" role="status">{tr('deleteTests.testsDeleted', { n: pending.length, button: <Button size="sm" onClick={undo}>{tx('deleteTests.undo')}</Button> })}</div>
       )}
     </span>
   )

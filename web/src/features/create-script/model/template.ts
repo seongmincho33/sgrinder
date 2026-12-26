@@ -1,3 +1,5 @@
+import { tx } from '@/shared/i18n'
+
 export interface ScriptTemplateInput {
   url: string
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -44,7 +46,7 @@ options = {
 local URL = ${lua(url)}
 ${hasBody ? `local BODY = ${lua(i.body)}\n` : ''}
 function init(vu)
-  -- vuser마다 한 번 (로그인 등)
+  -- ${tx('createScript.luaInit')}
 end
 
 function run(vu)

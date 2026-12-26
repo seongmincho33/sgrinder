@@ -43,6 +43,8 @@ export interface ConfirmItem {
 
 export interface PageContext {
   path: string
+  /** 화면 언어 코드. 메시지만으로 언어를 알 수 없을 때 이 언어로 답함 */
+  language?: string
   title?: string
   test_id?: string
   script_path?: string

@@ -37,10 +37,10 @@ pub struct ScriptStore {
 pub fn clean_path(p: &str) -> Result<String> {
     let parts: Vec<&str> = p.split('/').filter(|s| !s.is_empty()).collect();
     if parts.is_empty() {
-        bail!("경로가 비어 있습니다");
+        bail!("The path is empty");
     }
     if parts.iter().any(|s| *s == "." || *s == "..") {
-        bail!("경로에 . 이나 .. 을 쓸 수 없습니다");
+        bail!("The path can't contain . or ..");
     }
     Ok(parts.join("/"))
 }
@@ -60,12 +60,12 @@ impl ScriptStore {
             s.save(
                 "examples/basic.lua",
                 include_str!("../../../examples/basic.lua"),
-                "예제",
+                "Example",
             )?;
             s.save(
                 "examples/max_rps.lua",
                 include_str!("../../../examples/max_rps.lua"),
-                "예제",
+                "Example",
             )?;
         }
         Ok(s)
@@ -85,7 +85,9 @@ impl ScriptStore {
         for i in 1..parts.len() {
             let dir = parts[..i].join("/");
             match self.data.nodes.get(&dir) {
-                Some(Node::File { .. }) => bail!("{dir} 는 파일이라 폴더로 쓸 수 없습니다"),
+                Some(Node::File { .. }) => {
+                    bail!("{dir} is a file, so it can't be used as a folder")
+                }
                 Some(Node::Dir { .. }) => {}
                 None => {
                     self.data.nodes.insert(
@@ -131,13 +133,13 @@ impl ScriptStore {
     pub fn get(&self, path: &str, revision: Option<u64>) -> Result<ScriptFile> {
         let path = clean_path(path)?;
         let Some(Node::File { revisions }) = self.data.nodes.get(&path) else {
-            bail!("스크립트 {path} 가 없습니다");
+            bail!("Script {path} not found");
         };
         let r = match revision {
             Some(n) => revisions
                 .iter()
                 .find(|r| r.revision == n)
-                .with_context(|| format!("{path} 에 리비전 {n} 이 없습니다"))?,
+                .with_context(|| format!("{path} has no revision {n}"))?,
             None => revisions.last().expect("file has a revision"),
         };
         Ok(ScriptFile {
@@ -150,7 +152,7 @@ impl ScriptStore {
     pub fn save(&mut self, path: &str, content: &str, message: &str) -> Result<u64> {
         let path = clean_path(path)?;
         if matches!(self.data.nodes.get(&path), Some(Node::Dir { .. })) {
-            bail!("{path} 는 폴더입니다");
+            bail!("{path} is a folder");
         }
         self.ensure_parents(&path)?;
         let node = self
@@ -175,7 +177,7 @@ impl ScriptStore {
     pub fn create_folder(&mut self, path: &str) -> Result<()> {
         let path = clean_path(path)?;
         if self.data.nodes.contains_key(&path) {
-            bail!("{path} 가 이미 있습니다");
+            bail!("{path} already exists");
         }
         self.ensure_parents(&path)?;
         self.data.nodes.insert(
@@ -201,7 +203,7 @@ impl ScriptStore {
     pub fn revisions(&self, path: &str) -> Result<Vec<ScriptRevision>> {
         let path = clean_path(path)?;
         let Some(Node::File { revisions }) = self.data.nodes.get(&path) else {
-            bail!("스크립트 {path} 가 없습니다");
+            bail!("Script {path} not found");
         };
         Ok(revisions
             .iter()

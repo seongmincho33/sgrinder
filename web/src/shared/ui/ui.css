@@ -56,7 +56,8 @@
 }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+/* 언어에 따라 탭 이름이 길어질 수 있어 좁은 화면에서는 옆으로 밀어 봅니다 */
+.tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px var(--border); margin-bottom: 16px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .tab {
   padding: 8px 14px;
   border: 0;
@@ -66,7 +67,8 @@
   font-weight: 500;
   cursor: pointer;
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  flex: none;
+  white-space: nowrap;
 }
 .tab[aria-selected='true'] { color: var(--text-1); border-bottom-color: var(--accent); }
 

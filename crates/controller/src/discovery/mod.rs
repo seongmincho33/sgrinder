@@ -205,7 +205,7 @@ impl Discovery {
                 s.status = ScanStatus::Failed;
                 s.finished_at_unix_ms = Some(now_ms());
                 s.error = Some(
-                    "에이전트에서 응답이 없습니다. 연결이 끊겼거나, 탐색을 지원하지 않는 이전 버전일 수 있어요".into(),
+                    "The agent didn't respond. It may be disconnected, or an older version that can't scan".into(),
                 );
             }
         }
@@ -223,7 +223,7 @@ impl Discovery {
                 f,
                 serde_json::to_vec(&Saved { enabled: on }).unwrap_or_default(),
             )
-            .map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+            .map_err(|e| format!("Couldn't save the settings: {e}"))?;
         }
         Ok(())
     }
@@ -299,7 +299,7 @@ impl Discovery {
         for s in st.scans.iter_mut() {
             if s.agent_id == agent_id && s.status == ScanStatus::Running {
                 s.status = ScanStatus::Failed;
-                s.error = Some("에이전트 연결이 끊겼습니다".into());
+                s.error = Some("The agent disconnected".into());
                 s.finished_at_unix_ms = Some(now_ms());
             }
         }
@@ -344,7 +344,7 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
     let d = &app.discovery;
     if !d.enabled() {
         return Err(
-            "주변 서버 탐색이 꺼져 있습니다. 에이전트 화면의 [주변 서버 찾기]에서 먼저 켜세요"
+            "Nearby server scan is off. Turn it on first under [Find nearby servers] on the Agents page"
                 .into(),
         );
     }
@@ -357,34 +357,35 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
         Some(id) => agents
             .iter()
             .find(|a| &a.id == id)
-            .ok_or_else(|| format!("에이전트가 없습니다: {id}"))?,
+            .ok_or_else(|| format!("No such agent: {id}"))?,
         None => agents
             .iter()
             .find(usable)
-            .ok_or("탐색할 수 있는 에이전트가 없습니다 (연결된 대기 중 에이전트가 필요해요)")?,
+            .ok_or("No agent can scan right now (a connected, idle agent is needed)")?,
     };
-    let net = st.agents.get(&agent.id).ok_or(
-        "이 에이전트는 주변 탐색을 지원하지 않는 이전 버전입니다. 에이전트를 업데이트하세요",
-    )?;
+    let net = st
+        .agents
+        .get(&agent.id)
+        .ok_or("This agent is an older version that can't scan. Update the agent")?;
     if !net.allowed {
-        return Err("이 에이전트는 --no-discovery 로 실행되어 탐색을 거절합니다".into());
+        return Err("This agent was started with --no-discovery and refuses scans".into());
     }
     match agent.state {
         AgentState::Ready => {}
         AgentState::Busy => {
             return Err(
-                "에이전트가 부하 테스트 중입니다. 측정이 흐트러지지 않게 끝난 뒤에 탐색하세요"
+                "The agent is running a load test. Scan after it ends so the measurements aren't disturbed"
                     .into(),
             )
         }
-        _ => return Err("에이전트가 연결되어 있지 않습니다".into()),
+        _ => return Err("The agent is not connected".into()),
     }
     if st
         .scans
         .iter()
         .any(|s| s.agent_id == agent.id && s.status == ScanStatus::Running)
     {
-        return Err("이 에이전트는 이미 탐색 중입니다".into());
+        return Err("This agent is already scanning".into());
     }
     let cidr = match &i.cidr {
         Some(c) => c.clone(),
@@ -393,7 +394,7 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
             .iter()
             .find(|n| n.private && !n.container)
             .map(|n| n.suggested.clone())
-            .ok_or("에이전트가 컨테이너 안에서 돌고 있어 서버의 사설 대역을 알 수 없습니다. 대역을 직접 넣으세요 (예: 10.0.1.0/24)")?,
+            .ok_or("The agent runs in a container, so the server's private range is unknown. Enter the range yourself (for example 10.0.1.0/24)")?,
     };
     let c = check_scan_range(&cidr)?;
     let ports = scan::check_ports(i.ports.as_deref().unwrap_or(&scan::DEFAULT_PORTS))?;
@@ -451,7 +452,7 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
     );
     if !sent {
         app.discovery.agent_gone(&p.agent_id);
-        return Err("에이전트에 탐색 요청을 보내지 못했습니다".into());
+        return Err("Couldn't send the scan request to the agent".into());
     }
     Ok(scan)
 }
@@ -475,7 +476,7 @@ pub fn scan_view(s: &Scan) -> Value {
 pub fn latest_for_tool(app: &App) -> Value {
     let st = app.discovery.lock();
     let Some(s) = st.scans.first() else {
-        return json!({ "enabled": st.enabled, "scan": null, "note": "아직 탐색한 적이 없습니다" });
+        return json!({ "enabled": st.enabled, "scan": null, "note": "No scan has run yet" });
     };
     json!({
         "enabled": st.enabled,
@@ -490,7 +491,7 @@ pub fn latest_for_tool(app: &App) -> Value {
                     "health": svc.health.iter().map(|h| &h.path).collect::<Vec<_>>(),
                     "openapi": svc.openapi.as_ref().map(|d| json!({
                         "source": d.source, "title": d.title, "total_endpoints": d.total_endpoints,
-                        "endpoints": d.endpoints.iter().take(30).map(|e| format!("{} {}{}", e.method, e.path, if e.needs_input { " (입력 필요)" } else { "" })).collect::<Vec<_>>(),
+                        "endpoints": d.endpoints.iter().take(30).map(|e| format!("{} {}{}", e.method, e.path, if e.needs_input { " (needs input)" } else { "" })).collect::<Vec<_>>(),
                     })),
                     "kind": r.kind, "reason": r.reason, "suggested_script_path": r.script_path, "suggested_script": r.script,
                 })
@@ -571,7 +572,7 @@ async fn post_scan(State(app): State<Arc<App>>, Json(b): Json<StartBody>) -> Res
     if !b.authorized {
         return bad(
             StatusCode::BAD_REQUEST,
-            "이 대역을 탐색해도 된다는 확인이 필요합니다",
+            "You need to confirm that you may scan this range",
         );
     }
     let i = ScanInput {
@@ -589,7 +590,7 @@ async fn get_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Respon
     let st = app.discovery.lock();
     match st.scans.iter().find(|s| s.id == id) {
         Some(s) => Json(scan_view(s)).into_response(),
-        None => bad(StatusCode::NOT_FOUND, "탐색 기록이 없습니다"),
+        None => bad(StatusCode::NOT_FOUND, "No such scan"),
     }
 }
 
@@ -599,7 +600,7 @@ async fn cancel_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Res
         match st.scans.iter().find(|s| s.id == id) {
             Some(s) if s.status == ScanStatus::Running => s.agent_id.clone(),
             Some(_) => return Json(json!({ "ok": true })).into_response(),
-            None => return bad(StatusCode::NOT_FOUND, "탐색 기록이 없습니다"),
+            None => return bad(StatusCode::NOT_FOUND, "No such scan"),
         }
     };
     if !app.send_to_agent(
@@ -671,7 +672,7 @@ mod tests {
             cidr: Some("127.0.0.1/32".into()),
             ports: Some(vec![api_port]),
         };
-        assert!(start(&app, &input).await.unwrap_err().contains("꺼져"));
+        assert!(start(&app, &input).await.unwrap_err().contains("is off"));
         app.discovery.set_enabled(true).unwrap();
         let scan = start(&app, &input).await.unwrap();
         let mut done = None;
@@ -689,7 +690,7 @@ mod tests {
         assert_eq!(s.services.len(), 1);
         let v = scan_view(&s);
         let rec = &v["services"][0]["recommendation"];
-        assert_eq!(rec["kind"], "API 서버 (OpenAPI)");
+        assert_eq!(rec["kind"], "API server (OpenAPI)");
         assert_eq!(rec["endpoints"], json!(["/books", "/health"]));
         assert!(
             latest_for_tool(&app)["scan"]["services"][0]["suggested_script"]

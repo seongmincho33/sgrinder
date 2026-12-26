@@ -1,3 +1,4 @@
+import { tx } from '@/shared/i18n'
 import type { KpiDelta } from '../model/compare'
 import { KPI_DEFS } from '../model/compare'
 import { fmtCompact, fmtMs } from '@/shared/lib'
@@ -7,7 +8,7 @@ const fmt = (key: KpiDelta['key'], v: number) => {
   return unit === 'ms' ? fmtMs(v) : unit === 'pct' ? `${v.toFixed(2)}%` : fmtCompact(v)
 }
 
-const ARROW = { better: '▲ 좋아짐', worse: '▼ 나빠짐', same: '= 비슷' } as const
+const ARROW = { better: tx('testRun.better'), worse: tx('testRun.worse'), same: tx('testRun.same') } as const
 
 /** 기준 실행 대비 핵심 수치 변화. 색만이 아니라 글자로도 좋아짐/나빠짐을 씁니다. */
 export function CompareTable({ deltas, baseLabel, curLabel }: { deltas: KpiDelta[]; baseLabel: string; curLabel: string }) {
@@ -16,11 +17,11 @@ export function CompareTable({ deltas, baseLabel, curLabel }: { deltas: KpiDelta
       <table className="table compare-table">
         <thead>
           <tr>
-            <th>지표</th>
+            <th>{tx('common.metric')}</th>
             <th className="num">{baseLabel}</th>
             <th className="num">{curLabel}</th>
-            <th className="num">변화</th>
-            <th>판단</th>
+            <th className="num">{tx('testRun.change')}</th>
+            <th>{tx('testRun.verdict')}</th>
           </tr>
         </thead>
         <tbody>

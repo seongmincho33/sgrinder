@@ -1,12 +1,13 @@
+import { serverText, tx } from '@/shared/i18n'
 import { Markdown } from '@/shared/ui'
 import { TOOL_LABELS, type ChatItem } from '../model/history'
 
 const STATUS: Record<string, string> = {
-  running: '실행 중…',
-  ok: '완료',
-  error: '실패',
-  rejected: '거부됨',
-  waiting: '승인 대기',
+  running: tx('assistantChat.running'),
+  ok: tx('assistantChat.done'),
+  error: tx('common.failed'),
+  rejected: tx('assistantChat.declined'),
+  waiting: tx('assistantChat.waitingForApproval'),
 }
 
 function inputSummary(name: string, input: unknown): string | null {
@@ -25,7 +26,7 @@ export function ChatItems({ items }: { items: ChatItem[] }) {
           case 'user':
             return (
               <div key={i} className="chat-msg chat-msg--user">
-                {it.page && <div className="chat-msg__page">{it.page} 화면에서</div>}
+                {it.page && <div className="chat-msg__page">{tx('assistantChat.fromThePage', { page: it.page })}</div>}
                 <div className="chat-msg__bubble">{it.text}</div>
               </div>
             )
@@ -38,7 +39,7 @@ export function ChatItems({ items }: { items: ChatItem[] }) {
           case 'thinking':
             return (
               <details key={i} className="chat-thinking">
-                <summary>생각 과정</summary>
+                <summary>{tx('assistantChat.thinking')}</summary>
                 <div>{it.text}</div>
               </details>
             )
@@ -50,14 +51,14 @@ export function ChatItems({ items }: { items: ChatItem[] }) {
                 <span className="chat-tool__name">{TOOL_LABELS[it.name] ?? it.name}</span>
                 {detail && <code className="chat-tool__arg">{detail}</code>}
                 <span className="chat-tool__status">{STATUS[it.status]}</span>
-                {it.summary && <div className="chat-tool__summary">{it.summary}</div>}
+                {it.summary && <div className="chat-tool__summary">{serverText(it.summary)}</div>}
               </div>
             )
           }
           case 'notice':
             return (
               <div key={i} className="chat-notice">
-                {it.text}
+                {serverText(it.text)}
               </div>
             )
         }

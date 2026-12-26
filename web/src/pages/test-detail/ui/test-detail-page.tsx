@@ -6,6 +6,7 @@ import { StopTestButton } from '@/features/stop-test'
 import { ExportButtons } from '@/features/export-report'
 import { LiveDashboard } from '@/widgets/live-dashboard'
 import { ReportView } from '@/widgets/report-view'
+import { tx } from '@/shared/i18n'
 import { Alert, Card, CodeEditor, Empty, Tabs } from '@/shared/ui'
 import { FailurePanel, ReadyPanel, ScheduledPanel } from './state-panels'
 import './test-detail.css'
@@ -27,7 +28,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
   if (!test) {
     return (
       <main className="page">
-        {live.connection === 'closed' ? <Alert tone="critical">테스트 {id} 를 찾을 수 없습니다.</Alert> : <Empty>불러오는 중…</Empty>}
+        {live.connection === 'closed' ? <Alert tone="critical">{tx('common.cantFindTest', { id })}</Alert> : <Empty>{tx('common.loading')}</Empty>}
       </main>
     )
   }
@@ -40,7 +41,7 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       <div className="page__head">
         <div style={{ minWidth: 0 }}>
           <div className="page__crumb">
-            <Link to="/tests">테스트</Link> / {test.id}
+            <Link to="/tests">{tx('common.tests')}</Link> / {test.id}
           </div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             {test.name} <StatusBadge status={status} />
@@ -60,13 +61,9 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
           {status === 'scheduled' && <StopTestButton id={test.id} scheduled />}
           {report && <ExportButtons test={full} />}
           {status === 'ready' ? (
-            <Link to={`/tests/${test.id}/edit`} className="btn">
-              설정 편집
-            </Link>
+            <Link to={`/tests/${test.id}/edit`} className="btn">{tx('common.editSettings')}</Link>
           ) : (
-            <Link to={`/tests/new?from=${test.id}`} className="btn">
-              복제해서 새 테스트
-            </Link>
+            <Link to={`/tests/new?from=${test.id}`} className="btn">{tx('testDetail.cloneAsNewTest')}</Link>
           )}
         </div>
       </div>
@@ -77,30 +74,30 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
         items={[
           {
             value: 'result',
-            label: report ? '리포트' : isActive(status) ? '실시간' : status === 'scheduled' || status === 'ready' ? '개요' : '결과',
+            label: report ? tx('testDetail.report') : isActive(status) ? tx('testDetail.live') : status === 'scheduled' || status === 'ready' ? tx('testDetail.overview') : tx('testDetail.results'),
           },
-          { value: 'config', label: '설정' },
-          { value: 'logs', label: `로그 (${live.logs.length})` },
-          { value: 'script', label: '스크립트' },
+          { value: 'config', label: tx('common.settings') },
+          { value: 'logs', label: tx('testDetail.logN', { n: live.logs.length }) },
+          { value: 'script', label: tx('common.script') },
         ]}
       />
 
       {tab === 'config' ? (
-        <Card title="테스트 설정">
+        <Card title={tx('testDetail.testSettings')}>
           <ConfigSummary config={test.config} revision={test.script_revision} />
         </Card>
       ) : tab === 'logs' ? (
-        <Card title="진행 로그" sub="컨트롤러와 에이전트 메시지">
+        <Card title={tx('common.progressLog')} sub={tx('testDetail.messagesFromTheControllerAnd')}>
           <LogList logs={live.logs} follow={isActive(status)} />
         </Card>
       ) : tab === 'script' ? (
-        <Card title={`${test.config.script_path} @r${test.script_revision}`} sub="이 테스트에 쓴 리비전">
+        <Card title={`${test.config.script_path} @r${test.script_revision}`} sub={tx('testDetail.theRevisionThisTestUsed')}>
           <CodeEditor value={test.script} onChange={() => {}} readOnly height="65vh" />
         </Card>
       ) : status === 'failed' ? (
         <FailurePanel test={test} error={live.error ?? test.error} />
       ) : status === 'canceled' ? (
-        <Alert>예약이 취소되었습니다. 같은 설정으로 다시 하려면 오른쪽 위 "복제해서 새 테스트"를 누르세요.</Alert>
+        <Alert>{tx('testDetail.theScheduleWasCanceledTo')}</Alert>
       ) : status === 'ready' ? (
         <ReadyPanel test={test} onStarted={onStarted} />
       ) : status === 'scheduled' ? (

@@ -182,7 +182,7 @@ impl Mcp {
             let tmp = f.with_extension("json.tmp");
             std::fs::write(&tmp, bytes)
                 .and_then(|_| std::fs::rename(&tmp, f))
-                .map_err(|e| format!("MCP 설정을 저장하지 못했습니다: {e}"))?;
+                .map_err(|e| format!("Couldn't save the MCP settings: {e}"))?;
         }
         Ok(())
     }
@@ -224,12 +224,12 @@ impl Mcp {
     fn check_token(&self, presented: Option<&str>) -> Result<(), &'static str> {
         let st = self.lock();
         let Some(hash) = &st.saved.token_sha256 else {
-            return Err("MCP 가 꺼져 있습니다. sgrinder 설정 화면에서 API 토큰을 발급하세요");
+            return Err("MCP is off. Create an API token on the sgrinder settings page");
         };
         match presented {
             Some(t) if same(&sha256_hex(t.trim()), hash) => Ok(()),
-            Some(_) => Err("API 토큰이 맞지 않습니다"),
-            None => Err("Authorization: Bearer <API 토큰> 헤더가 필요합니다"),
+            Some(_) => Err("The API token is not valid"),
+            None => Err("An Authorization: Bearer <API token> header is required"),
         }
     }
 
@@ -321,7 +321,7 @@ async fn decide(
     if site != "same-origin" {
         return api_error(
             StatusCode::FORBIDDEN,
-            "승인은 sgrinder 웹 화면에서만 할 수 있습니다",
+            "Approval is only possible in the sgrinder web UI",
         );
     }
     let (tool, input, changed) = {
@@ -329,11 +329,14 @@ async fn decide(
         let Some(a) = st.approvals.iter_mut().find(|a| a.id == id) else {
             return api_error(
                 StatusCode::NOT_FOUND,
-                "승인 요청이 없습니다 (만료되었을 수 있어요)",
+                "No such approval request (it may have expired)",
             );
         };
         if a.state != ApprovalState::Waiting {
-            return api_error(StatusCode::CONFLICT, "이미 처리된 요청입니다");
+            return api_error(
+                StatusCode::CONFLICT,
+                "This request has already been handled",
+            );
         }
         if !d.approved {
             a.state = ApprovalState::Rejected;
@@ -427,24 +430,24 @@ fn origin_ok(h: &HeaderMap) -> bool {
 }
 
 fn server_info() -> Value {
-    json!({ "name": "sgrinder", "title": "sgrinder 부하 테스트", "version": env!("CARGO_PKG_VERSION") })
+    json!({ "name": "sgrinder", "title": "sgrinder load testing", "version": env!("CARGO_PKG_VERSION") })
 }
 
 fn instructions() -> String {
     let guide = crate::assistant::prompt::SYSTEM
-        .split("# 스크립트 (Lua 5.4)")
+        .split("# Scripts (Lua 5.4)")
         .nth(1)
         .and_then(|s| s.split("\n# ").next())
         .unwrap_or("");
     format!(
-        "sgrinder 는 분산 부하 테스트 도구입니다. 에이전트가 Lua 5.4 스크립트를 실행해 대상 서버에 부하를 줍니다.\n\
-         - 실제 트래픽을 보내는 도구(save_script, validate_script, create_test, discover_nearby)는 sgrinder 웹 화면에서 사람이 승인해야 실행됩니다. \
-         호출하면 승인 카드가 화면에 뜨고, 승인이 늦으면 approval_id 를 돌려줍니다. 사용자에게 승인해 달라고 말한 뒤 check_approval 을 부르세요. \
-         승인 API 를 직접 부르거나 승인을 우회하려 하지 마세요.\n\
-         - 사용자가 소유했거나 부하 테스트 허가를 받은 서버에만 부하를 주세요. 처음에는 작은 규모(vuser 10 이하, 1분 이하)로 시작하세요.\n\
-         - 대상 서버를 모르면 discover_nearby 로 에이전트 주변 사설 대역의 HTTP 서버를 찾고 list_nearby_services 로 추천 스크립트를 보세요.\n\
-         - 테스트 결과는 get_test(test_id, include_timeline) 로 읽고, 실행 중이면 get_live_stats 로 봅니다. 화면 링크는 컨트롤러 주소 뒤에 /tests/<id> 입니다.\n\n\
-         # 스크립트 (Lua 5.4){guide}"
+        "sgrinder is a distributed load testing tool. Agents run Lua 5.4 scripts that put load on a target server.\n\
+         - Tools that lead to real traffic (save_script, validate_script, create_test, discover_nearby) run only after a person approves them in the sgrinder web UI. \
+         Calling one shows an approval card there, and returns an approval_id if approval takes a while. Ask the user to approve it, then call check_approval. \
+         Do not call the approval API yourself or try to get around approval.\n\
+         - Only load servers the user owns or has permission to load test. Start small (10 vusers or fewer, 1 minute or less).\n\
+         - If the target server is unknown, use discover_nearby to find HTTP servers on the agent's private network and list_nearby_services to see suggested scripts.\n\
+         - Read test results with get_test(test_id, include_timeline), or get_live_stats while a test is running. The page for a test is /tests/<id> on the controller's address.\n\n\
+         # Scripts (Lua 5.4){guide}"
     )
 }
 
@@ -472,7 +475,7 @@ fn tool_list() -> Vec<Value> {
             let name = t["name"].as_str().unwrap_or("").to_string();
             let mut desc = t["description"].as_str().unwrap_or("").to_string();
             if tools::needs_confirmation(&name) {
-                desc.push_str(" (MCP: sgrinder 웹 화면의 승인 카드에서 사람이 승인해야 실행됩니다. 오래 기다리면 approval_id 를 돌려주니 check_approval 로 결과를 받으세요)");
+                desc.push_str(" (MCP: runs only after a person approves the card in the sgrinder web UI. If that takes a while an approval_id is returned; get the result with check_approval)");
             }
             json!({
                 "name": name,
@@ -489,7 +492,7 @@ fn tool_list() -> Vec<Value> {
         .collect();
     out.push(json!({
         "name": "check_approval",
-        "description": "승인을 기다리던 작업(save_script, validate_script, create_test, discover_nearby)의 결과를 받습니다. 아직 승인되지 않았으면 최대 45초 기다린 뒤 다시 '대기 중'을 돌려줍니다. 거부되거나 15분이 지나면 실행되지 않습니다.",
+        "description": "Gets the result of an action that was waiting for approval (save_script, validate_script, create_test, discover_nearby). If it isn't approved yet, waits up to 45 seconds and then reports that it is still pending. The action does not run if it is declined or 15 minutes pass.",
         "inputSchema": {
             "type": "object",
             "properties": { "approval_id": { "type": "string" } },
@@ -512,7 +515,7 @@ fn text_result(v: &Value, is_error: bool) -> Value {
             cut -= 1;
         }
         s.truncate(cut);
-        s.push_str("\n…(잘림)");
+        s.push_str("\n…(truncated)");
     }
     json!({ "content": [{ "type": "text", "text": s }], "isError": is_error })
 }
@@ -525,7 +528,7 @@ async fn await_approval(app: &App, id: &str) -> Value {
             let st = app.mcp.lock();
             let Some(a) = st.approvals.iter().find(|a| a.id == id) else {
                 return text_result(
-                    &json!("승인 요청이 없습니다 (만료되었거나 잘못된 approval_id)"),
+                    &json!("No such approval request (expired, or the approval_id is wrong)"),
                     true,
                 );
             };
@@ -538,10 +541,10 @@ async fn await_approval(app: &App, id: &str) -> Value {
             ApprovalState::Done(Ok(v)) => return text_result(&v, false),
             ApprovalState::Done(Err(e)) => return text_result(&json!(e), true),
             ApprovalState::Rejected => {
-                return text_result(&json!("사용자가 sgrinder 화면에서 이 작업을 거부했습니다. 실행되지 않았습니다. 이유를 묻고, 같은 요청을 바로 다시 보내지 마세요"), true)
+                return text_result(&json!("The user declined this action in sgrinder, so it did not run. Ask why, and do not send the same request again right away"), true)
             }
             ApprovalState::Expired => {
-                return text_result(&json!("승인 시간이 지나 취소되었습니다. 실행되지 않았습니다"), true)
+                return text_result(&json!("The approval request timed out and was canceled. The action did not run"), true)
             }
             ApprovalState::Waiting | ApprovalState::Running => {}
         }
@@ -564,9 +567,9 @@ async fn await_approval(app: &App, id: &str) -> Value {
                     "status": if running { "running" } else { "waiting_for_approval" },
                     "approval_id": id,
                     "message": if running {
-                        format!("승인되어 실행 중입니다: {title}. check_approval 로 결과를 받으세요")
+                        format!("Approved and running: {title}. Get the result with check_approval")
                     } else {
-                        format!("sgrinder 웹 화면에 승인 카드가 떠 있습니다: {title}. 사용자에게 화면에서 승인해 달라고 말한 뒤 check_approval(approval_id) 을 부르세요. 15분 안에 승인하지 않으면 취소됩니다")
+                        format!("An approval card is showing in the sgrinder web UI: {title}. Ask the user to approve it there, then call check_approval(approval_id). It is canceled if not approved within 15 minutes")
                     },
                 }),
                 false,
@@ -578,7 +581,7 @@ async fn await_approval(app: &App, id: &str) -> Value {
 async fn call_tool(app: &Arc<App>, name: &str, args: Value, client: &str) -> Value {
     if name == "check_approval" {
         let Some(id) = args.get("approval_id").and_then(|v| v.as_str()) else {
-            return text_result(&json!("approval_id 가 필요합니다"), true);
+            return text_result(&json!("approval_id is required"), true);
         };
         return await_approval(app, id).await;
     }
@@ -586,7 +589,7 @@ async fn call_tool(app: &Arc<App>, name: &str, args: Value, client: &str) -> Val
         .as_array()
         .is_some_and(|a| a.iter().any(|t| t["name"] == name));
     if !known {
-        return text_result(&json!(format!("알 수 없는 도구: {name}")), true);
+        return text_result(&json!(format!("Unknown tool: {name}")), true);
     }
     if !tools::needs_confirmation(name) {
         return match tools::run(app, name, &args).await {
@@ -605,7 +608,7 @@ async fn call_tool(app: &Arc<App>, name: &str, args: Value, client: &str) -> Val
     };
     item.warnings.insert(
         0,
-        format!("외부 AI 클라이언트({client})가 MCP 로 요청했습니다"),
+        format!("Requested over MCP by an external AI client ({client})"),
     );
     app.mcp.lock().approvals.push(Approval {
         id: id.clone(),
@@ -731,7 +734,7 @@ async fn mcp_post(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) 
         }
         client = meta["io.modelcontextprotocol/clientInfo"]["name"]
             .as_str()
-            .unwrap_or("MCP 클라이언트")
+            .unwrap_or("MCP client")
             .chars()
             .take(60)
             .collect();
@@ -763,7 +766,7 @@ async fn mcp_post(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) 
             .or(from_session)
             .as_deref()
             .or_else(|| header_str(&headers, "user-agent"))
-            .unwrap_or("MCP 클라이언트")
+            .unwrap_or("MCP client")
             .chars()
             .take(60)
             .collect();

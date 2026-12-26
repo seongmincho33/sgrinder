@@ -1,0 +1,6 @@
+.lang-menu { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 8px; border-radius: 8px; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.lang-menu:hover { background: var(--surface-2); color: var(--text-1); }
+.lang-menu:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 글자 위에 투명하게 얹어서 클릭·키보드·화면 낭독기를 모두 브라우저 기본 동작에 맡김 */
+.lang-menu__select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 14px; }
+.lang-menu__select option { color: var(--text-1); background: var(--surface-1); }

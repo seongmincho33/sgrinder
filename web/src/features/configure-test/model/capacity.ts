@@ -1,5 +1,6 @@
 import type { Agent, Report, TestConfig } from '@/shared/api'
 import { agentSaturation, iterationSecs } from '@/entities/test-run'
+import { tx } from '@/shared/i18n'
 import { fmtBytes, fmtInt } from '@/shared/lib'
 
 /** 엔진 실측: vuser 1만 명에 약 840MB → vuser 하나에 약 0.1MB, 프로세스 기본 60MB */
@@ -37,7 +38,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
     if (needMb > freeMb * 0.8) {
       out.push({
         tone: 'critical',
-        text: `${a.name}: vuser ${fmtInt(c.vusers_per_agent)}명에 메모리 약 ${fmtBytes(needMb * 1024 ** 2)}가 필요한데 남은 메모리는 ${fmtBytes(freeMb * 1024 ** 2)}입니다. 에이전트를 늘리고 에이전트당 vuser 를 줄이세요.`,
+        text: tx('configureTest.vusersNeedAboutOfMemory', { name: a.name, vusers: fmtInt(c.vusers_per_agent), need: fmtBytes(needMb * 1024 ** 2), free: fmtBytes(freeMb * 1024 ** 2) }),
       })
       break
     }
@@ -48,7 +49,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
   if (busy.length)
     out.push({
       tone: 'warning',
-      text: `${busy.map((a) => `${a.name} CPU ${Math.round(a.cpu_pct)}%`).join(', ')}: 테스트 전부터 바쁩니다. 다른 작업이 끝난 뒤 실행해야 측정이 정확합니다.`,
+      text: tx('configureTest.alreadyBusyBeforeTheTest', { list: busy.map((a) => `${a.name} CPU ${Math.round(a.cpu_pct)}%`).join(', ') }),
     })
 
   // 도착률: 에이전트 한 대가 감당할 초당 반복
@@ -57,7 +58,7 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
     if (perAgent > RATE_PER_AGENT_LIMIT)
       out.push({
         tone: 'warning',
-        text: `에이전트 한 대가 초당 ${fmtInt(perAgent)}번 반복을 시작해야 합니다. 요청이 가벼워도 CPU 가 먼저 한계에 닿기 쉬우니 에이전트를 ${Math.ceil(c.rate / RATE_PER_AGENT_LIMIT)}대 이상으로 늘리세요.`,
+        text: tx('configureTest.eachAgentHasToStart', { rate: fmtInt(perAgent), agents: Math.ceil(c.rate / RATE_PER_AGENT_LIMIT) }),
       })
     const pool = c.agents * c.vusers_per_agent
     const it = prev ? iterationSecs(prev.report) : null
@@ -67,17 +68,17 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
       if (pool < need)
         out.push({
           tone: 'critical',
-          text: `직전 실행 기준 반복 한 번에 ${it.toFixed(2)}초 걸렸습니다. 초당 ${fmtInt(c.rate)}번이면 vuser 가 동시에 약 ${fmtInt(need)}명 필요한데 지금은 ${fmtInt(pool)}명이라 목표의 일부만 나갑니다. 전체 ${fmtInt(recommend)}명 정도로 늘리세요.`,
+          text: tx('configureTest.inTheLastRunOne', { secs: it.toFixed(2), rate: fmtInt(c.rate), need: fmtInt(need), pool: fmtInt(pool), recommend: fmtInt(recommend) }),
         })
       else if (pool < recommend)
         out.push({
           tone: 'info',
-          text: `직전 실행 기준 필요한 vuser 는 약 ${fmtInt(need)}명입니다. 서버가 느려질 때를 대비해 ${fmtInt(recommend)}명 정도면 여유가 있습니다.`,
+          text: tx('configureTest.basedOnTheLastRun', { need: fmtInt(need), recommend: fmtInt(recommend) }),
         })
     } else {
       out.push({
         tone: 'info',
-        text: `필요한 vuser ≈ 초당 반복 × 반복 한 번 걸리는 시간(초). 반복이 0.5초면 초당 ${fmtInt(c.rate)}번에 약 ${fmtInt(Math.ceil(c.rate * 0.5))}명입니다. 모자라면 리포트에 "놓친 반복"으로 나옵니다.`,
+        text: tx('configureTest.vusersNeededIterationsPerSecond', { rate: fmtInt(c.rate), vusers: fmtInt(Math.ceil(c.rate * 0.5)) }),
       })
     }
   }
@@ -91,12 +92,12 @@ export function capacityWarnings(c: TestConfig, agents: Agent[] | undefined, pre
       if (sameScale)
         out.push({
           tone: 'warning',
-          text: `지난 실행 "${prev.name}"에서 에이전트 CPU 가 ${Math.round(peak)}%까지 올라 측정이 왜곡됐을 수 있습니다. 에이전트를 ${Math.ceil((c.agents * peak) / 70)}대 이상으로 늘리는 것을 권합니다.`,
+          text: tx('configureTest.inTheLastRunAgent', { name: prev.name, peak: Math.round(peak), agents: Math.ceil((c.agents * peak) / 70) }),
         })
     }
   }
 
   if (c.vusers_per_agent > 20_000)
-    out.push({ tone: 'warning', text: `에이전트당 vuser ${fmtInt(c.vusers_per_agent)}명은 많습니다. 에이전트를 늘려 나누면 한 대가 포화될 위험이 줄어듭니다.` })
+    out.push({ tone: 'warning', text: tx('configureTest.vusersPerAgentIsA', { n: fmtInt(c.vusers_per_agent) }) })
   return out
 }

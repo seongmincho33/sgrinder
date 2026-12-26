@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Button, Card, Field, Labeled } from '@/shared/ui'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
@@ -17,17 +18,15 @@ function PairsEditor({ label, value, onChange }: { label: string; value: Pairs; 
       <span className="field__label">{label}</span>
       {value.map(([k, v], i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>
-          <input className="input" style={{ flex: 1 }} placeholder="이름" aria-label={`${label} 이름`} value={k} onChange={(e) => onChange(value.map((p, j) => (j === i ? [e.target.value, p[1]] : p)))} />
-          <input className="input" style={{ flex: 2 }} placeholder="값" aria-label={`${label} 값`} value={v} onChange={(e) => onChange(value.map((p, j) => (j === i ? [p[0], e.target.value] : p)))} />
-          <Button variant="ghost" aria-label="삭제" onClick={() => onChange(value.filter((_, j) => j !== i))}>
+          <input className="input" style={{ flex: 1 }} placeholder={tx('common.name')} aria-label={tx('createScript.labelName', { label })} value={k} onChange={(e) => onChange(value.map((p, j) => (j === i ? [e.target.value, p[1]] : p)))} />
+          <input className="input" style={{ flex: 2 }} placeholder={tx('createScript.value')} aria-label={tx('createScript.labelValue', { label })} value={v} onChange={(e) => onChange(value.map((p, j) => (j === i ? [p[0], e.target.value] : p)))} />
+          <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onChange(value.filter((_, j) => j !== i))}>
             ✕
           </Button>
         </div>
       ))}
       <div>
-        <Button size="sm" onClick={() => onChange([...value, ['', '']])}>
-          + 추가
-        </Button>
+        <Button size="sm" onClick={() => onChange([...value, ['', '']])}>{tx('createScript.add')}</Button>
       </div>
     </div>
   )
@@ -59,7 +58,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
   const [think, setThink] = useState(true)
   const qc = useQueryClient()
   const save = useMutation({
-    mutationFn: (v: { path: string; content: string }) => api.saveScript(v.path, v.content, '새 스크립트'),
+    mutationFn: (v: { path: string; content: string }) => api.saveScript(v.path, v.content, tx('common.newScript')),
     onSuccess: () => qc.invalidateQueries({ queryKey: scriptKeys.all }),
   })
   const hostList = har ? safe(() => harHosts(har.text)) : null
@@ -86,25 +85,25 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
     if (!name) setName(f.name.replace(/\.har$/i, '').replace(/[^\w-]+/g, '-'))
   }
   return (
-    <Card title="새 스크립트" sub={`저장 위치: ${folder || '/'}`}>
+    <Card title={tx('common.newScript')} sub={tx('createScript.locationFolder', { folder: folder || '/' })}>
       <div style={{ display: 'grid', gap: 14 }}>
-        <div className="toolbar" role="tablist" aria-label="어디서 시작할까요">
+        <div className="toolbar" role="tablist" aria-label={tx('createScript.whereToStart')}>
           {([
-            ['url', 'URL 하나로'],
-            ['curl', 'curl 붙여넣기'],
-            ['har', 'HAR 파일 (브라우저 녹화)'],
+            ['url', tx('createScript.fromOneUrl')],
+            ['curl', tx('createScript.pasteCurl')],
+            ['har', tx('createScript.harFileBrowserRecording')],
           ] as const).map(([m, label]) => (
             <button key={m} type="button" role="tab" className="chip" aria-selected={mode === m} aria-pressed={mode === m} onClick={() => setMode(m)}>
               {label}
             </button>
           ))}
         </div>
-        <Field label="파일 이름" value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || 'checkout'} suffix={<span className="card__sub">.lua</span>} hint={!name.trim() && suggested ? `비워 두면 ${suggested}.lua 로 저장합니다` : undefined} autoFocus />
+        <Field label={tx('createScript.fileName')} value={name} onChange={(e) => setName(e.target.value)} placeholder={suggested || 'checkout'} suffix={<span className="card__sub">.lua</span>} hint={!name.trim() && suggested ? tx('createScript.leaveEmptyToSaveAs', { name: suggested }) : undefined} autoFocus />
 
         {mode === 'curl' && (
           <Labeled
-            label="curl 명령"
-            hint="브라우저 개발자도구 → 네트워크 → 요청 우클릭 → Copy → Copy as cURL (bash). 여러 개를 이어 붙이면 순서대로 보냅니다."
+            label={tx('createScript.curlCommand')}
+            hint={tx('createScript.browserDeveloperToolsNetworkRight')}
             error={imported.error}
           >
             <textarea
@@ -120,14 +119,14 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
 
         {mode === 'har' && (
           <div style={{ display: 'grid', gap: 10 }}>
-            <Labeled label="HAR 파일" hint="개발자도구 → 네트워크 → 시나리오대로 클릭 → 목록 우클릭 → Save all as HAR. 파일은 이 브라우저에서만 읽고 서버로 보내지 않습니다.">
+            <Labeled label={tx('createScript.harFile')} hint={tx('createScript.developerToolsNetworkClickThrough')}>
               <input className="input" type="file" accept=".har,application/json" onChange={(e) => loadHar(e.target.files?.[0])} />
             </Labeled>
             {hostList && 'error' in hostList ? (
               <Alert tone="critical">{hostList.error}</Alert>
             ) : hostList && hostList.length > 0 ? (
               <fieldset className="fieldset">
-                <legend className="field__label">테스트할 서버</legend>
+                <legend className="field__label">{tx('createScript.serverToTest')}</legend>
                 <div className="toolbar">
                   {hostList.map((h) => (
                     <label key={h.host} className="checkbox">
@@ -136,19 +135,13 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
                         checked={hosts.includes(h.host)}
                         onChange={(e) => setHosts(e.target.checked ? [...hosts, h.host] : hosts.filter((x) => x !== h.host))}
                       />
-                      {h.host} <span className="card__sub">{h.count}개</span>
+                      {h.host} <span className="card__sub">{tx('common.n', { n: h.count })}</span>
                     </label>
                   ))}
                 </div>
                 <div className="toolbar" style={{ marginTop: 8 }}>
-                  <label className="checkbox">
-                    <input type="checkbox" checked={skipStatic} onChange={(e) => setSkipStatic(e.target.checked)} />
-                    이미지·CSS·JS·폰트 빼기
-                  </label>
-                  <label className="checkbox">
-                    <input type="checkbox" checked={think} onChange={(e) => setThink(e.target.checked)} />
-                    사용자가 머문 시간을 sleep 으로 남기기
-                  </label>
+                  <label className="checkbox">{tr('createScript.leaveOutImagesCssJs', { input: <input type="checkbox" checked={skipStatic} onChange={(e) => setSkipStatic(e.target.checked)} /> })}</label>
+                  <label className="checkbox">{tr('createScript.keepTheTimeTheUser', { input: <input type="checkbox" checked={think} onChange={(e) => setThink(e.target.checked)} /> })}</label>
                 </div>
               </fieldset>
             ) : null}
@@ -158,16 +151,16 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
 
         {mode !== 'url' && imported.result && (
           <div className="import-preview">
-            <span className="field__label">만들 요청 {imported.result.requests.length}개</span>
+            <span className="field__label">{tx('createScript.requestsToCreate', { n: imported.result.requests.length })}</span>
             <ol>
               {imported.result.requests.slice(0, 30).map((r, i) => (
                 <li key={i}>
-                  {r.thinkSecs ? <span className="card__sub">{r.thinkSecs}초 쉬고 · </span> : null}
+                  {r.thinkSecs ? <span className="card__sub">{tx('createScript.waitS', { secs: r.thinkSecs })}</span> : null}
                   <code>{requestName(r.method, r.url)}</code>
                 </li>
               ))}
             </ol>
-            {imported.result.requests.length > 30 && <p className="card__sub">… 외 {imported.result.requests.length - 30}개</p>}
+            {imported.result.requests.length > 30 && <p className="card__sub">{tx('createScript.andMore', { n: imported.result.requests.length - 30 })}</p>}
             {imported.result.notes.map((n) => (
               <p key={n} className="field__hint" style={{ margin: 0 }}>{n}</p>
             ))}
@@ -177,7 +170,7 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
         {mode === 'url' && (
         <>
         <div className="form-grid">
-          <Labeled label="메서드">
+          <Labeled label={tx('createScript.method')}>
             <select className="input" value={t.method} onChange={(e) => setT({ ...t, method: e.target.value as ScriptTemplateInput['method'] })}>
               {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => (
                 <option key={m}>{m}</option>
@@ -185,14 +178,14 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
             </select>
           </Labeled>
         </div>
-        <Field label="테스트할 URL" value={t.url} onChange={(e) => setT({ ...t, url: e.target.value })} placeholder="https://api.example.com/orders" />
+        <Field label={tx('createScript.urlToTest')} value={t.url} onChange={(e) => setT({ ...t, url: e.target.value })} placeholder="https://api.example.com/orders" />
         <details className="advanced">
-          <summary>헤더, 쿠키, 파라미터, 본문</summary>
+          <summary>{tx('createScript.headersCookiesParametersBody')}</summary>
           <div style={{ display: 'grid', gap: 14 }}>
-            <PairsEditor label="헤더" value={t.headers} onChange={(headers) => setT({ ...t, headers })} />
-            <PairsEditor label="쿠키" value={t.cookies} onChange={(cookies) => setT({ ...t, cookies })} />
-            <PairsEditor label="쿼리 파라미터" value={t.params} onChange={(params) => setT({ ...t, params })} />
-            <Labeled label="요청 본문">
+            <PairsEditor label={tx('createScript.header')} value={t.headers} onChange={(headers) => setT({ ...t, headers })} />
+            <PairsEditor label={tx('createScript.cookie')} value={t.cookies} onChange={(cookies) => setT({ ...t, cookies })} />
+            <PairsEditor label={tx('createScript.queryParameter')} value={t.params} onChange={(params) => setT({ ...t, params })} />
+            <Labeled label={tx('createScript.requestBody')}>
               <textarea className="input" rows={4} value={t.body} onChange={(e) => setT({ ...t, body: e.target.value })} placeholder='{"id": 1}' />
             </Labeled>
           </div>
@@ -201,12 +194,8 @@ export function CreateScriptForm({ folder, onCreated, onCancel }: { folder: stri
         )}
         {save.error && <Alert tone="critical">{save.error.message}</Alert>}
         <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
-          <Button variant="ghost" onClick={onCancel}>
-            취소
-          </Button>
-          <Button variant="primary" disabled={!file || !content || save.isPending} onClick={submit}>
-            만들고 편집
-          </Button>
+          <Button variant="ghost" onClick={onCancel}>{tx('common.cancel')}</Button>
+          <Button variant="primary" disabled={!file || !content || save.isPending} onClick={submit}>{tx('createScript.createAndEdit')}</Button>
         </div>
       </div>
     </Card>

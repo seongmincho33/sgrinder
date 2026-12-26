@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ErrorSample } from '@/shared/api'
+import { tr, tx } from '@/shared/i18n'
 import { Button, Term } from '@/shared/ui'
 import { fmtBytes, fmtDateTime, fmtInt, fmtMs } from '@/shared/lib'
 import { groupSamples, prettyBody, toCurl } from '../model/error-samples'
@@ -11,7 +12,7 @@ import { groupSamples, prettyBody, toCurl } from '../model/error-samples'
 export function ErrorSampleList({ samples, empty }: { samples: ErrorSample[]; empty?: string }) {
   const groups = groupSamples(samples)
   const [open, setOpen] = useState<string | null>(null)
-  if (!groups.length) return <p className="card__sub">{empty ?? '실패한 요청이 없습니다.'}</p>
+  if (!groups.length) return <p className="card__sub">{empty ?? tx('common.noFailedRequests')}</p>
   return (
     <ul className="samples">
       {groups.map((g, gi) => {
@@ -27,7 +28,7 @@ export function ErrorSampleList({ samples, empty }: { samples: ErrorSample[]; em
               <span className="samples__caret" aria-hidden>{isOpen ? '▾' : '▸'}</span>
               <strong className="samples__err">{g.error}</strong>
               <span className="mono">{g.name}</span>
-              <span className="samples__n">{fmtInt(g.samples.length)}건 보관</span>
+              <span className="samples__n">{tx('testRun.nKept', { n: fmtInt(g.samples.length) })}</span>
             </button>
             {isOpen && (
               <div className="samples__body">
@@ -61,38 +62,34 @@ function Sample({ s }: { s: ErrorSample }) {
           {s.method} {s.url}
         </span>
         <span className="sample__meta">
-          {s.status ? `HTTP ${s.status}` : '응답 없음'} · {fmtMs(s.duration_ms)} · vuser {s.vu} · {fmtDateTime(s.at_unix_ms)}
+          {s.status ? `HTTP ${s.status}` : tx('common.noResponse')} · {fmtMs(s.duration_ms)} · vuser {s.vu} · {fmtDateTime(s.at_unix_ms)}
         </span>
       </summary>
       {s.detail && <p className="sample__detail">{s.detail}</p>}
       <div className="sample__cols">
         <section>
-          <h4>요청 {s.request_bytes > 0 && <span className="card__sub">{fmtBytes(s.request_bytes)}</span>}</h4>
+          <h4>{tr('testRun.requestSize', { size: s.request_bytes > 0 && <span className="card__sub">{fmtBytes(s.request_bytes)}</span> })}</h4>
           <Headers h={s.request_headers} />
           {s.request_body && <pre className="sample__body">{prettyBody(s.request_body)}</pre>}
         </section>
         <section>
-          <h4>
-            응답 {s.status ? s.status : ''} {s.response_bytes > 0 && <span className="card__sub">{fmtBytes(s.response_bytes)}</span>}
-          </h4>
+          <h4>{tr('testRun.responseStatusSize', { status: s.status ? s.status : '', size: s.response_bytes > 0 && <span className="card__sub">{fmtBytes(s.response_bytes)}</span> })}</h4>
           <Headers h={s.response_headers} />
           {s.response_body ? (
             <pre className="sample__body">{prettyBody(s.response_body)}</pre>
           ) : (
-            <p className="card__sub">본문 없음</p>
+            <p className="card__sub">{tx('testRun.noBody')}</p>
           )}
           {s.response_bytes > s.response_body.length && (
-            <p className="card__sub">앞 {fmtBytes(s.response_body.length)}만 보관했습니다.</p>
+            <p className="card__sub">{tx('testRun.onlyTheFirstWasKept', { size: fmtBytes(s.response_body.length) })}</p>
           )}
         </section>
       </div>
       <div className="toolbar">
         <Button size="sm" onClick={copy}>
-          {copied ? '복사했습니다' : 'curl 명령으로 복사'}
+          {copied ? tx('testRun.copied') : tx('testRun.copyAsCurl')}
         </Button>
-        <span className="card__sub">
-          <Term id="secret">비밀값</Term>과 인증 헤더는 •••• 로 가려져 있습니다
-        </span>
+        <span className="card__sub">{tr('testRun.andAuthHeadersAreMasked', { term: <Term id="secret">{tx('testRun.secrets')}</Term> })}</span>
       </div>
     </details>
   )

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
 import { testKeys } from '@/entities/test-run'
+import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 
 /**
@@ -45,16 +46,16 @@ export function StopTestButton({
         onClick={() => (armed ? (setArmed(false), stop.mutate()) : setArmed(true))}
       >
         {stop.isPending
-          ? '요청 중…'
+          ? tx('stopTest.requesting')
           : armed
             ? scheduled
-              ? '정말 취소'
-              : '한 번 더 누르면 중지'
+              ? tx('stopTest.reallyCancel')
+              : tx('stopTest.clickAgainToStop')
             : scheduled
-              ? '예약 취소'
+              ? tx('stopTest.cancelSchedule')
               : prominent
-                ? '■ 테스트 중지'
-                : '테스트 중지'}
+                ? tx('stopTest.stopTest')
+                : tx('common.stopTest')}
       </Button>
     </span>
   )

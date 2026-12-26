@@ -1,4 +1,5 @@
 import { DEFAULT_SLO, type Slo, type TestRunSummary } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 import { fmtCompact, fmtMs, fmtPct, ratio } from '@/shared/lib'
 
 export interface VerdictInput {
@@ -40,7 +41,7 @@ export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
   if (s.max_error_rate_pct != null) {
     items.push({
       key: 'error-rate',
-      label: '에러율',
+      label: tx('common.errorRate'),
       actual: fmtPct(err),
       target: `≤ ${s.max_error_rate_pct}%`,
       ok: err * 100 <= s.max_error_rate_pct,
@@ -51,13 +52,13 @@ export function computeVerdict(v: VerdictInput, slo: Slo | undefined): Verdict {
     items.push({ key: 'p95', label: 'p95', actual: fmtMs(v.p95_ms), target: `≤ ${fmtMs(s.max_p95_ms)}`, ok: v.p95_ms <= s.max_p95_ms, severity: 'fail' })
   }
   if (s.min_tps != null) {
-    items.push({ key: 'tps', label: '평균 TPS', actual: fmtCompact(v.rps), target: `≥ ${fmtCompact(s.min_tps)}`, ok: v.rps >= s.min_tps, severity: 'fail' })
+    items.push({ key: 'tps', label: tx('testRun.averageTps'), actual: fmtCompact(v.rps), target: `≥ ${fmtCompact(s.min_tps)}`, ok: v.rps >= s.min_tps, severity: 'fail' })
   }
   const checks = v.checkPasses + v.checkFails
   if (checks > 0) {
     items.push({
       key: 'check',
-      label: 'check 통과율',
+      label: tx('testRun.checkPassRate'),
       actual: fmtPct(ratio(v.checkPasses, checks)),
       target: '100%',
       ok: v.checkFails === 0,

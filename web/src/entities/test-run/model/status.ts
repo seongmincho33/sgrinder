@@ -1,13 +1,14 @@
 import type { TestStatus } from '@/shared/api'
+import { tx } from '@/shared/i18n'
 
 export const STATUS_LABEL: Record<TestStatus, string> = {
-  ready: '준비됨',
-  scheduled: '예약됨',
-  queued: '준비 중',
-  running: '실행 중',
-  stopping: '중지하는 중',
-  finished: '완료',
-  stopped: '중지됨',
-  failed: '실패',
-  canceled: '예약 취소',
+  ready: tx('common.ready'),
+  scheduled: tx('testRun.scheduled'),
+  queued: tx('testRun.preparing'),
+  running: tx('common.running'),
+  stopping: tx('testRun.stopping'),
+  finished: tx('testRun.finished'),
+  stopped: tx('testRun.stopped'),
+  failed: tx('common.failed'),
+  canceled: tx('testRun.scheduleCanceled'),
 }

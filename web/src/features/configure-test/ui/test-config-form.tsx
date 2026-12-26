@@ -3,6 +3,7 @@ import type { EnvVar, Slo, TargetHost, TestConfig } from '@/shared/api'
 import { resourcesOf, useScriptFile, useScriptRevisions, useScripts } from '@/entities/script'
 import { useAgents } from '@/entities/agent'
 import { useGlobalEnv } from '@/entities/env'
+import { tr, tx } from '@/shared/i18n'
 import { Button, Card, Checkbox, Field, Labeled, Term } from '@/shared/ui'
 import { fmtBytes, fmtDateTime, fmtInt } from '@/shared/lib'
 import { dataFileRefs, envRefs } from '../model/script-inputs'
@@ -52,7 +53,7 @@ export function TestConfigForm({
 
   return (
     <div className="config-form">
-      <Card title="1. 무엇을 테스트할까요">
+      <Card title={tx('configureTest.whatToTest')}>
         <div style={{ display: 'grid', gap: 14 }}>
           <ScriptPicker c={c} onChange={onChange} error={errors.script} />
           <TargetHosts hosts={c.target_hosts} onChange={(h) => set('target_hosts', h)} error={errors.hosts} />
@@ -60,23 +61,23 @@ export function TestConfigForm({
         </div>
       </Card>
 
-      <Card title="2. 얼마나 많이, 얼마나 오래">
+      <Card title={tx('configureTest.howMuchAndForHow')}>
         <div style={{ display: 'grid', gap: 14 }}>
           <fieldset className="fieldset">
-            <legend className="field__label"><Term id="load-model">부하를 정하는 방법</Term></legend>
+            <legend className="field__label"><Term id="load-model">{tx('configureTest.howToSetTheLoad')}</Term></legend>
             <div className="model-pick">
               <label className={`model-pick__opt${!rate ? ' is-on' : ''}`}>
                 <input type="radio" name="load-model" checked={!rate} onChange={() => setModel('vusers')} />
                 <span>
-                  <strong>동시 사용자 수</strong>
-                  <span>vuser N명이 쉬지 않고 반복. "사용자 1,000명이 동시에 쓰면?"</span>
+                  <strong>{tx('configureTest.concurrentUsers')}</strong>
+                  <span>{tx('configureTest.nVusersIterateWithoutPausing')}</span>
                 </span>
               </label>
               <label className={`model-pick__opt${rate ? ' is-on' : ''}`}>
                 <input type="radio" name="load-model" checked={rate} onChange={() => setModel('rate')} />
                 <span>
-                  <strong>초당 요청 수</strong>
-                  <span>서버가 느려져도 1초에 N번씩 시작. "초당 500건을 버티나?"</span>
+                  <strong>{tx('configureTest.requestsPerSecond')}</strong>
+                  <span>{tx('configureTest.startsNEverySecondEven')}</span>
                 </span>
               </label>
             </div>
@@ -84,40 +85,40 @@ export function TestConfigForm({
           <div className="form-grid">
           {rate && (
               <Field
-                label={<>초당 시작할 <Term id="arrival-rate">반복</Term> (합계)</>}
+                label={<>{tr('configureTest.toStartPerSecondTotal', { term: <Term id="arrival-rate">{tx('configureTest.iterations')}</Term> })}</>}
                 type="number"
                 min={1}
-                suffix="회/초"
+                suffix={tx('configureTest.perSecond')}
                 value={c.rate ?? ''}
                 onChange={(e) => set('rate', e.target.value === '' ? null : Number(e.target.value))}
                 error={errors.rate}
-                hint={`run() 한 번 = 반복 하나. 에이전트마다 초당 ${fmtInt((c.rate ?? 0) / Math.max(1, c.agents))}번`}
+                hint={tx('configureTest.oneRunOneIterationPer', { rate: fmtInt((c.rate ?? 0) / Math.max(1, c.agents)) })}
               />
             )}
             <Field
-              label={<Term id="agent">에이전트</Term>}
+              label={<Term id="agent">{tx('common.agents')}</Term>}
               type="number"
               min={1}
               value={c.agents}
               onChange={(e) => set('agents', int(e.target.value))}
               error={errors.agents}
-              suffix="대"
-              hint={agents.data ? `지금 쓸 수 있는 에이전트 ${free}대` : undefined}
+              suffix={tx('configureTest.agents')}
+              hint={agents.data ? tx('configureTest.agentsAvailableNow', { n: free }) : undefined}
             />
             <Field
-              label={rate ? <>에이전트당 최대 <Term id="vuser">vuser</Term></> : <>에이전트당 <Term id="vuser">vuser</Term></>}
+              label={rate ? <>{tr('configureTest.maximumPerAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</> : <>{tr('configureTest.perAgent', { term: <Term id="vuser">{tx('common.vusers')}</Term> })}</>}
               type="number"
               min={1}
               value={c.vusers_per_agent}
               onChange={(e) => setVusers(int(e.target.value))}
               error={errors.vusers}
-              suffix="명"
-              hint={rate ? `반복을 돌릴 일꾼 수. 전체 ${fmtInt(c.agents * c.vusers_per_agent)}명` : `전체 ${fmtInt(c.agents * c.vusers_per_agent)}명`}
+              suffix={tx('configureTest.vusers')}
+              hint={rate ? tx('configureTest.workersThatRunTheIterations', { n: fmtInt(c.agents * c.vusers_per_agent) }) : tx('configureTest.inTotal', { n: fmtInt(c.agents * c.vusers_per_agent) })}
             />
             {regions.length > 1 && (
-              <Labeled label={<Term id="region">리전</Term>} hint="이 리전의 에이전트만 씀">
+              <Labeled label={<Term id="region">{tx('common.region')}</Term>} hint={tx('configureTest.useOnlyAgentsInThis')}>
                 <select className="input" value={c.region ?? ''} onChange={(e) => set('region', e.target.value || null)}>
-                  <option value="">전체</option>
+                  <option value="">{tx('common.all')}</option>
                   {regions.map((r) => (
                     <option key={r}>{r}</option>
                   ))}
@@ -127,40 +128,34 @@ export function TestConfigForm({
           </div>
 
           <fieldset className="fieldset">
-            <legend className="field__label"><Term id="threshold">종료 조건</Term></legend>
+            <legend className="field__label"><Term id="threshold">{tx('common.stopCondition')}</Term></legend>
             <div className="form-grid">
               <div style={{ display: 'grid', gap: 6 }}>
                 {rate ? (
-                  <span className="field__hint" style={{ margin: 0 }}>정해진 시간 동안 (초당 반복 모델은 시간으로만 끝납니다)</span>
+                  <span className="field__hint" style={{ margin: 0 }}>{tx('configureTest.forASetTimeThe')}</span>
                 ) : (
-                  <label className="checkbox">
-                    <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} />
-                    시간
-                  </label>
+                  <label className="checkbox">{tr('configureTest.inputTime', { input: <input type="radio" name="threshold" checked={c.threshold === 'duration'} onChange={() => set('threshold', 'duration')} /> })}</label>
                 )}
                 <input
                   className="input"
                   value={c.duration}
                   disabled={c.threshold !== 'duration'}
-                  aria-label="테스트 시간"
+                  aria-label={tx('common.testDuration')}
                   aria-invalid={!!errors.duration}
                   onChange={(e) => set('duration', e.target.value)}
-                  placeholder="예: 10m, 1h30m"
+                  placeholder={tx('configureTest.forExample10m1h30m')}
                 />
                 {errors.duration && <span className="field__error">{errors.duration}</span>}
               </div>
               {!rate && <div style={{ display: 'grid', gap: 6 }}>
-                <label className="checkbox">
-                  <input type="radio" name="threshold" checked={c.threshold === 'iterations'} onChange={() => set('threshold', 'iterations')} />
-                  vuser당 반복 횟수
-                </label>
+                <label className="checkbox">{tr('configureTest.iterationsPerVuser', { input: <input type="radio" name="threshold" checked={c.threshold === 'iterations'} onChange={() => set('threshold', 'iterations')} /> })}</label>
                 <input
                   className="input"
                   type="number"
                   min={1}
                   value={c.iterations ?? ''}
                   disabled={c.threshold !== 'iterations'}
-                  aria-label="반복 횟수"
+                  aria-label={tx('common.iterations')}
                   aria-invalid={!!errors.iterations}
                   onChange={(e) => set('iterations', e.target.value === '' ? null : int(e.target.value))}
                 />
@@ -172,33 +167,33 @@ export function TestConfigForm({
           {rate ? (
             <div className="ramp">
               <Checkbox
-                label={<><Term id="ramp-up">램프업</Term>: 초당 반복 수를 0부터 천천히 올리기</>}
+                label={<>{tr('configureTest.raiseTheIterationRateGradually', { term: <Term id="ramp-up">{tx('common.rampUp')}</Term> })}</>}
                 checked={c.ramp_up.enabled}
                 onChange={(v) => setRamp({ enabled: v, initial: 0, step: Math.max(1, c.vusers_per_agent), initial_sleep: '0s' })}
               />
               {c.ramp_up.enabled ? (
                 <Field
-                  label="목표까지 올리는 시간"
+                  label={tx('configureTest.timeToReachTheTarget')}
                   value={c.ramp_up.interval}
                   onChange={(e) => setRamp({ interval: e.target.value })}
                   error={errors.rampInterval}
-                  hint={`${c.ramp_up.interval} 동안 초당 0번에서 ${fmtInt(c.rate ?? 0)}번까지 고르게 올립니다`}
+                  hint={tx('configureTest.risesEvenlyFrom0To', { interval: c.ramp_up.interval, rate: fmtInt(c.rate ?? 0) })}
                 />
               ) : (
-                <p className="field__hint" style={{ margin: 0 }}>끄면 시작하자마자 초당 {fmtInt(c.rate ?? 0)}번으로 보냅니다.</p>
+                <p className="field__hint" style={{ margin: 0 }}>{tx('configureTest.ifOffTheTestStarts', { rate: fmtInt(c.rate ?? 0) })}</p>
               )}
             </div>
           ) : (
           <div className="ramp">
             <Checkbox
-              label={<><Term id="ramp-up">램프업</Term> 사용 (vuser 를 계단처럼 늘리기)</>}
+              label={<>{tr('configureTest.useAddVusersInSteps', { term: <Term id="ramp-up">{tx('common.rampUp')}</Term> })}</>}
               checked={c.ramp_up.enabled}
               onChange={(v) => setRamp({ enabled: v })}
             />
             {c.ramp_up.enabled ? (
               <div className="form-grid">
                 <Field
-                  label="처음 vuser (에이전트당)"
+                  label={tx('configureTest.initialVusersPerAgent')}
                   type="number"
                   min={0}
                   value={c.ramp_up.initial}
@@ -206,30 +201,28 @@ export function TestConfigForm({
                   error={errors.rampInitial}
                 />
                 <Field
-                  label="단계마다 늘릴 vuser"
+                  label={tx('configureTest.vusersToAddPerStep')}
                   type="number"
                   min={1}
                   value={c.ramp_up.step}
                   onChange={(e) => setRamp({ step: int(e.target.value) })}
                   error={errors.rampStep}
                 />
-                <Field label="단계 간격" value={c.ramp_up.interval} onChange={(e) => setRamp({ interval: e.target.value })} error={errors.rampInterval} />
-                <Field label="첫 대기 시간" value={c.ramp_up.initial_sleep} onChange={(e) => setRamp({ initial_sleep: e.target.value })} error={errors.rampSleep} />
+                <Field label={tx('common.stepInterval')} value={c.ramp_up.interval} onChange={(e) => setRamp({ interval: e.target.value })} error={errors.rampInterval} />
+                <Field label={tx('common.initialWait')} value={c.ramp_up.initial_sleep} onChange={(e) => setRamp({ initial_sleep: e.target.value })} error={errors.rampSleep} />
               </div>
             ) : (
-              <p className="field__hint" style={{ margin: 0 }}>
-                끄면 시작하자마자 vuser {fmtInt(c.agents * c.vusers_per_agent)}명이 한꺼번에 요청을 보냅니다.
-              </p>
+              <p className="field__hint" style={{ margin: 0 }}>{tx('configureTest.ifOffAllVusersStart', { n: fmtInt(c.agents * c.vusers_per_agent) })}</p>
             )}
           </div>
           )}
         </div>
       </Card>
 
-      <Card title={<>3. <Term id="slo">목표</Term> (통과 기준)</>} sub="리포트 맨 위에서 이 기준으로 통과·실패를 판정합니다. 비워 두면 판정하지 않습니다.">
+      <Card title={<>{tr('configureTest.termPassCriteria', { term: <Term id="slo">{tx('common.goals2')}</Term> })}</>} sub={tx('configureTest.theTopOfTheReport')}>
         <div className="form-grid">
           <Field
-            label={<><Term id="error-rate">에러율</Term> 최대</>}
+            label={<>{tr('configureTest.maximumTerm', { term: <Term id="error-rate">{tx('configureTest.errorRate')}</Term> })}</>}
             type="number"
             min={0}
             step="0.1"
@@ -239,50 +232,52 @@ export function TestConfigForm({
             error={errors.sloErr}
           />
           <Field
-            label={<><Term id="p95">p95</Term> 응답 시간 최대</>}
+            label={<>{tr('configureTest.maximumResponseTime', { term: <Term id="p95">p95</Term> })}</>}
             type="number"
             min={0}
             suffix="ms"
             value={slo.max_p95_ms ?? ''}
             onChange={(e) => setSlo({ max_p95_ms: num(e.target.value) })}
             error={errors.sloP95}
-            placeholder="예: 300"
+            placeholder={tx('configureTest.forExample300')}
           />
           <Field
-            label={<>평균 <Term id="tps">TPS</Term> 최소</>}
+            label={<>{tr('configureTest.minimumAverage', { term: <Term id="tps">TPS</Term> })}</>}
             type="number"
             min={0}
             value={slo.min_tps ?? ''}
             onChange={(e) => setSlo({ min_tps: num(e.target.value) })}
             error={errors.sloTps}
-            placeholder="예: 1000"
+            placeholder={tx('configureTest.forExample1000')}
           />
         </div>
         <div className="auto-stop">
           <Checkbox
-            label={<>목표를 넘으면 자동으로 중지 <span className="field__hint">(에러율·p95 기준 · <Term id="auto-stop">자동 중지란?</Term>)</span></>}
+            label={<>{tr('configureTest.stopAutomaticallyWhenAGoal', { hint: <span className="field__hint">{tr('configureTest.basedOnErrorRateAnd', { term: <Term id="auto-stop">{tx('configureTest.whatIsAutoStop')}</Term> })}</span> })}</>}
             checked={!!slo.abort_on_breach}
             onChange={(v) => setSlo({ abort_on_breach: v, abort_window_secs: slo.abort_window_secs ?? 10 })}
           />
           {slo.abort_on_breach && (
             <>
               <div className="auto-stop__row">
-                <span>최근</span>
-                <input
-                  className="input"
-                  type="number"
-                  min={3}
-                  max={120}
-                  aria-label="판단 구간(초)"
-                  aria-invalid={!!errors.abortWindow}
-                  value={slo.abort_window_secs ?? 10}
-                  onChange={(e) => setSlo({ abort_window_secs: int(e.target.value) })}
-                />
-                <span>초 동안 목표를 넘으면 멈춥니다.</span>
+                {tr('configureTest.autoStopWindow', {
+                  input: (
+                    <input
+                      className="input"
+                      type="number"
+                      min={3}
+                      max={120}
+                      aria-label={tx('configureTest.evaluationWindowSeconds')}
+                      aria-invalid={!!errors.abortWindow}
+                      value={slo.abort_window_secs ?? 10}
+                      onChange={(e) => setSlo({ abort_window_secs: int(e.target.value) })}
+                    />
+                  ),
+                })}
               </div>
               {errors.abortWindow && <span className="field__error">{errors.abortWindow}</span>}
               {slo.max_error_rate_pct == null && slo.max_p95_ms == null && (
-                <span className="field__error">에러율이나 p95 목표를 하나 이상 넣어야 멈출 수 있습니다.</span>
+                <span className="field__error">{tx('configureTest.setAnErrorRateOr')}</span>
               )}
             </>
           )}
@@ -291,52 +286,50 @@ export function TestConfigForm({
 
       <Card>
         <details className="advanced" open={hasAdvancedError || undefined}>
-          <summary>고급 옵션 (샘플링, 타임아웃, TLS, param …)</summary>
+          <summary>{tx('configureTest.advancedOptionsSamplingTimeoutsTls')}</summary>
             <div className="form-grid">
-              <Labeled label={<Term id="sampling-interval">샘플링 간격</Term>} hint="통계·모니터링 수집 주기" error={errors.sampling}>
+              <Labeled label={<Term id="sampling-interval">{tx('common.samplingInterval')}</Term>} hint={tx('configureTest.howOftenStatsAndMonitoring')} error={errors.sampling}>
                 <select className="input" value={c.sampling_interval} onChange={(e) => set('sampling_interval', Number(e.target.value))}>
                   {SAMPLING.map((s) => (
-                    <option key={s} value={s}>
-                      {s}초
-                    </option>
+                    <option key={s} value={s}>{tx('common.nS', { n: s })}</option>
                   ))}
                 </select>
               </Labeled>
               <Field
-                label={<Term id="ignore-samples">무시할 샘플 수</Term>}
+                label={<Term id="ignore-samples">{tx('configureTest.samplesToIgnore')}</Term>}
                 type="number"
                 min={0}
                 value={c.ignore_samples}
                 onChange={(e) => set('ignore_samples', int(e.target.value))}
-                hint="워밍업 구간을 통계에서 뺌"
+                hint={tx('configureTest.leavesTheWarmUpPeriod')}
                 error={errors.ignore}
               />
-              <Field label={<Term id="timeout">요청 타임아웃</Term>} value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
+              <Field label={<Term id="timeout">{tx('common.requestTimeout')}</Term>} value={c.timeout} onChange={(e) => set('timeout', e.target.value)} error={errors.timeout} />
               <Field
                 label={<Term id="graceful-stop">graceful stop</Term>}
                 value={c.graceful_stop}
                 onChange={(e) => set('graceful_stop', e.target.value)}
-                hint="끝날 때 진행 중 요청을 기다리는 시간"
+                hint={tx('configureTest.howLongToWaitFor')}
                 error={errors.graceful}
               />
             </div>
             <div style={{ display: 'grid', gap: 10, marginTop: 14 }}>
               <Checkbox
-                label={<Term id="safe-distribution">에이전트를 한 대씩 순서대로 시작 (safe distribution)</Term>}
+                label={<Term id="safe-distribution">{tx('configureTest.startAgentsOneAtA')}</Term>}
                 checked={c.safe_distribution}
                 onChange={(v) => set('safe_distribution', v)}
               />
               <Checkbox
-                label={<Term id="too-many-errors">에러가 많아도 테스트를 멈추지 않음</Term>}
+                label={<Term id="too-many-errors">{tx('configureTest.dontStopTheTestWhen')}</Term>}
                 checked={c.ignore_too_many_errors}
                 onChange={(v) => set('ignore_too_many_errors', v)}
               />
-              <Checkbox label={<Term id="insecure">TLS 인증서 검증 생략 (자체 서명 인증서)</Term>} checked={c.insecure} onChange={(v) => set('insecure', v)} />
+              <Checkbox label={<Term id="insecure">{tx('configureTest.skipTlsCertificateVerificationSelf')}</Term>} checked={c.insecure} onChange={(v) => set('insecure', v)} />
               <Field
                 label={<Term id="param">param</Term>}
                 value={c.param}
                 onChange={(e) => set('param', e.target.value)}
-                hint="스크립트에서 param 전역 변수로 읽는 문자열"
+                hint={tx('configureTest.aStringTheScriptReads')}
               />
             </div>
                   </details>
@@ -353,14 +346,14 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <div className="form-grid" style={{ gridTemplateColumns: '2fr 1fr' }}>
-        <Labeled label={<Term id="script">스크립트</Term>} error={error}>
+        <Labeled label={<Term id="script">{tx('common.script')}</Term>} error={error}>
           <select
             className="input"
             value={c.script_path}
             aria-invalid={!!error}
             onChange={(e) => onChange({ ...c, script_path: e.target.value, script_revision: null })}
           >
-            <option value="">스크립트 선택…</option>
+            <option value="">{tx('configureTest.chooseAScript')}</option>
             {files.map((f) => (
               <option key={f.path} value={f.path}>
                 {f.path}
@@ -368,14 +361,14 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
             ))}
           </select>
         </Labeled>
-        <Labeled label={<Term id="revision">리비전</Term>}>
+        <Labeled label={<Term id="revision">{tx('common.revision')}</Term>}>
           <select
             className="input"
             value={c.script_revision ?? ''}
             disabled={!c.script_path}
             onChange={(e) => onChange({ ...c, script_revision: e.target.value ? Number(e.target.value) : null })}
           >
-            <option value="">최신</option>
+            <option value="">{tx('configureTest.latest')}</option>
             {(revs.data ?? []).map((r) => (
               <option key={r.revision} value={r.revision}>
                 r{r.revision} · {fmtDateTime(r.at_unix_ms)} · {r.message}
@@ -386,9 +379,9 @@ function ScriptPicker({ c, onChange, error }: { c: TestConfig; onChange(c: TestC
       </div>
       {c.script_path && (
         <div className="toolbar" style={{ fontSize: 12 }}>
-          <Link to={`/scripts/edit?path=${encodeURIComponent(c.script_path)}`}>스크립트 열기</Link>
-          <span className="field__hint"><Term id="resource">리소스</Term>:</span>
-          {resources.length ? resources.map((r) => <span key={r} className="chip">{r}</span>) : <span className="field__hint">없음</span>}
+          <Link to={`/scripts/edit?path=${encodeURIComponent(c.script_path)}`}>{tx('common.openScript')}</Link>
+          <span className="field__hint"><Term id="resource">{tx('configureTest.resources')}</Term>:</span>
+          {resources.length ? resources.map((r) => <span key={r} className="chip">{r}</span>) : <span className="field__hint">{tx('common.none')}</span>}
         </div>
       )}
     </div>
@@ -399,22 +392,20 @@ function TargetHosts({ hosts, onChange, error }: { hosts: TargetHost[]; onChange
   const upd = (i: number, patch: Partial<TargetHost>) => onChange(hosts.map((h, j) => (i === j ? { ...h, ...patch } : h)))
   return (
     <div style={{ display: 'grid', gap: 6 }}>
-      <span className="field__label"><Term id="target-host">대상 호스트</Term></span>
-      <span className="field__hint">테스트 중 이 서버들의 CPU·메모리·네트워크를 함께 기록합니다. IP 를 적으면 hosts 파일처럼 도메인을 그 IP 로 고정합니다.</span>
+      <span className="field__label"><Term id="target-host">{tx('common.targetHosts')}</Term></span>
+      <span className="field__hint">{tx('configureTest.recordsCpuMemoryAndNetwork')}</span>
       {hosts.map((h, i) => (
         <div key={i} style={{ display: 'flex', gap: 6 }}>
-          <input className="input" style={{ flex: 2 }} placeholder="도메인 (예: api.example.com)" value={h.domain} aria-label="도메인" onChange={(e) => upd(i, { domain: e.target.value })} />
-          <input className="input" style={{ flex: 1 }} placeholder="IP (선택)" value={h.ip ?? ''} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
-          <Button variant="ghost" aria-label="삭제" onClick={() => onChange(hosts.filter((_, j) => j !== i))}>
+          <input className="input" style={{ flex: 2 }} placeholder={tx('configureTest.domainForExampleApiExample')} value={h.domain} aria-label={tx('configureTest.domain')} onChange={(e) => upd(i, { domain: e.target.value })} />
+          <input className="input" style={{ flex: 1 }} placeholder={tx('configureTest.ipOptional')} value={h.ip ?? ''} aria-label="IP" onChange={(e) => upd(i, { ip: e.target.value || null })} />
+          <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onChange(hosts.filter((_, j) => j !== i))}>
             ✕
           </Button>
         </div>
       ))}
       {error && <span className="field__error">{error}</span>}
       <div>
-        <Button size="sm" onClick={() => onChange([...hosts, { domain: '', ip: null }])}>
-          + 호스트 추가
-        </Button>
+        <Button size="sm" onClick={() => onChange([...hosts, { domain: '', ip: null }])}>{tx('configureTest.addHost')}</Button>
       </div>
     </div>
   )
@@ -440,17 +431,15 @@ function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): 
     <div className="script-inputs">
       {files.length > 0 && (
         <div style={{ display: 'grid', gap: 4 }}>
-          <span className="field__label"><Term id="data-file">데이터 파일</Term></span>
+          <span className="field__label"><Term id="data-file">{tx('configureTest.dataFiles')}</Term></span>
           <ul className="script-inputs__files">
             {files.map((f) => (
               <li key={f.name} className={f.found ? undefined : 'is-missing'}>
                 <code>{f.name}</code>
                 {f.found ? (
-                  <span className="card__sub">{f.path} · {fmtBytes(f.size)} · 저장할 때의 리비전으로 고정</span>
+                  <span className="card__sub">{tx('configureTest.pinnedToTheRevisionAt', { path: f.path, size: fmtBytes(f.size) })}</span>
                 ) : (
-                  <span>
-                    없음. <Link to={`/scripts?folder=${encodeURIComponent(f.path.split('/').slice(0, -1).join('/'))}`}>스크립트 화면</Link>에서 {f.path} 로 올리세요
-                  </span>
+                  <span>{tr('configureTest.missingUploadItAsOn', { link: <Link to={`/scripts?folder=${encodeURIComponent(f.path.split('/').slice(0, -1).join('/'))}`}>{tx('configureTest.scriptsPage')}</Link>, path: f.path })}</span>
                 )}
               </li>
             ))}
@@ -458,38 +447,34 @@ function ScriptInputs({ c, onEnv, error }: { c: TestConfig; onEnv(e: EnvVar[]): 
         </div>
       )}
       <div style={{ display: 'grid', gap: 6 }}>
-        <span className="field__label"><Term id="env-var">스크립트 변수 (env)</Term></span>
+        <span className="field__label"><Term id="env-var">{tx('configureTest.scriptVariablesEnv')}</Term></span>
         {(globals.data?.length ?? 0) > 0 && (
           <div className="toolbar" style={{ fontSize: 12 }}>
-            <span className="field__hint">전역:</span>
+            <span className="field__hint">{tx('configureTest.global')}</span>
             {globals.data!.map((g) => (
-              <span key={g.name} className="chip" title={g.secret ? '비밀값' : (g.value ?? '')}>
+              <span key={g.name} className="chip" title={g.secret ? tx('configureTest.secret') : (g.value ?? '')}>
                 {g.secret ? '🔒 ' : ''}{g.name}
               </span>
             ))}
-            <Link to="/settings#env">설정에서 관리</Link>
+            <Link to="/settings#env">{tx('configureTest.manageInSettings')}</Link>
           </div>
         )}
         {env.map((e, i) => (
           <div key={i} style={{ display: 'flex', gap: 6 }}>
-            <input className="input mono" style={{ flex: 1 }} placeholder="BASE_URL" aria-label="변수 이름" value={e.name} onChange={(ev) => upd(i, { name: ev.target.value })} aria-invalid={!!error && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(e.name)} />
-            <input className="input mono" style={{ flex: 2 }} placeholder="이 테스트에서 쓸 값" aria-label={`${e.name || '변수'} 값`} value={e.value} onChange={(ev) => upd(i, { value: ev.target.value })} />
-            <Button variant="ghost" aria-label="삭제" onClick={() => onEnv(env.filter((_, j) => j !== i))}>
+            <input className="input mono" style={{ flex: 1 }} placeholder="BASE_URL" aria-label={tx('configureTest.variableName')} value={e.name} onChange={(ev) => upd(i, { name: ev.target.value })} aria-invalid={!!error && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(e.name)} />
+            <input className="input mono" style={{ flex: 2 }} placeholder={tx('configureTest.valueForThisTest')} aria-label={tx('common.valueOf', { name: e.name || tx('common.variable') })} value={e.value} onChange={(ev) => upd(i, { value: ev.target.value })} />
+            <Button variant="ghost" aria-label={tx('common.delete')} onClick={() => onEnv(env.filter((_, j) => j !== i))}>
               ✕
             </Button>
           </div>
         ))}
         {error && <span className="field__error">{error}</span>}
         {missing.length > 0 && (
-          <span className="field__hint">
-            스크립트가 읽지만 값이 없는 변수: {missing.map((m) => <code key={m}>{m} </code>)}(없으면 nil 입니다)
-          </span>
+          <span className="field__hint">{tr('configureTest.variablesTheScriptReadsThat', { list: missing.map((m) => <code key={m}>{m} </code>) })}</span>
         )}
         <div className="toolbar">
-          <Button size="sm" onClick={() => onEnv([...env, { name: missing[0] ?? '', value: '' }])}>
-            + 이 테스트에서만 쓸 값
-          </Button>
-          <span className="field__hint">같은 이름의 전역 값을 덮어씁니다. 비밀값은 설정에서 넣으세요.</span>
+          <Button size="sm" onClick={() => onEnv([...env, { name: missing[0] ?? '', value: '' }])}>{tx('configureTest.valueForThisTestOnly')}</Button>
+          <span className="field__hint">{tx('configureTest.overridesTheGlobalValueWith')}</span>
         </div>
       </div>
     </div>

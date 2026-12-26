@@ -17,8 +17,8 @@ describe('compare', () => {
     expect(d.find((x) => x.key === 'p95_ms')).toMatchObject({ verdict: 'worse', pct: 30 })
     const h = compareHeadline(d)
     expect(h.tone).toBe('critical')
-    expect(h.text).toContain('p95 30% 느려짐')
-    expect(h.text).toContain('에러율 1.50%p 증가')
+    expect(h.text).toContain('p95 30% slower')
+    expect(h.text).toContain('error rate 1.50 pp higher')
   })
   it('higher TPS is better', () => {
     const d = compareKpis(k({}), k({ rps: 150 }))

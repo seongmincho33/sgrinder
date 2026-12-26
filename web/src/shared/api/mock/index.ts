@@ -59,17 +59,17 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
   }
   const readFile = (path: string, revision?: number | null) => {
     const s = scripts.get(path)
-    if (!s || s.kind !== 'file') throw new ApiError(404, `스크립트 ${path} 가 없습니다`)
+    if (!s || s.kind !== 'file') throw new ApiError(404, `Script ${path} not found`)
     const r = revision ? s.revisions.find((x) => x.revision === revision) : s.revisions.at(-1)
-    if (!r) throw new ApiError(404, `${path} 에 리비전 ${revision} 이 없습니다`)
+    if (!r) throw new ApiError(404, `${path} has no revision ${revision}`)
     return r
   }
   const now0 = Date.now()
-  putFile('examples/basic.lua', BASIC_SCRIPT.replace('sleep(0.1)', 'sleep(0.2)'), '첫 버전', now0 - 3 * 86_400_000)
-  putFile('examples/basic.lua', BASIC_SCRIPT, '대기 시간 0.1초로', now0 - 2 * 86_400_000)
-  putFile('examples/max_rps.lua', MAX_RPS_SCRIPT, '최대 처리량 측정', now0 - 2 * 86_400_000)
-  putFile('shop/login.lua', LOGIN_SCRIPT, '로그인 시나리오', now0 - 86_400_000)
-  putFile('shop/resources/users.csv', USERS_CSV, '테스트 계정', now0 - 86_400_000)
+  putFile('examples/basic.lua', BASIC_SCRIPT.replace('sleep(0.1)', 'sleep(0.2)'), 'First version', now0 - 3 * 86_400_000)
+  putFile('examples/basic.lua', BASIC_SCRIPT, 'Set the pause to 0.1 s', now0 - 2 * 86_400_000)
+  putFile('examples/max_rps.lua', MAX_RPS_SCRIPT, 'Measure maximum throughput', now0 - 2 * 86_400_000)
+  putFile('shop/login.lua', LOGIN_SCRIPT, 'Login scenario', now0 - 86_400_000)
+  putFile('shop/resources/users.csv', USERS_CSV, 'Test accounts', now0 - 86_400_000)
 
   // ── 전역 변수·비밀값 ──
   let envVars: { name: string; value: string; secret: boolean }[] = [
@@ -85,7 +85,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       const path = dir ? `${dir}/${name}` : name
       const s = scripts.get(path)
       const last = s?.kind === 'file' ? s.revisions.at(-1) : undefined
-      if (!last) throw new ApiError(400, `스크립트가 읽는 데이터 파일 \`${name}\` 이 없습니다. 스크립트 화면에서 ${path} 로 올리세요`)
+      if (!last) throw new ApiError(400, `The data file \`${name}\` read by the script is missing. Upload it as ${path} on the Scripts page`)
       return { name, path, revision: last.revision, size: new Blob([last.content]).size }
     })
   }
@@ -149,7 +149,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     clearInterval(e.timer)
     releaseAgents(e.run.id)
     e.run.report = e.sim.report()
-    if (e.sim.endReason === 'slo_breach') e.run.logs.push({ at_unix_ms: Date.now(), level: 'warn', source: 'controller', message: `목표를 넘어 자동으로 중지했습니다: ${e.sim.abortReason}` })
+    if (e.sim.endReason === 'slo_breach') e.run.logs.push({ at_unix_ms: Date.now(), level: 'warn', source: 'controller', message: `Stopping automatically because a goal was missed: ${e.sim.abortReason}` })
     setStatus(e, e.sim.endReason === 'duration' || e.sim.endReason === 'iterations' ? 'finished' : 'stopped')
     emit(e, { type: 'report', report: e.run.report })
   }
@@ -188,8 +188,8 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     const merged = applyOverrides(chk.options, configToOverrides(p.config))
     if (!merged.ok) throw new ApiError(400, merged.error)
     if (p.config.load_model === 'rate') {
-      if (!p.config.rate || p.config.rate <= 0) throw new ApiError(400, '초당 시작할 반복 수를 입력하세요')
-      if (p.config.threshold !== 'duration') throw new ApiError(400, '초당 요청 수(도착률) 모델은 실행 시간으로만 끝낼 수 있습니다')
+      if (!p.config.rate || p.config.rate <= 0) throw new ApiError(400, 'Enter how many iterations to start per second')
+      if (p.config.threshold !== 'duration') throw new ApiError(400, 'A requests-per-second (arrival rate) test can only end by duration')
       merged.options.rate = p.config.rate / p.config.agents
     }
     const dataFiles = resolveDataFiles(p.config.script_path, file.content)
@@ -244,8 +244,8 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       if (e.run.status !== 'queued' && e.run.status !== 'scheduled') return
       const free = usable()
       if (free.length < e.run.config.agents) {
-        e.run.logs.push({ at_unix_ms: Date.now(), level: 'error', source: 'controller', message: `사용 가능한 에이전트가 ${free.length}대뿐입니다` })
-        setStatus(e, 'failed', `에이전트 ${e.run.config.agents}대가 필요한데 ${free.length}대만 사용 가능합니다`)
+        e.run.logs.push({ at_unix_ms: Date.now(), level: 'error', source: 'controller', message: `Not enough agents available (needed ${e.run.config.agents}, available ${free.length})` })
+        setStatus(e, 'failed', `Not enough agents available (needed ${e.run.config.agents}, available ${free.length})`)
         return
       }
       const picked = free.slice(0, e.run.config.agents)
@@ -277,9 +277,9 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       return { ...defaultTestConfig(path, chk.ok ? chk.options : null), ...patch }
     }
     add({
-      name: '장시간 안정성 (1시간)',
+      name: 'Long soak (1 hour)',
       tags: ['soak', 'order'],
-      description: '야간 배치와 겹치는 시간대 재현',
+      description: 'Reproduces the window that overlaps the nightly batch',
       config: cfg('examples/basic.lua', {
         agents: 3,
         vusers_per_agent: 100,
@@ -292,14 +292,14 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       seedTicks: 3600,
     })
     add({
-      name: '최대 처리량',
+      name: 'Maximum throughput',
       tags: ['capacity'],
       config: cfg('examples/max_rps.lua', { agents: 2, target_hosts: [{ domain: '127.0.0.1', ip: null }] }),
       createdAt: now - 7_200_000,
       seedTicks: 60,
     })
     add({
-      name: '로그인 시나리오',
+      name: 'Login scenario',
       tags: ['login'],
       config: cfg('shop/login.lua', {}),
       createdAt: now - 3_600_000,
@@ -308,24 +308,24 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     // 같은 스크립트로 여러 번 돌린 기록: 추이와 비교 화면에 씁니다.
     for (const [i, days] of [5, 4, 3, 2].entries()) {
       add({
-        name: i === 0 ? '주문 API 스모크 (기준)' : `주문 API 스모크 #${i + 1}`,
+        name: i === 0 ? 'Orders API smoke (baseline)' : `Orders API smoke #${i + 1}`,
         tags: ['smoke', 'order'],
         config: cfg('examples/basic.lua', { vusers_per_agent: 50, duration: '30s', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
         createdAt: now - days * 86_400_000,
         seedTicks: 30,
         baseline: i === 0,
-        comment: i === 0 ? '배포 v2.3 기준선' : '',
+        comment: i === 0 ? 'Baseline for release v2.3' : '',
       })
     }
     add({
-      name: '주문 API 스모크',
+      name: 'Orders API smoke',
       tags: ['smoke', 'order'],
       config: cfg('examples/basic.lua', { vusers_per_agent: 50, duration: '30s', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
       createdAt: now - 1_800_000,
       seedTicks: 30,
     })
     add({
-      name: '초당 300건 유지 (도착률)',
+      name: 'Hold 300 per second (arrival rate)',
       tags: ['rate', 'order'],
       config: cfg('examples/basic.lua', {
         agents: 2,
@@ -339,7 +339,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       seedTicks: 120,
     })
     const sched = add({
-      name: '내일 아침 피크 재현',
+      name: "Tomorrow's morning peak",
       tags: ['peak', 'order'],
       config: cfg('examples/basic.lua', { agents: 2, vusers_per_agent: 200, duration: '10m' }),
       createdAt: now - 600_000,
@@ -347,9 +347,9 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     })
     start(sched)
     const ready = add({
-      name: '결제 API 부하 (저장만 함)',
+      name: 'Payment API load (saved only)',
       tags: ['payment'],
-      description: '배포 전에 실행 예정',
+      description: 'To run before the release',
       config: cfg('examples/basic.lua', { agents: 1, vusers_per_agent: 100, duration: '5m', target_hosts: [{ domain: 'api.shop.local', ip: null }] }),
       createdAt: now - 300_000,
     })
@@ -358,7 +358,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
 
   const get = (id: string) => {
     const e = tests.get(id)
-    if (!e) throw new ApiError(404, `테스트 ${id} 가 없습니다`)
+    if (!e) throw new ApiError(404, 'Test not found')
     return e
   }
 
@@ -414,9 +414,9 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     },
     async createTest(req) {
       await delay()
-      if (!req.config.script_path) throw new ApiError(400, '스크립트를 고르세요')
+      if (!req.config.script_path) throw new ApiError(400, 'Choose a script')
       const e = add({
-        name: req.name || '이름 없는 테스트',
+        name: req.name || 'Untitled test',
         description: req.description,
         tags: req.tags,
         config: req.config,
@@ -430,9 +430,9 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async updateTest(id, req) {
       await delay()
       const old = get(id)
-      if (old.run.status !== 'ready') throw new ApiError(409, '이미 실행한 테스트는 고칠 수 없습니다. 복제해서 새로 만드세요')
-      if (!req.config.script_path) throw new ApiError(400, '스크립트를 고르세요')
-      const e = add({ name: req.name || '이름 없는 테스트', description: req.description, tags: req.tags, config: req.config, createdAt: old.run.created_at_unix_ms })
+      if (old.run.status !== 'ready') throw new ApiError(409, "A test that has already run can't be edited. Clone it to make a new one")
+      if (!req.config.script_path) throw new ApiError(400, 'Choose a script')
+      const e = add({ name: req.name || 'Untitled test', description: req.description, tags: req.tags, config: req.config, createdAt: old.run.created_at_unix_ms })
       tests.delete(e.run.id)
       seq--
       e.run.id = id
@@ -443,7 +443,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async startTest(id, scheduledAt) {
       await delay()
       const e = get(id)
-      if (e.run.status !== 'ready') throw new ApiError(409, '이미 실행했거나 실행 중인 테스트입니다')
+      if (e.run.status !== 'ready') throw new ApiError(409, 'This test has already run or is running')
       const at = scheduledAt && scheduledAt > Date.now() ? scheduledAt : null
       e.run.scheduled_at_unix_ms = at
       setStatus(e, at ? 'scheduled' : 'queued')
@@ -470,7 +470,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       for (const id of ids) {
         const e = tests.get(id)
         if (!e) continue
-        if (['queued', 'running', 'stopping'].includes(e.run.status)) throw new ApiError(409, `${e.run.name} 은 실행 중이라 지울 수 없습니다`)
+        if (['queued', 'running', 'stopping'].includes(e.run.status)) throw new ApiError(409, "A running test can't be deleted. Stop it first")
       }
       for (const id of ids) {
         clearTimeout(tests.get(id)?.startTimer)
@@ -484,7 +484,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async setBaseline(id, baseline) {
       await delay()
       const e = get(id)
-      if (baseline && !e.run.report) throw new ApiError(400, '끝난 테스트만 기준으로 정할 수 있습니다')
+      if (baseline && !e.run.report) throw new ApiError(400, 'Only a finished test can be the baseline')
       for (const x of tests.values()) {
         if (x.run.id === id) x.run.baseline = baseline
         else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
@@ -536,15 +536,15 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async saveScript(path, content, message) {
       await delay()
       const p = path.replace(/^\/+/, '').trim()
-      if (!p || p.endsWith('/')) throw new ApiError(400, '파일 이름이 비어 있습니다')
-      if (scripts.get(p)?.kind === 'dir') throw new ApiError(409, `${p} 는 폴더입니다`)
-      return putFile(p, content, message || '수정')
+      if (!p || p.endsWith('/')) throw new ApiError(400, 'The path is empty')
+      if (scripts.get(p)?.kind === 'dir') throw new ApiError(409, `${p} is a folder`)
+      return putFile(p, content, message || 'Edit')
     },
     async createFolder(path) {
       await delay()
       const p = path.replace(/^\/+|\/+$/g, '').trim()
-      if (!p) throw new ApiError(400, '폴더 이름이 비어 있습니다')
-      if (scripts.has(p)) throw new ApiError(409, `${p} 가 이미 있습니다`)
+      if (!p) throw new ApiError(400, 'The path is empty')
+      if (scripts.has(p)) throw new ApiError(409, `${p} already exists`)
       const parts = p.split('/')
       for (let i = 1; i <= parts.length; i++) {
         const dir = parts.slice(0, i).join('/')
@@ -558,14 +558,14 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async listRevisions(path) {
       await delay()
       const s = scripts.get(path)
-      if (!s) throw new ApiError(404, `${path} 가 없습니다`)
+      if (!s) throw new ApiError(404, `Script ${path} not found`)
       return s.revisions.map(({ revision, at_unix_ms, message }) => ({ revision, at_unix_ms, message })).reverse()
     },
     async validateScript(content, targetHosts, o) {
       await delay(600)
       const chk = checkScript(content)
-      if (!chk.ok) return { ok: false, log: ['스크립트를 불러오는 중 에러', chk.error], options: null }
-      const hosts = targetHosts.map((h) => `대상 호스트: ${h.domain}${h.ip ? ` -> ${h.ip}` : ''}`)
+      if (!chk.ok) return { ok: false, log: [`Error loading the script: ${chk.error}`], options: null }
+      const hosts = targetHosts.map((h) => `Target host: ${h.domain}${h.ip ? ` -> ${h.ip}` : ''}`)
       const path = o?.path ?? ''
       const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
       const files: string[] = []
@@ -573,13 +573,13 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       for (const name of dataFileNames(content)) {
         const full = dir ? `${dir}/${name}` : name
         const f = scripts.get(full)
-        if (f?.kind === 'file') files.push(`데이터 파일 ${name}: ${new Blob([f.revisions.at(-1)!.content]).size} 바이트`)
+        if (f?.kind === 'file') files.push(`Data file ${name}: ${new Blob([f.revisions.at(-1)!.content]).size} bytes`)
         else {
-          files.push(`데이터 파일 ${name} 을 찾지 못했습니다 (${full} 에 올리세요)`)
+          files.push(`Data file ${name} not found (upload it as ${full})`)
           missing = true
         }
       }
-      if (missing) return { ok: false, log: [...hosts, ...files, '검증 실패'], options: chk.options }
+      if (missing) return { ok: false, log: [...hosts, ...files, 'Validation failed'], options: chk.options }
       return { ok: true, log: [...hosts, ...files, ...fakeValidationLog(content)], options: chk.options }
     },
     async listEnv() {
@@ -592,12 +592,12 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
       for (const v of vars) {
         const name = v.name.trim()
         if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name))
-          throw new ApiError(400, `변수 이름은 영문자·숫자·밑줄만 쓸 수 있고 숫자로 시작할 수 없습니다: ${name}`)
-        if (next.some((x) => x.name === name)) throw new ApiError(400, `같은 이름이 두 번 있습니다: ${name}`)
+          throw new ApiError(400, `Variable names can use only letters, digits and underscores, and can't start with a digit: ${name}`)
+        if (next.some((x) => x.name === name)) throw new ApiError(400, `The same name appears twice: ${name}`)
         let value = v.value
         if (value == null) {
           const old = envVars.find((x) => x.name === name && x.secret)
-          if (v.secret && !old) throw new ApiError(400, `비밀값 ${name} 의 값을 입력하세요`)
+          if (v.secret && !old) throw new ApiError(400, `Enter a value for the secret ${name}`)
           value = old?.value ?? ''
         }
         next.push({ name, value, secret: v.secret })
@@ -614,7 +614,7 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     async setAgentApproved(id, approved) {
       await delay()
       const a = agents.find((x) => x.id === id)
-      if (!a) throw new ApiError(404, `에이전트 ${id} 가 없습니다`)
+      if (!a) throw new ApiError(404, `No such agent: ${id}`)
       a.approved = approved
     },
     async stopAgents(ids) {

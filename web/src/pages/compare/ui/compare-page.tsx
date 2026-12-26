@@ -11,6 +11,7 @@ import {
   type KpiDelta,
   type RunKpis,
 } from '@/entities/test-run'
+import { tr, tx } from '@/shared/i18n'
 import { Alert, Card, Empty, Term, TimeSeriesChart, type ChartSeries } from '@/shared/ui'
 import { fmtClock, fmtCompact, fmtDateTime, fmtMs } from '@/shared/lib'
 import './compare-page.css'
@@ -38,11 +39,9 @@ export function ComparePage() {
     return (
       <main className="page">
         <div className="page__head">
-          <h1>실행 비교</h1>
+          <h1>{tx('compare.compareRuns')}</h1>
         </div>
-        <Empty>
-          <Link to="/tests">테스트 목록</Link>에서 끝난 테스트를 2~4개 골라 "비교"를 누르세요.
-        </Empty>
+        <Empty>{tr('compare.choose2To4Finished', { link: <Link to="/tests">{tx('compare.testList')}</Link> })}</Empty>
       </main>
     )
   }
@@ -56,13 +55,13 @@ export function ComparePage() {
   return (
     <main className="page">
       <div className="page__head">
-        <h1>실행 비교</h1>
+        <h1>{tx('compare.compareRuns')}</h1>
       </div>
-      {failed && <Alert tone="critical">불러오지 못한 테스트가 있습니다: {failed.message}</Alert>}
+      {failed && <Alert tone="critical">{tx('compare.someTestsCouldntBeLoaded', { message: failed.message })}</Alert>}
       {loading ? (
-        <Empty>불러오는 중…</Empty>
+        <Empty>{tx('common.loading')}</Empty>
       ) : runs.length < 2 ? (
-        <Empty>비교하려면 리포트가 있는 테스트가 2개 이상 필요합니다.</Empty>
+        <Empty>{tx('compare.youNeedAtLeast2')}</Empty>
       ) : (
         <div style={{ display: 'grid', gap: 16 }}>
           <ol className="compare-runs">
@@ -71,26 +70,23 @@ export function ComparePage() {
                 <span className="compare-runs__dot" style={{ background: `var(${COLORS[i]})` }} aria-hidden />
                 <span>
                   <Link to={`/tests/${r.t.id}`}>{r.t.name}</Link>
-                  {i === 0 && <span className="chip chip--tag">{r.k.baseline ? '★ 기준 실행' : '비교 기준'}</span>}
+                  {i === 0 && <span className="chip chip--tag">{r.k.baseline ? tx('compare.baselineRun') : tx('compare.comparedAgainst')}</span>}
                   <span className="card__sub"> · {fmtDateTime(r.k.at)} · {r.t.config.script_path}</span>
                 </span>
-                {i > 0 && (r.k.shape === ref.k.shape ? <Headline d={deltas[i - 1]} /> : <span className="compare-runs__head">부하 설정이 달라 수치만 참고</span>)}
+                {i > 0 && (r.k.shape === ref.k.shape ? <Headline d={deltas[i - 1]} /> : <span className="compare-runs__head">{tx('compare.differentLoadSettingsNumbersFor')}</span>)}
               </li>
             ))}
           </ol>
 
           {new Set(runs.map((r) => r.k.shape)).size > 1 && (
-            <Alert tone="warning">
-              부하 설정이 서로 다릅니다 ({runs.map((r) => r.k.shape).join(' / ')}). 아래 차이에는 서버 변화와 부하 차이가 섞여 있으니, 같은 설정으로 다시 돌린
-              실행끼리 비교하는 것이 정확합니다. 다른 설정은 맨 아래 "설정 차이"에 있습니다.
-            </Alert>
+            <Alert tone="warning">{tr('compare.theseRunsHaveDifferentLoad', { list: runs.map((r) => r.k.shape).join(' / ') })}</Alert>
           )}
-          <Card title="핵심 수치" sub={`첫 번째 실행 대비. ±5% 안쪽 변화는 측정 오차로 보고 "비슷"으로 표시`}>
+          <Card title={tx('compare.keyMetrics')} sub={tx('compare.comparedWithTheFirstRun')}>
             <div className="table-wrap">
               <table className="table">
                 <thead>
                   <tr>
-                    <th>지표</th>
+                    <th>{tx('common.metric')}</th>
                     {runs.map((r, i) => (
                       <th key={r.t.id} className="num">
                         {label(r.k, i)}
@@ -118,10 +114,10 @@ export function ComparePage() {
             </div>
           </Card>
 
-          <Card title={<><Term id="tps">TPS</Term> (경과 시간 기준으로 겹침)</>}>
+          <Card title={<>{tr('compare.overlaidByElapsedTime', { term: <Term id="tps">TPS</Term> })}</>}>
             <TimeSeriesChart data={tps as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtCompact} syncKey="compare" />
           </Card>
-          <Card title={<>응답 시간 <Term id="p95">p95</Term></>}>
+          <Card title={<>{tr('common.responseTime', { term: <Term id="p95">p95</Term> })}</>}>
             <TimeSeriesChart data={p95 as number[][]} version={runs.length} series={series} formatX={fmtClock} formatY={fmtMs} syncKey="compare" />
           </Card>
 
@@ -143,7 +139,7 @@ function DeltaTag({ d }: { d: KpiDelta }) {
       : d.pct === null
         ? ''
         : `${d.pct >= 0 ? '+' : ''}${d.pct.toFixed(0)}%`
-  const word = d.verdict === 'better' ? '좋아짐' : d.verdict === 'worse' ? '나빠짐' : '비슷'
+  const word = d.verdict === 'better' ? tx('compare.better') : d.verdict === 'worse' ? tx('compare.worse') : tx('compare.same')
   return (
     <span className={`delta is-${d.verdict}`}>
       {text} {word}
@@ -159,20 +155,20 @@ function Headline({ d }: { d: KpiDelta[] }) {
 /** 설정이 다른 항목만. 수치 차이가 설정 차이 때문인지 바로 보이게 */
 function ConfigDiff({ runs }: { runs: TestRun[] }) {
   const rows: [string, (c: TestConfig, t: TestRun) => string][] = [
-    ['스크립트', (_c, t) => `${t.config.script_path} r${t.script_revision}`],
-    ['부하 모델', (c) => (c.load_model === 'rate' ? `초당 ${c.rate}회` : '동시 사용자')],
-    ['에이전트 × vuser', (c) => `${c.agents} × ${c.vusers_per_agent}`],
-    ['종료 조건', (c) => (c.threshold === 'duration' ? c.duration : `${c.iterations}회`)],
-    ['램프업', (c) => (c.ramp_up.enabled ? `${c.ramp_up.initial}→+${c.ramp_up.step}/${c.ramp_up.interval}` : '없음')],
-    ['대상 호스트', (c) => c.target_hosts.map((h) => h.ip ? `${h.domain}=${h.ip}` : h.domain).join(', ') || '-'],
-    ['요청 타임아웃', (c) => c.timeout],
-    ['스크립트 변수', (c) => (c.env ?? []).map((e) => `${e.name}=${e.value}`).join(', ') || '-'],
+    [tx('common.script'), (_c, t) => `${t.config.script_path} r${t.script_revision}`],
+    [tx('compare.loadModel'), (c) => (c.load_model === 'rate' ? tx('common.iterationsS', { rate: c.rate ?? 0 }) : tx('compare.concurrentUsers'))],
+    [tx('compare.agentsVusers'), (c) => `${c.agents} × ${c.vusers_per_agent}`],
+    [tx('common.stopCondition'), (c) => (c.threshold === 'duration' ? c.duration : tx('common.nIterations', { n: c.iterations ?? 0 }))],
+    [tx('common.rampUp'), (c) => (c.ramp_up.enabled ? `${c.ramp_up.initial}→+${c.ramp_up.step}/${c.ramp_up.interval}` : tx('common.none'))],
+    [tx('common.targetHosts'), (c) => c.target_hosts.map((h) => h.ip ? `${h.domain}=${h.ip}` : h.domain).join(', ') || '-'],
+    [tx('common.requestTimeout'), (c) => c.timeout],
+    [tx('common.scriptVariables'), (c) => (c.env ?? []).map((e) => `${e.name}=${e.value}`).join(', ') || '-'],
   ]
   const diff = rows.filter(([, f]) => new Set(runs.map((t) => f(t.config, t))).size > 1)
   return (
-    <Card title="설정 차이" sub={diff.length ? '실행마다 다른 설정만 보여줍니다' : undefined}>
+    <Card title={tx('compare.settingDifferences')} sub={diff.length ? tx('compare.showsOnlyTheSettingsThat') : undefined}>
       {!diff.length ? (
-        <p className="card__sub">설정이 모두 같습니다. 차이는 서버나 환경 쪽에서 생긴 것입니다.</p>
+        <p className="card__sub">{tx('compare.allSettingsAreTheSame')}</p>
       ) : (
         <table className="table">
           <tbody>

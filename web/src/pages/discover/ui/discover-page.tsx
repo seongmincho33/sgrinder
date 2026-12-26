@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { DiscoverySwitch, ScanForm, ScanResults, useDiscoveryOverview } from '@/features/nearby-discovery'
+import { languageCode, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Term } from '@/shared/ui'
 
@@ -14,18 +15,18 @@ export function DiscoverPage() {
       <div className="page__head">
         <div>
           <div className="page__crumb">
-            <Link to="/agents">에이전트</Link>
+            <Link to="/agents">{tx('common.agents')}</Link>
           </div>
           <h1>
-            <Term id="discovery">주변 서버 찾기</Term>
+            <Term id="discovery">{tx('common.findNearbyServers')}</Term>
           </h1>
         </div>
         {overview.data?.enabled && <DiscoverySwitch enabled />}
       </div>
       {API_MODE === 'mock' ? (
-        <Alert>목업 모드에서는 쓸 수 없습니다. 컨트롤러(sgrinder serve)에 접속해서 여세요.</Alert>
+        <Alert>{tx('common.notAvailableInMockMode')}</Alert>
       ) : overview.isPending ? (
-        <p>불러오는 중…</p>
+        <p>{tx('common.loading')}</p>
       ) : overview.isError ? (
         <Alert tone="critical">{overview.error.message}</Alert>
       ) : !overview.data.enabled ? (
@@ -35,14 +36,9 @@ export function DiscoverPage() {
           <ScanForm overview={overview.data} onStarted={setPicked} />
           {latest && <ScanResults key={latest} id={latest} />}
           {overview.data.scans.length > 1 && (
-            <div className="discovery__history">
-              이전 탐색:{' '}
-              {overview.data.scans.map((s) => (
-                <button key={s.id} type="button" className="chip discovery__net" aria-pressed={s.id === latest} onClick={() => setPicked(s.id)}>
-                  {s.cidr} · {new Date(s.started_at_unix_ms).toLocaleTimeString()} · {s.services}개
-                </button>
-              ))}
-            </div>
+            <div className="discovery__history">{tr('discover.earlierScans', { list: overview.data.scans.map((s) => (
+                <button key={s.id} type="button" className="chip discovery__net" aria-pressed={s.id === latest} onClick={() => setPicked(s.id)}>{tx('discover.cidrTimeNFound', { cidr: s.cidr, time: new Date(s.started_at_unix_ms).toLocaleTimeString(languageCode()), n: s.services })}</button>
+              )) })}</div>
           )}
         </>
       )}

@@ -47,15 +47,15 @@ impl Cidr {
             Some((ip, p)) => (
                 ip,
                 p.parse::<u8>()
-                    .map_err(|_| format!("대역의 접두사가 올바르지 않습니다: {s}"))?,
+                    .map_err(|_| format!("The range has an invalid prefix: {s}"))?,
             ),
             None => (s, 32),
         };
         let ip: Ipv4Addr = ip
             .parse()
-            .map_err(|_| format!("IPv4 대역이 아닙니다: {s} (예: 10.0.1.0/24)"))?;
+            .map_err(|_| format!("Not an IPv4 range: {s} (for example 10.0.1.0/24)"))?;
         if prefix > 32 {
-            return Err(format!("대역의 접두사가 올바르지 않습니다: {s}"));
+            return Err(format!("The range has an invalid prefix: {s}"));
         }
         Ok(Self::new(ip, prefix))
     }
@@ -127,12 +127,12 @@ pub fn check_scan_range(s: &str) -> Result<Cidr, String> {
     }
     if !is_private(&c) {
         return Err(format!(
-            "{c} 는 사설 대역이 아닙니다. 탐색은 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 안에서만 할 수 있습니다"
+            "{c} is not a private range. Scans are only allowed inside 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16"
         ));
     }
     if c.prefix < MIN_PREFIX {
         return Err(format!(
-            "{c} 는 너무 넓습니다 (주소 {}개). /{MIN_PREFIX} (1024개)보다 좁게 잡으세요",
+            "{c} is too large ({} addresses). Use a range no larger than /{MIN_PREFIX} (1024)",
             c.size()
         ));
     }

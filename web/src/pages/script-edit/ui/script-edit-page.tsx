@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from 'react-router'
 import { ScriptWorkbench } from '@/widgets/script-workbench'
+import { tx } from '@/shared/i18n'
 import { Alert } from '@/shared/ui'
 
 export function ScriptEditPage() {
@@ -12,7 +13,7 @@ export function ScriptEditPage() {
       <div className="page__head">
         <div>
           <div className="page__crumb">
-            <Link to="/scripts">스크립트</Link>
+            <Link to="/scripts">{tx('common.scripts')}</Link>
             {folder && (
               <>
                 {' / '}
@@ -20,10 +21,10 @@ export function ScriptEditPage() {
               </>
             )}
           </div>
-          <h1>{path.split('/').pop() || '스크립트'}</h1>
+          <h1>{path.split('/').pop() || tx('common.script')}</h1>
         </div>
       </div>
-      {path ? <ScriptWorkbench key={path} path={path} line={line} /> : <Alert tone="critical">열 스크립트 경로가 없습니다.</Alert>}
+      {path ? <ScriptWorkbench key={path} path={path} line={line} /> : <Alert tone="critical">{tx('scriptEdit.noScriptPathToOpen')}</Alert>}
     </main>
   )
 }

@@ -30,24 +30,24 @@ pub fn definitions() -> Value {
     let mut tools = json!([
         {
             "name": "list_agents",
-            "description": "연결된 에이전트(부하를 만드는 머신) 목록과 상태를 봅니다. 상태(ready/busy/offline), 승인 여부, 리전, CPU·메모리·네트워크 사용량, 실행 중인 테스트가 나옵니다. 테스트를 만들기 전에 쓸 수 있는 에이전트 수를 확인할 때 씁니다.",
+            "description": "Lists connected agents (the machines that generate load) and their state: ready/busy/offline, approval, region, CPU, memory and network usage, and the test they are running. Use it to check how many agents are available before creating a test.",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "list_tests",
-            "description": "테스트 목록을 최신순으로 봅니다. 각 항목에 상태, 설정 요약, 끝난 테스트의 TPS·평균 응답 시간·p95·에러 수가 있습니다.",
+            "description": "Lists tests, newest first. Each item has the status, a summary of the settings and, for finished tests, TPS, average response time, p95 and error count.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "이름·설명·스크립트 경로 검색어"},
+                    "query": {"type": "string", "description": "Search text for name, description or script path"},
                     "filter": {"type": "string", "enum": ["all", "running", "scheduled"]},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "기본 10"}
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 10"}
                 }
             }
         },
         {
             "name": "get_test",
-            "description": "테스트 하나의 설정, 상태, 리포트(전체·요청별 통계, 상태 코드, 에러 종류, check, 스크립트 에러, 에이전트 자원 사용 요약), 최근 로그를 봅니다. 결과를 해석할 때 씁니다. include_timeline 을 켜면 시간대별 TPS·응답 시간·vuser 를 최대 60개 지점으로 줄여서 줍니다. include_script 를 켜면 실행에 쓴 스크립트 본문도 줍니다.",
+            "description": "Reads one test: settings, status, report (stats overall and per request, status codes, error types, checks, script errors, agent resource usage) and recent logs. Use it to interpret results. include_timeline adds TPS, response time and vusers over time, reduced to at most 60 points. include_script adds the script the run used.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -60,19 +60,19 @@ pub fn definitions() -> Value {
         },
         {
             "name": "get_live_stats",
-            "description": "실행 중인 테스트의 현재 상태와 최근 몇 초의 초당 통계(vuser, TPS, p50/p95/p99, 에러, 요청별 TPS)를 봅니다.",
+            "description": "Shows the current state of a running test and per-second stats for the last few seconds (vusers, TPS, p50/p95/p99, errors, TPS per request).",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "test_id": {"type": "string"},
-                    "last_seconds": {"type": "integer", "minimum": 1, "maximum": 120, "description": "기본 15"}
+                    "last_seconds": {"type": "integer", "minimum": 1, "maximum": 120, "description": "Default 15"}
                 },
                 "required": ["test_id"]
             }
         },
         {
             "name": "stop_test",
-            "description": "실행 중인 테스트를 멈추거나 예약된 테스트를 취소합니다. 부하를 줄이는 동작이라 확인 없이 바로 실행됩니다. 사용자가 멈춰 달라고 했을 때나 대상 서버가 위험해 보일 때 씁니다.",
+            "description": "Stops a running test or cancels a scheduled one. It only reduces load, so it runs right away without confirmation. Use it when the user asks to stop or the target server looks at risk.",
             "input_schema": {
                 "type": "object",
                 "properties": {"test_id": {"type": "string"}},
@@ -81,12 +81,12 @@ pub fn definitions() -> Value {
         },
         {
             "name": "list_scripts",
-            "description": "스크립트 저장소의 파일과 폴더 목록(경로, 리비전, 마지막 커밋 메시지)을 봅니다.",
+            "description": "Lists files and folders in the script repository (path, revision, last commit message).",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "read_script",
-            "description": "스크립트 파일 내용을 읽습니다. revision 을 주지 않으면 최신 리비전입니다.",
+            "description": "Reads a script file. Without revision, the latest one is returned.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -98,20 +98,20 @@ pub fn definitions() -> Value {
         },
         {
             "name": "save_script",
-            "description": "Lua 스크립트를 저장소에 저장합니다(새 파일 또는 새 리비전). 스크립트 안의 URL 이 테스트가 부하를 줄 대상 서버가 되므로, 실행 전에 사용자가 화면에서 대상 주소를 확인하고 승인해야 합니다. 승인을 기다리는 동안 다른 도구를 부르지 마세요.",
+            "description": "Saves a Lua script to the repository (a new file or a new revision). The URLs in the script become the servers a test will load, so the user has to check the target addresses in the UI and approve before it runs. Don't call other tools while waiting for approval.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "예: demo/checkout.lua (.lua 로 끝남)"},
-                    "content": {"type": "string", "description": "Lua 스크립트 전체"},
-                    "message": {"type": "string", "description": "커밋 메시지 (한국어로 짧게)"}
+                    "path": {"type": "string", "description": "For example demo/checkout.lua (must end with .lua)"},
+                    "content": {"type": "string", "description": "The full Lua script"},
+                    "message": {"type": "string", "description": "Commit message (short, in the user's language)"}
                 },
                 "required": ["path", "content", "message"]
             }
         },
         {
             "name": "validate_script",
-            "description": "저장된 스크립트를 vuser 1명으로 run() 을 한 번 실행해 검증합니다. 대상 서버에 실제 요청이 가므로 사용자 승인이 필요합니다.",
+            "description": "Validates a saved script by running run() once with 1 vuser. It sends real requests to the target server, so the user has to approve it.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -123,7 +123,7 @@ pub fn definitions() -> Value {
         },
         {
             "name": "create_test",
-            "description": "부하 테스트를 만들고 바로 시작합니다. 대상 서버에 실제 부하가 가므로 사용자 승인이 필요합니다. 스크립트는 먼저 저장소에 있어야 합니다. 처음 해보는 사용자에게는 작은 규모(에이전트 1대, vuser 10 이하, 1분 이하)부터 권하세요.",
+            "description": "Creates a load test and starts it right away. It puts real load on the target server, so the user has to approve it. The script must already be in the repository. For first-time users, suggest starting small (1 agent, 10 vusers or fewer, 1 minute or less).",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -131,12 +131,12 @@ pub fn definitions() -> Value {
                     "description": {"type": "string"},
                     "tags": {"type": "array", "items": {"type": "string"}},
                     "script_path": {"type": "string"},
-                    "script_revision": {"type": "integer", "minimum": 1, "description": "생략하면 최신"},
-                    "agents": {"type": "integer", "minimum": 1, "description": "에이전트 수 (기본 1)"},
+                    "script_revision": {"type": "integer", "minimum": 1, "description": "Latest if omitted"},
+                    "agents": {"type": "integer", "minimum": 1, "description": "Number of agents (default 1)"},
                     "vusers_per_agent": {"type": "integer", "minimum": 1},
-                    "duration": {"type": "string", "description": "예: 30s, 5m. iterations 와 둘 중 하나"},
-                    "iterations": {"type": "integer", "minimum": 1, "description": "vuser당 반복 횟수"},
-                    "ramp_up": {"type": "string", "description": "모든 vuser 가 뜰 때까지 걸리는 시간. 예: 30s. 생략하면 한꺼번에 시작"},
+                    "duration": {"type": "string", "description": "For example 30s, 5m. Use either this or iterations"},
+                    "iterations": {"type": "integer", "minimum": 1, "description": "Iterations per vuser"},
+                    "ramp_up": {"type": "string", "description": "Time until all vusers are running, for example 30s. If omitted, they all start at once"},
                     "region": {"type": "string"}
                 },
                 "required": ["name", "script_path", "vusers_per_agent"]
@@ -144,17 +144,17 @@ pub fn definitions() -> Value {
         },
         {
             "name": "list_nearby_services",
-            "description": "가장 최근 주변 서버 탐색 결과를 봅니다. 에이전트 근처(같은 사설 대역)에서 HTTP 로 답한 서버마다 주소, 첫 화면 상태 코드, 제목, 헬스 체크 경로, OpenAPI 문서의 엔드포인트, 추천 이유와 추천 스크립트가 나옵니다. 탐색이 진행 중이면 진행률이 나오니 몇 초 뒤 다시 보세요. 추천 스크립트를 쓰려면 save_script 로 저장하세요.",
+            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script. While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "discover_nearby",
-            "description": "에이전트가 자기 주변 사설 대역(기본: 에이전트 네트워크의 /24)에서 웹 포트(80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000)를 초당 50회 정도로 천천히 두드려 보고, 응답하는 서버의 /health 와 OpenAPI 문서를 읽어 부하 테스트 대상을 찾습니다. 탐색 요청이 실제로 나가므로 사용자 승인이 필요하고, 설정에서 탐색 기능을 켜 둬야 합니다. 시작한 뒤에는 list_nearby_services 로 결과를 보세요.",
+            "description": "An agent slowly probes web ports (80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000) on its own private range (by default the /24 of its network) at about 50 per second, and reads /health and the OpenAPI document of servers that answer to find load test targets. It sends real probe requests, so the user has to approve it, and scanning must be turned on in settings. After starting it, see the results with list_nearby_services.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "agent_id": {"type": "string", "description": "생략하면 쓸 수 있는 첫 에이전트"},
-                    "cidr": {"type": "string", "description": "예: 10.0.1.0/24. 사설 대역, /22 보다 좁게. 생략하면 에이전트 네트워크에서 고름"},
+                    "agent_id": {"type": "string", "description": "The first available agent if omitted"},
+                    "cidr": {"type": "string", "description": "For example 10.0.1.0/24. A private range no larger than /22. Picked from the agent's network if omitted"},
                     "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}, "maxItems": 16}
                 }
             }
@@ -239,9 +239,9 @@ struct CreateIn {
 
 fn parse<T: for<'de> Deserialize<'de>>(input: &Value) -> Result<T, String> {
     if let Some(raw) = input.get("__invalid_json") {
-        return Err(format!("도구 입력이 올바른 JSON 이 아닙니다: {raw}"));
+        return Err(format!("The tool input is not valid JSON: {raw}"));
     }
-    serde_json::from_value(input.clone()).map_err(|e| format!("도구 입력이 올바르지 않습니다: {e}"))
+    serde_json::from_value(input.clone()).map_err(|e| format!("The tool input is not valid: {e}"))
 }
 
 fn err(e: ApiErr) -> String {
@@ -272,7 +272,7 @@ pub fn script_targets(script: &str) -> Vec<String> {
 
 fn dynamic_url_warning(script: &str) -> Option<String> {
     script.contains("os.getenv").then(|| {
-        "스크립트가 환경 변수(os.getenv)로 주소를 정할 수 있습니다. 에이전트의 환경 변수에 따라 위 목록과 다른 서버로 갈 수 있습니다".to_string()
+        "The script may take its address from an environment variable (os.getenv). Depending on the agent's environment, requests may go to servers not listed above".to_string()
     })
 }
 
@@ -376,19 +376,20 @@ pub async fn confirmation(
         "save_script" => {
             let i: SaveIn = parse(input)?;
             if !i.path.ends_with(".lua") {
-                return Err("스크립트 경로는 .lua 로 끝나야 합니다".into());
+                return Err("The script path must end with .lua".into());
             }
             let prev = read(app, &i.path, None).await.ok();
             item.title = match &prev {
                 Some(p) => format!(
-                    "스크립트 수정: {} (리비전 {} → {})",
+                    "Edit script: {} (revision {} → {})",
                     i.path,
                     p.revision,
                     p.revision + 1
                 ),
-                None => format!("새 스크립트 저장: {}", i.path),
+                None => format!("Save new script: {}", i.path),
             };
-            item.details.push(("커밋 메시지".into(), i.message.clone()));
+            item.details
+                .push(("Commit message".into(), i.message.clone()));
             item.targets = script_targets(&i.content);
             let old: BTreeSet<String> = prev
                 .as_ref()
@@ -402,11 +403,11 @@ pub async fn confirmation(
                 .collect();
             if let Err(e) = sgrinder_engine::script::read_options(&i.content, "@script") {
                 item.warnings
-                    .push(format!("스크립트를 불러오지 못했습니다: {e:#}"));
+                    .push(format!("Couldn't load the script: {e:#}"));
             }
             if item.targets.is_empty() {
                 item.warnings
-                    .push("스크립트에서 대상 URL 을 찾지 못했습니다".into());
+                    .push("No target URL was found in the script".into());
             }
             item.warnings.extend(dynamic_url_warning(&i.content));
             item.script = Some(i.content);
@@ -414,11 +415,9 @@ pub async fn confirmation(
         "validate_script" => {
             let i: ScriptIn = parse(input)?;
             let f = read(app, &i.path, i.revision).await?;
-            item.title = format!("스크립트 검증 실행: {} (리비전 {})", f.path, f.revision);
-            item.details.push((
-                "규모".into(),
-                "vuser 1명이 run() 을 한 번 실행합니다".into(),
-            ));
+            item.title = format!("Validate script: {} (revision {})", f.path, f.revision);
+            item.details
+                .push(("Load".into(), "1 vuser runs run() once".into()));
             item.targets = script_targets(&f.content);
             item.warnings.extend(dynamic_url_warning(&f.content));
         }
@@ -431,41 +430,41 @@ pub async fn confirmation(
                 .iter()
                 .filter(|a| a.approved && a.state == AgentState::Ready)
                 .count();
-            item.title = format!("부하 테스트 시작: {}", i.name);
+            item.title = format!("Start load test: {}", i.name);
             item.details.push((
-                "스크립트".into(),
-                format!("{} (리비전 {})", f.path, f.revision),
+                "Script".into(),
+                format!("{} (revision {})", f.path, f.revision),
             ));
             item.details.push((
-                "규모".into(),
+                "Load".into(),
                 format!(
-                    "에이전트 {}대 × vuser {} = 총 vuser {}",
+                    "{} agent(s) × {} vusers = {} vusers in total",
                     cfg.agents,
                     cfg.vusers_per_agent,
                     cfg.agents * cfg.vusers_per_agent
                 ),
             ));
             item.details.push((
-                "종료 조건".into(),
+                "Stop condition".into(),
                 match cfg.threshold {
-                    Threshold::Duration => format!("{} 동안", cfg.duration),
+                    Threshold::Duration => format!("After {}", cfg.duration),
                     Threshold::Iterations => {
-                        format!("vuser당 {}회 반복", cfg.iterations.unwrap_or(0))
+                        format!("{} iterations per vuser", cfg.iterations.unwrap_or(0))
                     }
                 },
             ));
             item.details.push((
-                "램프업".into(),
+                "Ramp-up".into(),
                 i.ramp_up
                     .clone()
                     .filter(|_| cfg.ramp_up.enabled)
-                    .unwrap_or_else(|| "없음 (한꺼번에 시작)".into()),
+                    .unwrap_or_else(|| "None (all at once)".into()),
             ));
             item.details
-                .push(("쓸 수 있는 에이전트".into(), format!("{usable}대")));
+                .push(("Agents available".into(), usable.to_string()));
             if (usable as u64) < cfg.agents {
                 item.warnings.push(format!(
-                    "쓸 수 있는 에이전트가 {usable}대뿐이라 시작하자마자 실패합니다"
+                    "Only {usable} agent(s) available, so the test will fail as soon as it starts"
                 ));
             }
             item.targets = script_targets(&f.content);
@@ -474,12 +473,12 @@ pub async fn confirmation(
         "discover_nearby" => {
             let i: crate::discovery::ScanInput = parse(input)?;
             let p = crate::discovery::plan(app, &i).await?;
-            item.title = format!("주변 서버 탐색: {}", p.cidr);
-            item.details.push(("에이전트".into(), p.agent_name.clone()));
+            item.title = format!("Nearby server scan: {}", p.cidr);
+            item.details.push(("Agent".into(), p.agent_name.clone()));
             item.details.push((
-                "범위".into(),
+                "Range".into(),
                 format!(
-                    "주소 {}개 × 포트 {}개 ({})",
+                    "{} addresses × {} ports ({})",
                     p.hosts,
                     p.ports.len(),
                     p.ports
@@ -490,19 +489,19 @@ pub async fn confirmation(
                 ),
             ));
             item.details.push((
-                "속도".into(),
+                "Speed".into(),
                 format!(
-                    "연결 시도 초당 {}회, 포트 확인 약 {}초",
+                    "{} connection attempts per second, port check takes about {} s",
                     p.rate, p.estimated_secs
                 ),
             ));
             item.details.push((
-                "보내는 것".into(),
-                "열린 포트마다 GET 요청 15개 안팎 (/, 헬스 체크, OpenAPI 문서)".into(),
+                "What is sent".into(),
+                "About 15 GET requests per open port (/, health checks, OpenAPI documents)".into(),
             ));
             item.targets = vec![p.cidr];
         }
-        _ => return Err(format!("확인이 필요 없는 도구입니다: {name}")),
+        _ => return Err(format!("This tool needs no confirmation: {name}")),
     }
     Ok(item)
 }
@@ -563,7 +562,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
             let n = i.last_seconds.unwrap_or(15).clamp(1, 120);
             let (t, ticks) = app
                 .test_with_recent(&i.test_id, n)
-                .ok_or_else(|| "테스트가 없습니다".to_string())?;
+                .ok_or_else(|| "Test not found".to_string())?;
             Ok(json!({
                 "id": t.id, "name": t.name, "status": t.status, "error": t.error,
                 "started_at_unix_ms": t.started_at_unix_ms,
@@ -579,7 +578,7 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                 .await
                 .map_err(err)?;
             Ok(
-                json!({"ok": true, "note": "중지 요청을 보냈습니다. graceful stop 시간 안에 멈춥니다"}),
+                json!({"ok": true, "note": "Stop requested. It stops within the graceful stop time"}),
             )
         }
         "list_scripts" => Ok(json!(list_scripts(State(app.clone())).await.0)),
@@ -647,10 +646,10 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
             let s = crate::discovery::start(app, &i).await?;
             Ok(json!({
                 "scan_id": s.id, "cidr": s.cidr, "agent_id": s.agent_id, "status": s.status,
-                "note": "탐색을 시작했습니다. 보통 수십 초 걸립니다. list_nearby_services 로 결과를 보세요",
+                "note": "The scan has started and usually takes tens of seconds. See the results with list_nearby_services",
             }))
         }
-        _ => Err(format!("알 수 없는 도구: {name}")),
+        _ => Err(format!("Unknown tool: {name}")),
     }
 }
 
@@ -728,7 +727,7 @@ fn test_view(t: &TestRun, timeline: bool, script: bool) -> Value {
                 }))
                 .collect::<Vec<_>>());
             if step > 1 {
-                v["timeline_note"] = json!(format!("{step}초 간격으로 줄였습니다"));
+                v["timeline_note"] = json!(format!("Reduced to {step}-second intervals"));
             }
         }
     }

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
 import { scriptKeys } from '@/entities/script'
+import { tx } from '@/shared/i18n'
 
 const useInvalidate = () => {
   const qc = useQueryClient()
@@ -23,8 +24,8 @@ export function useUploadFiles() {
   return useMutation({
     mutationFn: async ({ folder, files }: { folder: string; files: File[] }) => {
       for (const f of files) {
-        if (f.size > 5 * 1024 * 1024) throw new Error(`${f.name}: 5MB 를 넘는 파일은 올릴 수 없습니다`)
-        await api.saveScript(`${folder ? `${folder}/` : ''}${f.name}`, await f.text(), `${f.name} 업로드`)
+        if (f.size > 5 * 1024 * 1024) throw new Error(tx('scriptFiles.filesOver5MbCant', { name: f.name }))
+        await api.saveScript(`${folder ? `${folder}/` : ''}${f.name}`, await f.text(), tx('scriptFiles.uploadName', { name: f.name }))
       }
     },
     onSuccess: done,

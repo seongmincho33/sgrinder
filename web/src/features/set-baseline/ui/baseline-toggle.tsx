@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/shared/api'
 import { testKeys } from '@/entities/test-run'
+import { tr, tx } from '@/shared/i18n'
 import { Button, Term } from '@/shared/ui'
 
 /**
@@ -15,7 +16,7 @@ export function BaselineToggle({ id, baseline, size = 'sm' }: { id: string; base
   })
   return (
     <Button size={size} variant={baseline ? undefined : 'ghost'} disabled={m.isPending} aria-pressed={baseline} onClick={() => m.mutate(!baseline)}>
-      {baseline ? <>★ <Term id="baseline">기준 실행</Term> (해제)</> : <>☆ 기준 실행으로 지정</>}
+      {baseline ? <>{tr('setBaseline.termUnset', { term: <Term id="baseline">{tx('setBaseline.baselineRun')}</Term> })}</> : <>{tx('setBaseline.setAsBaselineRun')}</>}
     </Button>
   )
 }

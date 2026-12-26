@@ -150,7 +150,7 @@ fn bad(e: impl std::fmt::Display) -> ApiErr {
     ApiErr(StatusCode::BAD_REQUEST, e.to_string())
 }
 fn not_found(what: &str) -> ApiErr {
-    ApiErr(StatusCode::NOT_FOUND, format!("{what} 가 없습니다"))
+    ApiErr(StatusCode::NOT_FOUND, format!("{what} not found"))
 }
 
 pub(crate) type ApiResult<T> = Result<T, ApiErr>;
@@ -268,7 +268,7 @@ fn load_tests(dir: Option<&PathBuf>) -> BTreeMap<String, TestEntry> {
                 // A test that was running when the controller stopped cannot be resumed.
                 if !run.status.is_done() && run.status != TestStatus::Ready {
                     run.status = TestStatus::Failed;
-                    run.error = Some("컨트롤러가 재시작되어 중단됨".into());
+                    run.error = Some("Interrupted because the controller restarted".into());
                 }
                 let timeline = run.report.as_ref().map(|r| r.timeline.clone());
                 let monitors = run.report.as_ref().map(|r| r.monitors.clone());
@@ -377,7 +377,7 @@ pub(crate) async fn get_test(
     Path(id): Path<String>,
 ) -> ApiResult<Json<TestRun>> {
     let st = app.lock();
-    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get(&id).ok_or_else(|| not_found("Test"))?;
     Ok(Json(e.run.clone()))
 }
 
@@ -385,7 +385,7 @@ pub(crate) async fn get_test(
 fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
     let mut o = read_options(script, "@script")?;
     if c.agents == 0 {
-        bail!("에이전트 수는 1 이상이어야 합니다");
+        bail!("The number of agents must be 1 or more");
     }
     o.vusers = c.vusers_per_agent;
     match c.threshold {
@@ -394,7 +394,7 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
             o.iterations = None;
         }
         Threshold::Iterations => {
-            o.iterations = Some(c.iterations.context("반복 횟수를 입력하세요")?);
+            o.iterations = Some(c.iterations.context("Enter the number of iterations")?);
             o.duration = Duration::ZERO;
         }
     }
@@ -417,19 +417,19 @@ fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
         LoadModel::Vusers => None,
         LoadModel::Rate => {
             if c.threshold != Threshold::Duration {
-                bail!("초당 요청 수(도착률) 모델은 실행 시간으로만 끝낼 수 있습니다");
+                bail!("A requests-per-second (arrival rate) test can only end by duration");
             }
             let r = c
                 .rate
                 .filter(|r| r.is_finite() && *r > 0.0)
-                .context("초당 시작할 반복 수를 입력하세요")?;
+                .context("Enter how many iterations to start per second")?;
             // Each agent runs its share; the stepped ramp-up becomes a linear rate ramp.
             Some(r / c.agents as f64)
         }
     };
     for v in &c.env {
         if !crate::envvars::valid_name(&v.name) {
-            bail!("환경 변수 이름이 올바르지 않습니다: {}", v.name);
+            bail!("Invalid environment variable name: {}", v.name);
         }
     }
     o.validate()?;
@@ -454,7 +454,7 @@ fn resolve_data_files(
         let path = crate::scripts::clean_path(&path)?;
         let f = scripts.get(&path, None).map_err(|_| {
             anyhow::anyhow!(
-                "스크립트가 읽는 데이터 파일 `{name}` 이 없습니다. 스크립트 화면에서 {path} 로 올리세요"
+                "The data file `{name}` read by the script is missing. Upload it as {path} on the Scripts page"
             )
         })?;
         out.push(DataFileRef {
@@ -472,7 +472,7 @@ pub(crate) async fn create_test(
     Json(req): Json<CreateTestRequest>,
 ) -> ApiResult<Json<TestRun>> {
     if req.config.script_path.is_empty() {
-        return Err(bad("스크립트를 고르세요"));
+        return Err(bad("Choose a script"));
     }
     let mut st = app.lock();
     let file = st
@@ -534,7 +534,7 @@ pub(crate) async fn create_test(
 
 fn test_name(name: String) -> String {
     if name.trim().is_empty() {
-        "이름 없는 테스트".into()
+        "Untitled test".into()
     } else {
         name
     }
@@ -547,7 +547,7 @@ pub(crate) async fn update_test(
     Json(req): Json<CreateTestRequest>,
 ) -> ApiResult<Json<TestRun>> {
     if req.config.script_path.is_empty() {
-        return Err(bad("스크립트를 고르세요"));
+        return Err(bad("Choose a script"));
     }
     let mut st = app.lock();
     let file = st
@@ -557,11 +557,11 @@ pub(crate) async fn update_test(
     let opts = effective_options(&file.content, &req.config).map_err(|e| bad(format!("{e:#}")))?;
     let data_files = resolve_data_files(&st.scripts, &req.config.script_path, &file.content)
         .map_err(|e| bad(format!("{e:#}")))?;
-    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
     if e.run.status != TestStatus::Ready {
         return Err(ApiErr(
             StatusCode::CONFLICT,
-            "이미 실행한 테스트는 고칠 수 없습니다. 복제해서 새로 만드세요".into(),
+            "A test that has already run can't be edited. Clone it to make a new one".into(),
         ));
     }
     e.run.name = test_name(req.name);
@@ -591,11 +591,11 @@ pub(crate) async fn start_test(
 ) -> ApiResult<Json<TestRun>> {
     let req = body.map(|b| b.0).unwrap_or_default();
     let mut st = app.lock();
-    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
     if e.run.status != TestStatus::Ready {
         return Err(ApiErr(
             StatusCode::CONFLICT,
-            "이미 실행했거나 실행 중인 테스트입니다".into(),
+            "This test has already run or is running".into(),
         ));
     }
     let opts =
@@ -624,7 +624,7 @@ pub(crate) async fn stop_test(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let st = app.lock();
-    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get(&id).ok_or_else(|| not_found("Test"))?;
     e.cancel.cancel();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -642,7 +642,7 @@ async fn delete_tests(State(app): State<Arc<App>>, Json(b): Json<Ids>) -> ApiRes
     {
         return Err(ApiErr(
             StatusCode::CONFLICT,
-            "실행 중인 테스트는 지울 수 없습니다. 먼저 중지하세요".into(),
+            "A running test can't be deleted. Stop it first".into(),
         ));
     }
     for id in &b.ids {
@@ -667,7 +667,7 @@ async fn set_comment(
     Json(b): Json<CommentBody>,
 ) -> ApiResult<StatusCode> {
     let mut st = app.lock();
-    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get_mut(&id).ok_or_else(|| not_found("Test"))?;
     e.run.comment = b.comment;
     if e.run.status.is_done() {
         persist(&app, &e.run);
@@ -687,9 +687,9 @@ async fn set_baseline(
     Json(b): Json<BaselineBody>,
 ) -> ApiResult<StatusCode> {
     let mut st = app.lock();
-    let e = st.tests.get(&id).ok_or_else(|| not_found("테스트"))?;
+    let e = st.tests.get(&id).ok_or_else(|| not_found("Test"))?;
     if b.baseline && e.run.report.is_none() {
-        return Err(bad("끝난 테스트만 기준으로 정할 수 있습니다"));
+        return Err(bad("Only a finished test can be the baseline"));
     }
     let script = e.run.config.script_path.clone();
     let mut changed = Vec::new();
@@ -731,7 +731,7 @@ async fn live(
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     if !app.lock().tests.contains_key(&id) {
-        return Err(not_found("테스트"));
+        return Err(not_found("Test"));
     }
     Ok(ws.on_upgrade(move |socket| live_socket(app, id, socket)))
 }
@@ -811,7 +811,7 @@ async fn drive(
                 let mut st = app.lock();
                 if let Some(e) = st.tests.get_mut(&id) {
                     set_status(e, TestStatus::Canceled, None);
-                    log(e, LogLevel::Info, "controller", "예약이 취소되었습니다");
+                    log(e, LogLevel::Info, "controller", "The schedule was canceled");
                     persist(&app, &e.run);
                 }
                 return;
@@ -847,12 +847,12 @@ async fn drive(
         let e = st.tests.get_mut(&id).expect("checked above");
         if usable.len() < need {
             let msg = format!(
-                "쓸 수 있는 에이전트가 부족합니다 (필요 {need}, 가능 {}{})",
+                "Not enough agents available (needed {need}, available {}{})",
                 usable.len(),
                 cfg.region
                     .as_deref()
                     .filter(|r| !r.is_empty())
-                    .map(|r| format!(", 리전 {r}"))
+                    .map(|r| format!(", region {r}"))
                     .unwrap_or_default()
             );
             log(e, LogLevel::Error, "controller", msg.clone());
@@ -883,7 +883,7 @@ async fn drive(
             LogLevel::Info,
             "controller",
             format!(
-                "에이전트 {}대에서 시작합니다: {} (에이전트당 vuser {})",
+                "Starting on {} agent(s): {} ({} vusers per agent)",
                 need,
                 names.join(", "),
                 opts.vusers
@@ -981,21 +981,24 @@ async fn drive(
 
         let mut stop_reason: Option<String> = None;
         if cancel.is_cancelled() {
-            stop_reason = Some("사용자가 중지했습니다".into());
+            stop_reason = Some("Stopped by the user".into());
         } else if exec.done.values().any(|r| r.end_reason == "init_failed") {
             // One agent's vusers could not start (e.g. a wrong password in `init`), so
             // the others would fail the same way: stop them instead of running to the end.
-            stop_reason = Some("vuser 시작(init)이 계속 실패해 테스트를 중지합니다".into());
+            stop_reason =
+                Some("Stopping the test because vusers keep failing to start (init)".into());
         } else if expected_end.is_some_and(|d| started.elapsed() > d + grace) {
-            stop_reason = Some("예정 시간이 지나도 끝나지 않아 중지합니다".into());
+            stop_reason = Some("Stopping because the test ran past its planned end".into());
         } else if let Some(why) = slo_breach(&slo, exec, e.run.config.ignore_samples) {
-            stop_reason = Some(format!("목표를 넘어 자동으로 중지합니다: {why}"));
+            stop_reason = Some(format!(
+                "Stopping automatically because a goal was missed: {why}"
+            ));
             e.exec.as_mut().expect("exec").abort_reason = Some(why);
         } else if !ignore_too_many_errors && exec.ticks >= 10 {
             let t = exec.total.total();
             if t.count >= 100 && t.errors * 2 > t.count {
                 stop_reason = Some(format!(
-                    "에러율이 50%를 넘어 중지합니다 ({} / {})",
+                    "Stopping because the error rate went over 50% ({} / {})",
                     t.errors, t.count
                 ));
             }
@@ -1026,7 +1029,7 @@ async fn drive(
                         AgentResult {
                             end_reason: "interrupted".into(),
                             hard_stopped: true,
-                            error: Some("응답 없음".into()),
+                            error: Some("No response".into()),
                         },
                     );
                 }
@@ -1035,7 +1038,7 @@ async fn drive(
                     LogLevel::Error,
                     "controller",
                     format!(
-                        "응답하지 않는 에이전트를 포기합니다: {}",
+                        "Giving up on agents that don't respond: {}",
                         missing.join(", ")
                     ),
                 );
@@ -1185,13 +1188,17 @@ fn slo_breach(slo: &Slo, exec: &Exec, ignore: u64) -> Option<String> {
     if let Some(max) = slo.max_error_rate_pct {
         let rate = w.errors as f64 * 100.0 / w.count as f64;
         if rate > max {
-            return Some(format!("최근 {n}초 에러율 {rate:.1}% > 목표 {max}% 이하"));
+            return Some(format!(
+                "error rate over the last {n} s was {rate:.1}%, goal is {max}% or less"
+            ));
         }
     }
     if let Some(max) = slo.max_p95_ms {
         let p95 = w.hist.value_at_quantile(0.95) as f64 / 1000.0;
         if p95 > max {
-            return Some(format!("최근 {n}초 p95 {p95:.0} ms > 목표 {max} ms 이하"));
+            return Some(format!(
+                "p95 over the last {n} s was {p95:.0} ms, goal is {max} ms or less"
+            ));
         }
     }
     None
@@ -1329,7 +1336,7 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         LogLevel::Info,
         "controller",
         format!(
-            "끝났습니다: {} 요청, 에러 {}, {:.1}초",
+            "Finished: {} requests, {} errors, {:.1} s",
             tot.count, tot.errors, duration_secs
         ),
     );
@@ -1340,8 +1347,8 @@ fn finish(app: &App, id: &str, opts: &Options, user_stopped: bool) {
         (
             TestStatus::Failed,
             Some(
-                "vuser 를 시작하지 못했습니다. 스크립트의 init (로그인 등)에서 계속 에러가 났어요. \
-                 스크립트 에러를 확인하세요."
+                "Vusers couldn't start. The script's init (login and so on) kept failing. \
+                 Check the script errors."
                     .into(),
             ),
         )
@@ -1464,7 +1471,7 @@ pub(crate) async fn validate_script(
     State(app): State<Arc<App>>,
     Json(b): Json<ValidateBody>,
 ) -> Json<ScriptValidation> {
-    let mut log = vec!["vuser 1명으로 init(), run() 을 한 번 실행합니다".to_string()];
+    let mut log = vec!["Running init() and run() once with 1 vuser".to_string()];
     let (env, secrets) = app.env.resolve(&b.env);
     let mut files = BTreeMap::new();
     {
@@ -1479,12 +1486,10 @@ pub(crate) async fn validate_script(
             };
             match crate::scripts::clean_path(&full).and_then(|p| st.scripts.get(&p, None)) {
                 Ok(f) => {
-                    log.push(format!("데이터 파일 {name}: {} 바이트", f.content.len()));
+                    log.push(format!("Data file {name}: {} bytes", f.content.len()));
                     files.insert(name, f.content.into());
                 }
-                Err(_) => log.push(format!(
-                    "데이터 파일 {name} 을 찾지 못했습니다 ({full} 에 올리세요)"
-                )),
+                Err(_) => log.push(format!("Data file {name} not found (upload it as {full})")),
             }
         }
     }
@@ -1494,7 +1499,7 @@ pub(crate) async fn validate_script(
     }) {
         Ok(o) => o,
         Err(e) => {
-            log.push(format!("스크립트를 불러오는 중 에러: {e:#}"));
+            log.push(format!("Error loading the script: {e:#}"));
             return Json(ScriptValidation {
                 ok: false,
                 log,
@@ -1535,11 +1540,11 @@ pub(crate) async fn validate_script(
     .await;
     let ok = match res {
         Err(_) => {
-            log.push("30초 안에 끝나지 않았습니다".into());
+            log.push("It didn't finish within 30 seconds".into());
             false
         }
         Ok(Err(e)) => {
-            log.push(format!("실행 에러: {e:#}"));
+            log.push(format!("Run error: {e:#}"));
             false
         }
         Ok(Ok(r)) => {
@@ -1547,7 +1552,7 @@ pub(crate) async fn validate_script(
                 let statuses: Vec<String> =
                     s.statuses.iter().map(|(k, v)| format!("{k}×{v}")).collect();
                 log.push(format!(
-                    "{name} -> {} 요청, 상태 {} , 평균 {:.1} ms{}",
+                    "{name} -> {} requests, status {}, average {:.1} ms{}",
                     s.count,
                     if statuses.is_empty() {
                         "-".into()
@@ -1556,7 +1561,7 @@ pub(crate) async fn validate_script(
                     },
                     s.mean_ms,
                     if s.errors > 0 {
-                        format!(", 에러 {:?}", s.error_kinds)
+                        format!(", errors {:?}", s.error_kinds)
                     } else {
                         String::new()
                     }
@@ -1565,15 +1570,15 @@ pub(crate) async fn validate_script(
             for (k, c) in &r.checks {
                 log.push(format!(
                     "check \"{k}\": {}",
-                    if c.fails == 0 { "통과" } else { "실패" }
+                    if c.fails == 0 { "passed" } else { "failed" }
                 ));
             }
             for (k, n) in &r.script_errors {
-                log.push(format!("스크립트 에러 ({n}회): {k}"));
+                log.push(format!("Script error ({n}×): {k}"));
             }
             for e in r.error_samples.iter().take(3) {
                 log.push(format!(
-                    "실패한 요청: {} {} -> {}{}",
+                    "Failed request: {} {} -> {}{}",
                     e.method,
                     e.url,
                     if e.status > 0 {
@@ -1585,7 +1590,7 @@ pub(crate) async fn validate_script(
                         String::new()
                     } else {
                         format!(
-                            " 응답: {}",
+                            " response: {}",
                             e.response_body.chars().take(200).collect::<String>()
                         )
                     }
@@ -1593,9 +1598,9 @@ pub(crate) async fn validate_script(
             }
             let ok = r.script_errors.is_empty() && r.total.errors == 0;
             log.push(if ok {
-                "검증 성공: 에러 없음".into()
+                "Validation passed: no errors".into()
             } else {
-                "검증 실패".into()
+                "Validation failed".into()
             });
             ok
         }
@@ -1624,10 +1629,7 @@ async fn set_approved(
     Json(b): Json<ApprovedBody>,
 ) -> ApiResult<StatusCode> {
     let mut st = app.lock();
-    let a = st
-        .agents
-        .get_mut(&id)
-        .ok_or_else(|| not_found("에이전트"))?;
+    let a = st.agents.get_mut(&id).ok_or_else(|| not_found("Agent"))?;
     a.info.approved = b.approved;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1650,7 +1652,7 @@ async fn stop_agents(State(app): State<Arc<App>>, Json(b): Json<Ids>) -> ApiResu
 async fn update_agents() -> ApiErr {
     ApiErr(
         StatusCode::NOT_IMPLEMENTED,
-        "에이전트 자동 업데이트는 아직 없습니다. 새 이미지로 에이전트를 다시 띄우세요".into(),
+        "Agents can't update themselves yet. Restart them with the new image".into(),
     )
 }
 
@@ -1659,7 +1661,7 @@ async fn agent_monitor(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Vec<MonitorSample>>> {
     let st = app.lock();
-    let a = st.agents.get(&id).ok_or_else(|| not_found("에이전트"))?;
+    let a = st.agents.get(&id).ok_or_else(|| not_found("Agent"))?;
     Ok(Json(a.history.iter().cloned().collect()))
 }
 
@@ -1781,10 +1783,15 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                 exec.done.entry(id.clone()).or_insert(AgentResult {
                     end_reason: "interrupted".into(),
                     hard_stopped: true,
-                    error: Some("연결이 끊겼습니다".into()),
+                    error: Some("Disconnected".into()),
                 });
             }
-            log(e, LogLevel::Error, &id, "컨트롤러와 연결이 끊겼습니다");
+            log(
+                e,
+                LogLevel::Error,
+                &id,
+                "Lost the connection to the controller",
+            );
         }
     }
 }
@@ -1862,8 +1869,8 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
                 },
             );
             match error {
-                Some(err) => log(e, LogLevel::Error, id, format!("실패: {err}")),
-                None => log(e, LogLevel::Info, id, format!("끝남 ({end_reason})")),
+                Some(err) => log(e, LogLevel::Error, id, format!("Failed: {err}")),
+                None => log(e, LogLevel::Info, id, format!("Done ({end_reason})")),
             }
         }
     }

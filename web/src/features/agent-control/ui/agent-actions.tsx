@@ -1,3 +1,4 @@
+import { tx } from '@/shared/i18n'
 import { Button } from '@/shared/ui'
 import { useAgentControl } from '../model/mutations'
 
@@ -9,7 +10,7 @@ export function ApproveToggle({ id, approved, name }: { id: string; approved: bo
       type="button"
       role="switch"
       aria-checked={approved}
-      aria-label={`${name ?? '에이전트'} 승인`}
+      aria-label={tx('agentControl.approveName', { name: name ?? tx('agentControl.agent') })}
       className="switch"
       disabled={approve.isPending}
       onClick={() => approve.mutate({ id, approved: !approved })}
@@ -17,7 +18,7 @@ export function ApproveToggle({ id, approved, name }: { id: string; approved: bo
       <span className="switch__track" aria-hidden>
         <span className="switch__thumb" />
       </span>
-      {approved ? '승인됨' : '승인 안 됨'}
+      {approved ? tx('agentControl.approved') : tx('agentControl.notApproved')}
     </button>
   )
 }
@@ -29,10 +30,10 @@ export function AgentBulkActions({ ids, single }: { ids: string[]; single?: bool
   return (
     <span className="toolbar">
       <Button size="sm" disabled={!ids.length || update.isPending} onClick={() => update.mutate(ids)}>
-        {single ? '최신 버전으로 업데이트' : `선택 업데이트${n}`}
+        {single ? tx('agentControl.updateToTheLatestVersion') : tx('agentControl.updateSelected', { n })}
       </Button>
       <Button size="sm" disabled={!ids.length || stop.isPending} onClick={() => stop.mutate(ids)}>
-        {single ? '에이전트 중지' : `선택 중지${n}`}
+        {single ? tx('agentControl.stopAgent') : tx('agentControl.stopSelected', { n })}
       </Button>
     </span>
   )

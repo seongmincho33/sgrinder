@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ConfirmCard } from '@/features/assistant-chat'
 import { mcpApi, type McpApproval } from '@/shared/api'
+import { languageCode, serverText, tr, tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert } from '@/shared/ui'
 
@@ -24,9 +25,9 @@ export function McpApprovals() {
   const decide = useMutation({
     mutationFn: ({ a, approved }: { a: McpApproval; approved: boolean }) => mcpApi.decide(a.id, approved),
     onSuccess: (r, { a, approved }) => {
-      if (!approved) setResult({ tone: 'good', text: `거부했습니다: ${a.item.title}` })
-      else if (r.ok) setResult({ tone: 'good', text: `승인해서 실행했습니다: ${a.item.title}` })
-      else setResult({ tone: 'critical', text: `실행하지 못했습니다: ${r.error ?? ''}` })
+      if (!approved) setResult({ tone: 'good', text: tx('mcpApprovals.declinedTitle', { title: serverText(a.item.title) }) })
+      else if (r.ok) setResult({ tone: 'good', text: tx('mcpApprovals.approvedAndRan', { title: serverText(a.item.title) }) })
+      else setResult({ tone: 'critical', text: tx('mcpApprovals.couldntRun', { error: serverText(r.error ?? '') }) })
       void qc.invalidateQueries({ queryKey: KEY })
       setTimeout(() => setResult(null), 6000)
     },
@@ -35,12 +36,10 @@ export function McpApprovals() {
   const items = list.data ?? []
   if (!items.length && !result) return null
   return (
-    <aside className="mcp-approvals" aria-label="외부 AI 승인 요청" aria-live="polite">
+    <aside className="mcp-approvals" aria-label={tx('mcpApprovals.externalAiApprovalRequests')} aria-live="polite">
       {items.map((a) => (
         <div key={a.id} className="mcp-approvals__item">
-          <div className="mcp-approvals__from">
-            외부 AI <strong>{a.client}</strong> 의 요청 · {new Date(a.created_at_unix_ms).toLocaleTimeString()}
-          </div>
+          <div className="mcp-approvals__from">{tr('mcpApprovals.requestedByExternalAi', { client: <strong>{a.client}</strong>, time: new Date(a.created_at_unix_ms).toLocaleTimeString(languageCode()) })}</div>
           <ConfirmCard
             item={a.item}
             disabled={decide.isPending}
