@@ -321,6 +321,18 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                     cancel.cancel();
                 });
             }
+            ToAgent::CountNeighbors { request_id } => {
+                if !cfg.allow_discovery {
+                    continue;
+                }
+                let (tx, from) = (out_tx.clone(), vantage.clone());
+                tokio::spawn(async move {
+                    let known = crate::discovery::presence::count_known(&from).await;
+                    let _ = tx.send(ToController::Discovery {
+                        event: AgentEvent::Neighbors { request_id, known },
+                    });
+                });
+            }
             ToAgent::CancelDiscover { scan_id } => {
                 if let Some((id, c)) = &scanning {
                     if *id == scan_id {

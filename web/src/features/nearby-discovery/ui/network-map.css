@@ -80,6 +80,29 @@
 .device p { margin: 0; color: var(--text-2); }
 .device ul, .device ol { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; }
 
+.quiet, .quiet__result { display: grid; gap: 10px; justify-items: start; font-size: 13px; }
+.quiet__result strong { font-size: 18px; }
+.quiet__result p { margin: 0; color: var(--text-2); max-width: 70ch; }
+.quiet__devices { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.flaws { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.flaws h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.flaws p { margin: 0; color: var(--text-2); }
+.flaws__report { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.flaws p.flaws__attacked { color: var(--critical); font-weight: 600; }
+.flaws__way { display: grid; grid-template-columns: auto minmax(16px, 1fr) auto; align-items: center; gap: 10px; }
+.flaws__way i { height: 2px; background: linear-gradient(90deg, var(--warning), var(--accent)); }
+.flaws__step { display: grid; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; }
+.flaws__step--now { border-color: var(--warning); }
+.flaws__step span { font-size: 11px; color: var(--text-2); }
+.flaws ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
+.flaws li > span:last-child { display: block; color: var(--text-2); font-size: 12px; }
+.flaws__sev { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border-strong); }
+.flaws__sev--critical { background: var(--critical); border-color: var(--critical); color: #fff; }
+.flaws__sev--high { background: var(--warning); border-color: var(--warning); color: #1a1a1a; }
+.flaws__source { display: grid; justify-items: start; gap: 4px; }
+.flaws__source p { font-size: 12px; }
+
 .permit { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
 .permit legend { padding: 0; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
 .permit label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-1); cursor: pointer; }

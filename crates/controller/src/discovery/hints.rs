@@ -4,6 +4,7 @@
 //! an open port may well be intended, and no hint does not mean safe. Services only this
 //! computer can reach get none.
 
+use super::flaws::{Report, Severity};
 use super::{Reach, Service};
 use serde::Serialize;
 
@@ -28,6 +29,7 @@ pub enum HintId {
     DirectoryListing,
     ApiDocsVisible,
     VersionVisible,
+    OldVersion,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -50,6 +52,7 @@ impl Hint {
             HintId::DirectoryListing => "The home page looks like a list of the server's files",
             HintId::ApiDocsVisible => "The API documentation can be read without a login. Fine for development, often unwanted in production",
             HintId::VersionVisible => "The server tells its exact version, which makes known flaws easier to look up",
+            HintId::OldVersion => "Publicly known flaws list the version this server tells. It may be patched anyway (Linux distributions keep the number), so check, and update if needed",
         }
     }
 }
@@ -67,7 +70,7 @@ const SENSITIVE_ACTUATOR: [&str; 9] = [
     "logfile",
 ];
 
-pub fn hints(s: &Service) -> Vec<Hint> {
+pub fn hints(s: &Service, reports: &[Report]) -> Vec<Hint> {
     if s.reach == Reach::LocalOnly {
         return vec![];
     }
@@ -120,6 +123,23 @@ pub fn hints(s: &Service) -> Vec<Hint> {
     {
         add(HintId::DirectoryListing, Level::Check, None);
     }
+    let old: Vec<&Report> = reports.iter().filter(|r| r.total > 0).collect();
+    if !old.is_empty() {
+        let serious = |r: &&Report| r.exploited > 0 || r.worst >= Some(Severity::High);
+        let names: Vec<_> = old
+            .iter()
+            .map(|r| format!("{} {}", r.name, r.version))
+            .collect();
+        add(
+            HintId::OldVersion,
+            if old.iter().any(serious) {
+                Level::Check
+            } else {
+                Level::Note
+            },
+            Some(names.join(", ")),
+        );
+    }
     if let Some(d) = &s.openapi {
         add(HintId::ApiDocsVisible, Level::Note, Some(d.source.clone()));
     }
@@ -154,7 +174,7 @@ mod tests {
     }
 
     fn ids(s: &Service) -> Vec<(HintId, Level)> {
-        hints(s).iter().map(|h| (h.id, h.level)).collect()
+        hints(s, &[]).iter().map(|h| (h.id, h.level)).collect()
     }
 
     #[test]
@@ -171,6 +191,20 @@ mod tests {
     }
 
     #[test]
+    fn an_old_version_is_worth_checking() {
+        let s = svc(serde_json::json!({ "status": 200, "server": "Apache/2.4.49 (Unix)" }));
+        let list = crate::discovery::flaws::FlawList::built_in();
+        let hint = |s: &Service| {
+            let all = hints(s, &s.reports(&list));
+            all.into_iter().find(|h| h.id == HintId::OldVersion)
+        };
+        let h = hint(&s).unwrap();
+        assert_eq!(h.level, Level::Check);
+        assert_eq!(h.detail.as_deref(), Some("Apache 2.4.49"));
+        assert!(hint(&svc(serde_json::json!({ "server": "Apache" }))).is_none());
+    }
+
+    #[test]
     fn reads_signals_from_what_answered() {
         let s = svc(serde_json::json!({
             "status": 200, "title": "Index of /", "server": "nginx/1.18.0 (Ubuntu)",
@@ -184,10 +218,10 @@ mod tests {
                 (HintId::VersionVisible, Level::Note),
             ]
         );
-        assert_eq!(hints(&s)[0].detail.as_deref(), Some("env, heapdump"));
+        assert_eq!(hints(&s, &[])[0].detail.as_deref(), Some("env, heapdump"));
         let quiet = serde_json::json!({ "status": 200, "server": "nginx", "actuator": ["health"] });
-        assert!(hints(&svc(quiet)).is_empty());
+        assert!(hints(&svc(quiet), &[]).is_empty());
         // A login page in front of the search server is what it should have.
-        assert!(hints(&svc(serde_json::json!({ "port": 9200, "status": 401 }))).is_empty());
+        assert!(ids(&svc(serde_json::json!({ "port": 9200, "status": 401 }))).is_empty());
     }
 }

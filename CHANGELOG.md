@@ -6,6 +6,11 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+### Added
+
+- Known flaws (CVE) on the nearby-servers map: if a server tells its version (nginx, Apache, PHP, Tomcat, Elasticsearch, WordPress), sgrinder compares it with a built-in public list and says what may need an update. Only versions are compared, on your computer. A button fetches the latest list.
+- "Count quietly" on the nearby-servers page shows how many devices your computer already knows on its network, without sending them anything.
+
 ## 0.1.0 - 2026-12-26
 
 The first release. What sgrinder can do is in the [README](README.md). The lists below matter only if you built sgrinder from source before this release.
