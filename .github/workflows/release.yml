@@ -11,6 +11,7 @@ on:
       - scripts/**
       - install.sh
       - install.ps1
+      - crates/cli/src/main.rs
       - crates/cli/src/start.rs
 permissions:
   contents: read

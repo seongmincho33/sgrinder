@@ -120,8 +120,24 @@ struct RunArgs {
     quiet: bool,
 }
 
+/// Windows wakes timers only about every 15.6 ms unless a program asks for more, which
+/// would stretch every short `sleep()` and delay in a test. Windows undoes this when the
+/// process ends.
+#[cfg(windows)]
+fn use_fine_timers() {
+    #[link(name = "winmm")]
+    extern "system" {
+        fn timeBeginPeriod(period_ms: u32) -> u32;
+    }
+    // SAFETY: takes a plain number and touches no memory of ours. If it fails, timers
+    // simply stay coarse.
+    unsafe { timeBeginPeriod(1) };
+}
+
 fn main() {
     let cli = Cli::parse();
+    #[cfg(windows)]
+    use_fine_timers();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
