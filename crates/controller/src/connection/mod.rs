@@ -635,7 +635,7 @@ async fn get_options(Shared(app): Shared<Arc<App>>) -> Json<Value> {
         "agents": agents.iter().map(|(id, name)| json!({
             "id": id,
             "name": name,
-            "localhost_is_computer": app.discovery.localhost_is_computer(id),
+            "localhost": app.discovery.localhost_is_computer(id),
         })).collect::<Vec<_>>(),
         "max_agents": MAX_AGENTS,
         "load_test_running": app.idle(|idle| !idle),
@@ -669,7 +669,10 @@ async fn post_check(Shared(app): Shared<Arc<App>>, Json(b): Json<CheckBody>) -> 
             Err(_) => return bad(StatusCode::BAD_REQUEST, "The IP address is not valid"),
         },
     };
-    let on_localhost = url.host_str().is_some_and(is_loopback);
+    let on_localhost = match ip {
+        Some(ip) => is_loopback(&ip.to_string()),
+        None => url.host_str().is_some_and(is_loopback),
+    };
     let url = String::from(url);
     let tries = b.tries.unwrap_or(QUICK);
     if !TRIES.contains(&tries) {
@@ -685,7 +688,7 @@ async fn post_check(Shared(app): Shared<Arc<App>>, Json(b): Json<CheckBody>) -> 
     let mut agents = ready_agents(&app, |id| app.discovery.can_connect(id)).await;
     if !b.agent_ids.is_empty() {
         agents.retain(|a| b.agent_ids.contains(&a.0));
-    } else if ip.is_none() && on_localhost {
+    } else if on_localhost {
         // An agent in a container has a localhost of its own.
         let real = |a: &(String, String)| app.discovery.localhost_is_computer(&a.0);
         if agents.iter().any(real) {

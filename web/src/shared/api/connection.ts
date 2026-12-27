@@ -112,13 +112,8 @@ export interface ConnectionSummary {
 export interface ConnectionOptions {
   /** Servers that load tests were aimed at */
   servers: { address: string; ip: string | null; test_name: string }[]
-  /** Agents that can check right now */
-  agents: {
-    id: string
-    name: string
-    /** false: in a container, where localhost is the container itself */
-    localhost_is_computer: boolean
-  }[]
+  /** Agents that can check right now. localhost: there it means the computer, not a container */
+  agents: { id: string; name: string; localhost: boolean }[]
   max_agents: number
   load_test_running: boolean
 }

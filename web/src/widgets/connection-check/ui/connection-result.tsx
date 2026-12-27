@@ -23,7 +23,7 @@ export function ConnectionResult({ check: c }: { check: ConnectionCheck }) {
   const [live] = useState(c.status === 'running')
   const apart = differ(c.views)
   // Each agent looked at its own computer there, so the ones that differ say nothing about the way
-  const own = !c.ip && isLoopback(c.url)
+  const own = isLoopback(c.url, c.ip)
   const first = c.views.find((v) => v.verdict && (own && apart ? v.verdict !== 'fail' : v.verdict === 'fail'))
   const view = c.views.find((v) => v.agent_id === picked) ?? first ?? c.views[0]
   return (

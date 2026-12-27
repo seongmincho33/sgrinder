@@ -22,9 +22,9 @@ export function ConnectionForm({ given }: { given: { address?: string; ip?: stri
   const agents = options?.agents ?? []
   const max = options?.max_agents ?? 0
   // An agent in a container has a localhost of its own, so one outside is the better choice
-  const outside = !ip.trim() && isLoopback(address) && agents.some((a) => a.localhost_is_computer)
+  const outside = isLoopback(address, ip) && agents.some((a) => a.localhost)
   // The first ones look, as many as may. Unchecking one lets the next one in
-  const chosen = agents.filter((a) => set[a.id] ?? (!outside || a.localhost_is_computer)).slice(0, max)
+  const chosen = agents.filter((a) => set[a.id] ?? (!outside || a.localhost)).slice(0, max)
   const blocked = options?.load_test_running ? 'load' : options && !agents.length ? 'agent' : null
   const ok = !!address.trim() && !blocked && !!options && chosen.length > 0
 
@@ -102,7 +102,7 @@ export function ConnectionForm({ given }: { given: { address?: string; ip?: stri
             )}
           </div>
         </details>
-        {outside && agents.some((a) => !a.localhost_is_computer) && <p className="card__sub">{tx('conn.localhostPicked')}</p>}
+        {outside && agents.some((a) => !a.localhost) && <p className="card__sub">{tx('conn.localhostPicked')}</p>}
         {blocked === 'load' && <Alert tone="info">{serverText("A load test is running. Check the connection after it ends so the measurements aren't disturbed")}</Alert>}
         {blocked === 'agent' && <Alert tone="warning">{tr('conn.noAgent', { link: <Link to="/agents">{tx('common.agents')}</Link> })}</Alert>}
         {start.error && <Alert tone="critical">{serverText(start.error.message)}</Alert>}

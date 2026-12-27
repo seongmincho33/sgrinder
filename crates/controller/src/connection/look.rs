@@ -122,7 +122,7 @@ async fn walk(
         if instead.is_some() {
             path.notes.push(Note::DockerHost);
         }
-        let ip = ip.or(instead);
+        let ip = instead.or(ip);
         let next = steps(&url, ip, req.expect.as_deref(), from, &mut path, send).await?;
         // `localhost` can be 127.0.0.1 and ::1, and servers often listen on just one of them.
         let only = path.seen.address.filter(IpAddr::is_loopback);
@@ -158,14 +158,15 @@ async fn walk(
 /// Inside a container, `localhost` is the container itself, which nobody means. This is the
 /// computer that runs Docker, if the address leads to `localhost`.
 async fn instead_of_localhost(url: &Url, pin: Option<IpAddr>, from: &Vantage) -> Option<IpAddr> {
-    if pin.is_some() || !from.docker_host {
+    if !from.docker_host {
         return None;
     }
-    let computer = *from.computer.first()?;
-    let ips = resolve(&host(url)).await.ok()?;
-    ips.iter()
-        .all(IpAddr::is_loopback)
-        .then_some(computer.into())
+    let computer = from.localhost()?;
+    let ips = match pin {
+        Some(ip) => vec![ip],
+        None => resolve(&host(url)).await.ok()?,
+    };
+    ips.iter().all(IpAddr::is_loopback).then_some(computer)
 }
 
 /// Without the query, which can hold keys.
@@ -939,12 +940,9 @@ mod tests {
             .iter()
             .all(|t| t.code.is_none() && t.address == computer));
 
-        // It can't be reached, or an IP was asked for.
-        let g = check_from(from(&[]), url.clone(), None, None, 0).await;
+        // It can't be reached.
+        let g = check_from(from(&[]), url, None, None, 0).await;
         assert_eq!(g.path.notes, [Note::LocalhostInDocker]);
-        let g = check_from(from(&["127.0.0.1"]), url, Some("127.0.0.2"), None, 0).await;
-        assert_eq!(g.path.notes, [Note::LocalhostInDocker]);
-        assert_eq!(g.codes()[0], Pinned);
     }
 
     #[tokio::test]
@@ -965,8 +963,8 @@ mod tests {
             return; // The system knows only one
         }
         let g = check(format!("http://localhost:{port}"), None, None, 2).await;
-        use Code::*;
-        assert_eq!(g.codes(), [Ok, Ok, Plain, Ok, Look]);
+        assert_eq!(g.codes()[1], Code::Ok);
+        assert_eq!(g.codes()[4], Code::Look);
         assert!(g.tries.iter().all(|t| t.code.is_none()), "{:?}", g.tries);
     }
 

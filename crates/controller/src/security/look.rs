@@ -6,7 +6,8 @@
 
 use super::tls::{self, TlsFacts};
 use super::CheckRequest;
-use crate::discovery::net::{is_private, Cidr, Vantage};
+use crate::discovery::net::{is_loopback, is_private, Cidr, Vantage};
+use crate::discovery::presence::Answer;
 use crate::discovery::{scan, Reach, Service};
 use reqwest::header::{HeaderMap, LOCATION, SET_COOKIE};
 use reqwest::Url;
@@ -133,15 +134,23 @@ pub(crate) fn place(ip: IpAddr, from: &Vantage) -> Option<Place> {
     }
 }
 
-async fn resolve(host: &str) -> Result<IpAddr, String> {
+async fn resolve(host: &str, port: u16) -> Result<IpAddr, String> {
     let host = host.trim_matches(['[', ']']);
     if let Ok(ip) = host.parse() {
         return Ok(ip);
     }
-    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, 0))
+    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
         .await
         .map(Iterator::collect)
         .unwrap_or_default();
+    // Development servers often listen on only one of 127.0.0.1 and ::1.
+    if is_loopback(host) {
+        for a in &found {
+            if knock(*a).await == Answer::Open {
+                return Ok(a.ip());
+            }
+        }
+    }
     found
         .iter()
         .find(|a| a.is_ipv4())
@@ -150,12 +159,39 @@ async fn resolve(host: &str) -> Result<IpAddr, String> {
         .ok_or_else(|| "The agent can't find the address of this name".into())
 }
 
+async fn knock(to: SocketAddr) -> Answer {
+    Answer::of(&tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(to)).await)
+}
+
+/// Why nothing came back, in words that say what to do. `moved`: a Docker agent looked at
+/// its computer instead of `localhost`.
+async fn why_silent(at: SocketAddr, moved: bool) -> String {
+    let (ip, port) = (at.ip(), at.port());
+    let answer = knock(at).await;
+    if moved && answer != Answer::Open {
+        return format!("This agent runs in Docker and looked at the computer around it ({ip}), but couldn't reach port {port} there. Check that the server is running, or choose an agent that runs outside Docker");
+    }
+    match answer {
+        Answer::Refused => format!("Nothing is listening on port {port} of {ip}. Check that the server is running and that the port is right"),
+        Answer::Silent => format!("Nothing came back from {ip} on port {port}. The server may be off, or a firewall may block this agent"),
+        Answer::Unreachable => format!("The agent has no way to {ip}. It may be on another network, or a firewall says no"),
+        Answer::Open => format!("Port {port} of {ip} is open, but no web page came back. Check whether the address needs https:// or another port"),
+    }
+}
+
 async fn look(site: &Site, ip: Option<IpAddr>, from: &Vantage) -> Result<SiteFacts, String> {
     let mut url = Url::parse(&site.origin).map_err(|e| e.to_string())?;
     let host = url.host_str().unwrap_or_default().to_string();
+    let port = url.port_or_known_default().unwrap_or(80);
+    let asked = ip.map_or_else(|| host.clone(), |ip| ip.to_string());
+    // The person means their computer, not the container this agent is in.
+    let moved = from.docker_host && is_loopback(&asked);
     let ip = match ip {
+        _ if moved => from.localhost().ok_or(
+            "This agent runs in Docker, where localhost is only its own container, and it can't reach the computer around it. Choose an agent that runs outside Docker",
+        )?,
         Some(ip) => ip,
-        None => resolve(&host).await?,
+        None => resolve(&host, port).await?,
     };
     let place = place(ip, from).ok_or("This address is not checked")?;
     let mut f = SiteFacts {
@@ -229,7 +265,9 @@ async fn look(site: &Site, ip: Option<IpAddr>, from: &Vantage) -> Result<SiteFac
             }
             f.service = Some(svc);
         }
-        Err(why) if f.tls.is_none() => return Err(format!("The server didn't answer ({why})")),
+        Err(_) if f.tls.is_none() => {
+            return Err(why_silent(SocketAddr::new(ip, port), moved).await);
+        }
         Err(_) => {}
     }
     // Loopback shows ports that nobody else can reach, and a public address is off limits.
@@ -351,6 +389,73 @@ mod tests {
         let c = cookie("SESSION=secret-value; Path=/; HttpOnly");
         assert!(c.http_only && !c.secure);
         assert!(!serde_json::to_string(&c).unwrap().contains("secret-value"));
+    }
+
+    fn ask(origin: String, ip: Option<&str>) -> CheckRequest {
+        CheckRequest {
+            check_id: "c".into(),
+            site: Site { origin, path: None },
+            ip: ip.map(|s| s.parse().unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn says_why_there_was_no_answer() {
+        // Free a port again, so that nothing listens there.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let why =
+            |origin: String, ip, from| async move { run(ask(origin, ip), from).await.unwrap_err() };
+        let local = || format!("http://localhost:{port}");
+        assert!(why(local(), None, Vantage::default())
+            .await
+            .starts_with("Nothing is listening on port"));
+
+        // A port that takes the connection and hangs up.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open = l.local_addr().unwrap().port();
+        tokio::spawn(async move { while l.accept().await.is_ok() {} });
+        assert!(
+            why(format!("http://localhost:{open}"), None, Vantage::default())
+                .await
+                .contains("is open, but no web page")
+        );
+
+        // In a container, `localhost` is the computer around it, or nothing at all.
+        let docker = |computer: Vec<std::net::Ipv4Addr>| Vantage {
+            docker_host: true,
+            computer,
+            ..Default::default()
+        };
+        for ip in [None, Some("127.0.0.1")] {
+            assert!(why(local(), ip, docker(vec![]))
+                .await
+                .contains("only its own container"));
+        }
+        let host = docker(vec!["127.0.0.9".parse().unwrap()]);
+        assert!(why(local(), None, host).await.contains("(127.0.0.9)"));
+    }
+
+    /// A Docker agent asked for `localhost` checks the computer around it.
+    /// Only Linux has all of 127.0.0.0/8 without setting it up.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn localhost_from_docker() {
+        let l = tokio::net::TcpListener::bind("127.0.0.9:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let app = axum::Router::new().route("/", get(|| async { "hello" }));
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        let from = Vantage {
+            docker_host: true,
+            computer: vec!["127.0.0.9".parse().unwrap()],
+            ..Default::default()
+        };
+        let f = run(ask(format!("http://localhost:{port}"), None), from)
+            .await
+            .unwrap();
+        assert_eq!(f.address.to_string(), "127.0.0.9");
+        assert_eq!(f.web.unwrap().status, 200);
     }
 
     /// A server without a home page is read through the page that was named. Loopback gets

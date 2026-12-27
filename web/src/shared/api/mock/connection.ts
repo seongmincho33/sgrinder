@@ -28,7 +28,7 @@ export function connectionDelete(id: string) {
 
 export const connectionOptions = (runs: TestRun[], busy: boolean): ConnectionOptions => ({
   servers: securityOptions(runs, busy).servers,
-  agents: ['agent-1', 'agent-2'].map((id) => ({ id, name: id, localhost_is_computer: true })),
+  agents: ['agent-1', 'agent-2'].map((id) => ({ id, name: id, localhost: true })),
   max_agents: 4,
   load_test_running: busy,
 })

@@ -44,8 +44,8 @@ export interface SecuritySummary {
 export interface SecurityOptions {
   /** Servers that load tests were aimed at */
   servers: { address: string; ip: string | null; test_id: string; test_name: string }[]
-  /** Agents that can check right now */
-  agents: { id: string; name: string }[]
+  /** Agents that can check right now. localhost: there it means the computer, not a container */
+  agents: { id: string; name: string; localhost: boolean }[]
   load_test_running: boolean
 }
 

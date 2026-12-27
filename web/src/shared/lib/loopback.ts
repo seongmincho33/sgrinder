@@ -1,6 +1,11 @@
-/** Whether an address as people type it means the computer itself, such as `localhost:8080` */
-export function isLoopback(address: string): boolean {
-  const a = address.trim()
-  const url = URL.parse(a.includes('://') ? a : `http://${a}`)
-  return !!url && /^(localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname)
+/** Host part of an address as people type it, without the port */
+export function hostOf(address: string): string {
+  const h = address.trim().replace(/^\w+:\/\//, '').replace(/[/?#].*$/, '').replace(/^.*@/, '').toLowerCase()
+  return /^\[.*\]/.exec(h)?.[0] ?? h.replace(/:\d*$/, '')
+}
+
+/** Whether an address means the computer that opens it (localhost). A given IP decides instead of the name */
+export function isLoopback(address: string, ip?: string | null): boolean {
+  const h = (ip?.trim() || hostOf(address)).replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  return h === '::1' || /^127(\.\d{1,3}){3}$/.test(h) || /^(.+\.)?localhost$/.test(h)
 }

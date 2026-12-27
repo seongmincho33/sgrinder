@@ -204,7 +204,12 @@ export const SERVER_MESSAGES = [
   'The server answered too slowly',
   "The agent can't find the address of this name",
   'This address is not checked',
-  "The server didn't answer ({why})",
+  "This agent runs in Docker, where localhost is only its own container, and it can't reach the computer around it. Choose an agent that runs outside Docker",
+  "This agent runs in Docker and looked at the computer around it ({ip}), but couldn't reach port {port} there. Check that the server is running, or choose an agent that runs outside Docker",
+  'Nothing is listening on port {port} of {ip}. Check that the server is running and that the port is right',
+  'Nothing came back from {ip} on port {port}. The server may be off, or a firewall may block this agent',
+  'The agent has no way to {ip}. It may be on another network, or a firewall says no',
+  'Port {port} of {ip} is open, but no web page came back. Check whether the address needs https:// or another port',
   // MCP
   "Couldn't save the MCP settings: {error}",
   'No such approval request (it may have expired)',
