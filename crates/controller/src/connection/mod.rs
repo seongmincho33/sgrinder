@@ -14,6 +14,7 @@ pub mod look;
 pub use judge::{Steady, Verdict};
 
 use crate::assistant::store::write_private;
+use crate::discovery::net::is_loopback;
 use crate::now_ms;
 use crate::protocol::ToAgent;
 use crate::security::{ready_agents, suggestions, Place};
@@ -213,8 +214,11 @@ pub struct Hop {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Note {
-    /// Inside a container, `localhost` is the container itself.
+    /// Inside a container, `localhost` is the container itself, and the computer that runs
+    /// Docker can't be reached.
     LocalhostInDocker,
+    /// `localhost` was taken as the computer that runs Docker.
+    DockerHost,
     /// Docker Desktop passes connections on, so some of what is seen is about Docker.
     DockerBetween,
 }
@@ -568,7 +572,7 @@ pub fn for_tool(app: &App, id: Option<&str>) -> Result<Value, String> {
             json!({ "agent": v.agent, "verdict": v.verdict, "error": v.error, "path": path, "steady": v.steady })
         })
         .collect();
-    v["note"] = json!("Seen from each agent, which may differ from what other computers see. A few tries can miss rare problems");
+    v["note"] = json!("Seen from each agent, which may differ from what other computers see. localhost is a different computer for each agent. A few tries can miss rare problems");
     Ok(v)
 }
 
@@ -628,7 +632,11 @@ async fn get_options(Shared(app): Shared<Arc<App>>) -> Json<Value> {
     let agents = ready_agents(&app, |id| app.discovery.can_connect(id)).await;
     Json(json!({
         "servers": suggestions(&app, None),
-        "agents": agents.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+        "agents": agents.iter().map(|(id, name)| json!({
+            "id": id,
+            "name": name,
+            "localhost": app.discovery.localhost_is_computer(id),
+        })).collect::<Vec<_>>(),
         "max_agents": MAX_AGENTS,
         "load_test_running": app.idle(|idle| !idle),
     }))
@@ -651,7 +659,7 @@ struct CheckBody {
 
 async fn post_check(Shared(app): Shared<Arc<App>>, Json(b): Json<CheckBody>) -> Response {
     let url = match typed(&b.address) {
-        Ok(u) => String::from(u),
+        Ok(u) => u,
         Err(why) => return bad(StatusCode::BAD_REQUEST, why),
     };
     let ip = match b.ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -661,6 +669,11 @@ async fn post_check(Shared(app): Shared<Arc<App>>, Json(b): Json<CheckBody>) -> 
             Err(_) => return bad(StatusCode::BAD_REQUEST, "The IP address is not valid"),
         },
     };
+    let on_localhost = match ip {
+        Some(ip) => is_loopback(&ip.to_string()),
+        None => url.host_str().is_some_and(is_loopback),
+    };
+    let url = String::from(url);
     let tries = b.tries.unwrap_or(QUICK);
     if !TRIES.contains(&tries) {
         return bad(
@@ -675,6 +688,12 @@ async fn post_check(Shared(app): Shared<Arc<App>>, Json(b): Json<CheckBody>) -> 
     let mut agents = ready_agents(&app, |id| app.discovery.can_connect(id)).await;
     if !b.agent_ids.is_empty() {
         agents.retain(|a| b.agent_ids.contains(&a.0));
+    } else if on_localhost {
+        // An agent in a container has a localhost of its own.
+        let real = |a: &(String, String)| app.discovery.localhost_is_computer(&a.0);
+        if agents.iter().any(real) {
+            agents.retain(real);
+        }
     }
     agents.truncate(MAX_AGENTS);
 

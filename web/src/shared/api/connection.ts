@@ -28,7 +28,7 @@ export interface ConnPath {
   hops: { from: string; status: number; to: string }[]
   /** In order. Fewer than 5 while the agent is on its way */
   stages: ConnStage[]
-  notes: ('localhost_in_docker' | 'docker_between')[]
+  notes: ('localhost_in_docker' | 'docker_host' | 'docker_between')[]
   seen: {
     /** Each address of the name, and how its port answered */
     addresses: [string, ConnCode | null][]
@@ -112,8 +112,8 @@ export interface ConnectionSummary {
 export interface ConnectionOptions {
   /** Servers that load tests were aimed at */
   servers: { address: string; ip: string | null; test_name: string }[]
-  /** Agents that can check right now */
-  agents: { id: string; name: string }[]
+  /** Agents that can check right now. localhost: there it means the computer, not a container */
+  agents: { id: string; name: string; localhost: boolean }[]
   max_agents: number
   load_test_running: boolean
 }

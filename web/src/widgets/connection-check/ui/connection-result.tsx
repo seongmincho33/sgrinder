@@ -3,20 +3,29 @@ import { ConnectionBadge } from '@/entities/connection'
 import { askAssistant } from '@/features/assistant-chat'
 import type { ConnectionCheck, ConnPath, ConnState, ConnView } from '@/shared/api'
 import { languageCode, serverText, tx } from '@/shared/i18n'
-import { fmtDateTime, fmtMs } from '@/shared/lib'
+import { fmtDateTime, fmtMs, isLoopback } from '@/shared/lib'
 import { Alert, Button, Card, StateIcon, type StateIconKind } from '@/shared/ui'
 import { askFor, differ, onlyBadAddress, problems, problemTitle, stageText, STEPS } from '../model/words'
 import { TryChart, TryTable } from './try-chart'
 
 const ICON: Record<ConnState, StateIconKind> = { ok: 'check', warn: 'dot', fail: 'x', unknown: 'hollow', skipped: 'hollow', not_reached: 'hollow' }
 
+const NOTES = {
+  docker_between: 'conn.dockerBetween',
+  docker_host: 'conn.dockerHost',
+  localhost_in_docker: 'conn.localhostInDocker',
+} as const
+
 /** What the agents saw, or how far they are */
 export function ConnectionResult({ check: c }: { check: ConnectionCheck }) {
   const [picked, setPicked] = useState<string | null>(null)
   // Steps light up one after the other only for someone who watches the check
   const [live] = useState(c.status === 'running')
-  const view = c.views.find((v) => v.agent_id === picked) ?? c.views.find((v) => v.verdict === 'fail') ?? c.views[0]
   const apart = differ(c.views)
+  // Each agent looked at its own computer there, so the ones that differ say nothing about the way
+  const own = isLoopback(c.url, c.ip)
+  const first = c.views.find((v) => v.verdict && (own && apart ? v.verdict !== 'fail' : v.verdict === 'fail'))
+  const view = c.views.find((v) => v.agent_id === picked) ?? first ?? c.views[0]
   return (
     <div className="conn">
       {c.views.length > 1 && (
@@ -32,7 +41,7 @@ export function ConnectionResult({ check: c }: { check: ConnectionCheck }) {
               </button>
             ))}
           </div>
-          {apart && <p>{tx('conn.differ', apart)}</p>}
+          {apart && <p>{tx(own ? 'conn.differLocalhost' : 'conn.differ', apart)}</p>}
         </Card>
       )}
       <ViewResult key={view.agent_id} view={view} check={c} live={live} />
@@ -49,7 +58,8 @@ function headline(v: ConnView) {
 
 function ViewResult({ view: v, check: c, live }: { view: ConnView; check: ConnectionCheck; live: boolean }) {
   const p = v.path
-  const found = p ? problems(p, v.agent) : []
+  // The note already says that it looked at its own container, so there is nothing to ask anyone
+  const found = p && !p.notes.includes('localhost_in_docker') ? problems(p, v.agent) : []
   // A problem that came up only in the tries has no step of its own
   const only = (Object.entries(v.steady?.reasons ?? {}) as [(typeof found)[number]['code'], number][])
     .sort((a, b) => b[1] - a[1])
@@ -68,14 +78,14 @@ function ViewResult({ view: v, check: c, live }: { view: ConnView; check: Connec
       >
         <div className="conn">
           {v.error && <Alert tone="warning">{serverText(v.error)}</Alert>}
-          {p?.notes.map((n) => <Alert key={n} tone="info">{tx(n === 'docker_between' ? 'conn.dockerBetween' : 'conn.localhostInDocker')}</Alert>)}
+          {p?.notes.map((n) => <Alert key={n} tone="info">{tx(NOTES[n])}</Alert>)}
           {p?.hops.map((h) => <p key={h.from} className="conn__hop">{tx('conn.hop', h)}</p>)}
           <Way path={p} running={v.running} live={live} />
           {p && found.map((f) => (
             <Explained key={f.step} title={`${tx(STEPS.find((s) => s.step === f.step)!.name)}: ${problemTitle(f.code)}`} why={f.why} ask={f.ask} detail={f.detail} />
           ))}
           {wentOn && <p className="card__sub">{tx('conn.wentOn')}</p>}
-          {p && !v.running && only && (
+          {p && !v.running && only && !p.notes.includes('localhost_in_docker') && (
             <Explained title={`${tx('conn.stepSteady')}: ${problemTitle(only)}`} why={tx(`connCode.${only}.why`)} ask={askFor(only, p, v.agent)} detail={null} />
           )}
           {p && look && <p className="card__sub">{tx('conn.lookWhy', { what: p.seen.title ?? p.seen.text ?? tx('conn.lookNothing') })}</p>}

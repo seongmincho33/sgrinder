@@ -74,8 +74,7 @@ pub async fn run(req: CheckRequest, from: Vantage, send: impl Fn(Event)) {
         } else {
             req.tries.min(TRIES_WHEN_DOWN)
         };
-        let ip = req.ip.filter(|_| path.pinned);
-        let tries = repeat(&url, ip, n, pause(req.tries), &from, relayed, &send);
+        let tries = repeat(&url, path.ip, n, pause(req.tries), &from, relayed, &send);
         let _ = tokio::time::timeout(tries_limit(req.tries), tries).await;
     }
     send(Event::Done { error: None })
@@ -93,7 +92,8 @@ struct Walked {
     path: Path,
     /// With its query, which is not reported.
     full_url: String,
-    pinned: bool,
+    /// What it connected to instead of what the name leads to.
+    ip: Option<IpAddr>,
 }
 
 /// Goes to the server and follows it wherever it sends visitors.
@@ -118,12 +118,19 @@ async fn walk(
         }
         let pinned = req.ip.is_some() && url.host_str() == first_host.as_deref();
         let ip = req.ip.filter(|_| pinned);
+        let instead = instead_of_localhost(&url, ip, from).await;
+        if instead.is_some() {
+            path.notes.push(Note::DockerHost);
+        }
+        let ip = instead.or(ip);
         let next = steps(&url, ip, req.expect.as_deref(), from, &mut path, send).await?;
+        // `localhost` can be 127.0.0.1 and ::1, and servers often listen on just one of them.
+        let only = path.seen.address.filter(IpAddr::is_loopback);
         let Some((status, to)) = next else {
             return Ok(Walked {
                 path,
                 full_url: url.into(),
-                pinned,
+                ip: ip.or(only),
             });
         };
         if visited.contains(&to) || hops.len() == MAX_HOPS {
@@ -135,7 +142,7 @@ async fn walk(
             return Ok(Walked {
                 path,
                 full_url: url.into(),
-                pinned,
+                ip: ip.or(only),
             });
         }
         hops.push(Hop {
@@ -146,6 +153,20 @@ async fn walk(
         visited.push(to.clone());
         url = to;
     }
+}
+
+/// Inside a container, `localhost` is the container itself, which nobody means. This is the
+/// computer that runs Docker, if the address leads to `localhost`.
+async fn instead_of_localhost(url: &Url, pin: Option<IpAddr>, from: &Vantage) -> Option<IpAddr> {
+    if !from.docker_host {
+        return None;
+    }
+    let computer = from.localhost()?;
+    let ips = match pin {
+        Some(ip) => vec![ip],
+        None => resolve(&host(url)).await.ok()?,
+    };
+    ips.iter().all(IpAddr::is_loopback).then_some(computer)
 }
 
 /// Without the query, which can hold keys.
@@ -184,10 +205,10 @@ async fn steps(
     // 1. Name
     let literal = host.parse::<IpAddr>().ok();
     let ips = if let Some(ip) = pin.or(literal) {
-        let code = if pin.is_some() {
-            Code::Pinned
-        } else {
+        let code = if pin.is_none() || path.notes.contains(&Note::DockerHost) {
             Code::Literal
+        } else {
+            Code::Pinned
         };
         path.stages.push(Stage::new(Step::Name, code));
         vec![ip]
@@ -206,7 +227,8 @@ async fn steps(
             }
         }
     };
-    if from.docker_host && ips.iter().all(IpAddr::is_loopback) {
+    let taken = path.notes.contains(&Note::DockerHost);
+    if from.docker_host && !taken && ips.iter().all(IpAddr::is_loopback) {
         path.notes.push(Note::LocalhostInDocker);
     }
     for ip in &ips {
@@ -833,6 +855,16 @@ mod tests {
     }
 
     async fn check(url: String, ip: Option<&str>, expect: Option<&str>, tries: u32) -> Got {
+        check_from(Vantage::default(), url, ip, expect, tries).await
+    }
+
+    async fn check_from(
+        from: Vantage,
+        url: String,
+        ip: Option<&str>,
+        expect: Option<&str>,
+        tries: u32,
+    ) -> Got {
         let got = Mutex::new((None, vec![], None));
         let req = CheckRequest {
             check_id: "c".into(),
@@ -841,7 +873,7 @@ mod tests {
             expect: expect.map(str::to_string),
             tries,
         };
-        run(req, Vantage::default(), |e| {
+        run(req, from, |e| {
             let mut g = got.lock().unwrap();
             match e {
                 Event::Path(p) => g.0 = Some(*p),
@@ -886,6 +918,54 @@ mod tests {
             let g = check(url.clone(), Some("127.0.0.1"), Some(want), 0).await;
             assert_eq!(g.codes()[4], code);
         }
+    }
+
+    #[tokio::test]
+    async fn localhost_in_a_container_is_the_computer_that_runs_it() {
+        use Code::*;
+        // Stands for the computer. Nothing listens on the "container's" own 127.0.0.2.
+        let port = server(&[PAGE]).await;
+        let from = |computer: &[&str]| Vantage {
+            computer: computer.iter().map(|a| a.parse().unwrap()).collect(),
+            docker_host: true,
+            ..Default::default()
+        };
+        let url = format!("http://127.0.0.2:{port}");
+        let g = check_from(from(&["127.0.0.1"]), url.clone(), None, None, 2).await;
+        assert_eq!(g.codes(), [Literal, Ok, Plain, Ok, Look]);
+        assert_eq!(g.path.notes, [Note::DockerHost]);
+        let computer = Some("127.0.0.1".parse().unwrap());
+        assert!(g
+            .tries
+            .iter()
+            .all(|t| t.code.is_none() && t.address == computer));
+
+        // It can't be reached.
+        let g = check_from(from(&[]), url, None, None, 0).await;
+        assert_eq!(g.path.notes, [Note::LocalhostInDocker]);
+    }
+
+    #[tokio::test]
+    async fn keeps_to_the_localhost_address_that_answers() {
+        // As development servers do.
+        let Ok(l) = TcpListener::bind("[::1]:0").await else {
+            return; // No IPv6 here
+        };
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let _ = s.read(&mut [0; 1024]).await;
+                let _ = s.write_all(PAGE.as_bytes()).await;
+            }
+        });
+        let both = resolve("localhost").await.unwrap();
+        if !both.iter().any(IpAddr::is_ipv6) {
+            return; // The system knows only one
+        }
+        let g = check(format!("http://localhost:{port}"), None, None, 2).await;
+        assert_eq!(g.codes()[1], Code::Ok);
+        assert_eq!(g.codes()[4], Code::Look);
+        assert!(g.tries.iter().all(|t| t.code.is_none()), "{:?}", g.tries);
     }
 
     #[tokio::test]

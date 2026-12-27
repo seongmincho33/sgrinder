@@ -306,6 +306,7 @@ Is a server well connected, and if not, where does it stop? On the **Connection*
 
 - **Steadiness:** it then tries 20, 60 or 300 times more with a new connection each time, and shows how many worked, how the time splits into connecting and waiting for the answer, and how many packets had to be sent again. A connection that breaks now and then is only seen this way.
 - **From several places:** with more than one agent, up to four look at the same time. If it works from one and not from another, the server is probably fine and something between is in the way.
+- **localhost** means the computer an agent runs on, so different agents may look at different places. With an agent outside Docker, only such agents are selected for it. An agent in Docker goes to the computer that runs Docker instead of its own container, and says so.
 - **What to ask:** each problem comes with its meaning in plain words and a question you can send to whoever looks after the server. Causes that look the same from outside, such as a firewall and a computer that is switched off, are said to be so.
 - **Not a load test:** each agent sends one small GET request at a time, at most two a second, and stops at once if the server answers 429. It doesn't start while a load test runs, and stops if one starts. The AI assistant and MCP clients can read the results but can't start a check.
 - Round-trip time and packets sent again can be read only by agents on Linux. Connections of agents inside Docker Desktop are passed on by Docker, so a refusal can look different there; the page says so.
