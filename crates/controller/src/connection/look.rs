@@ -124,11 +124,13 @@ async fn walk(
         }
         let ip = ip.or(instead);
         let next = steps(&url, ip, req.expect.as_deref(), from, &mut path, send).await?;
+        // `localhost` can be 127.0.0.1 and ::1, and servers often listen on just one of them.
+        let only = path.seen.address.filter(IpAddr::is_loopback);
         let Some((status, to)) = next else {
             return Ok(Walked {
                 path,
                 full_url: url.into(),
-                ip,
+                ip: ip.or(only),
             });
         };
         if visited.contains(&to) || hops.len() == MAX_HOPS {
@@ -140,7 +142,7 @@ async fn walk(
             return Ok(Walked {
                 path,
                 full_url: url.into(),
-                ip,
+                ip: ip.or(only),
             });
         }
         hops.push(Hop {
@@ -943,6 +945,29 @@ mod tests {
         let g = check_from(from(&["127.0.0.1"]), url, Some("127.0.0.2"), None, 0).await;
         assert_eq!(g.path.notes, [Note::LocalhostInDocker]);
         assert_eq!(g.codes()[0], Pinned);
+    }
+
+    #[tokio::test]
+    async fn keeps_to_the_localhost_address_that_answers() {
+        // As development servers do.
+        let Ok(l) = TcpListener::bind("[::1]:0").await else {
+            return; // No IPv6 here
+        };
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let _ = s.read(&mut [0; 1024]).await;
+                let _ = s.write_all(PAGE.as_bytes()).await;
+            }
+        });
+        let both = resolve("localhost").await.unwrap();
+        if !both.iter().any(IpAddr::is_ipv6) {
+            return; // The system knows only one
+        }
+        let g = check(format!("http://localhost:{port}"), None, None, 2).await;
+        use Code::*;
+        assert_eq!(g.codes(), [Ok, Ok, Plain, Ok, Look]);
+        assert!(g.tries.iter().all(|t| t.code.is_none()), "{:?}", g.tries);
     }
 
     #[tokio::test]
