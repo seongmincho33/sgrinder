@@ -96,7 +96,7 @@ pub async fn run(req: CheckRequest, from: Vantage) -> Result<SiteFacts, String> 
 }
 
 /// `None`: an address that is no server of one's own, such as a cloud's metadata service.
-fn place(ip: IpAddr, from: &Vantage) -> Option<Place> {
+pub(crate) fn place(ip: IpAddr, from: &Vantage) -> Option<Place> {
     match ip {
         IpAddr::V4(ip) => {
             if ip.is_loopback() {

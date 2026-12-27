@@ -81,6 +81,9 @@ pub enum AgentEvent {
         /// Can check the security of a server.
         #[serde(default)]
         can_check: bool,
+        /// Can check the connection to a server.
+        #[serde(default)]
+        can_connect: bool,
     },
     Progress {
         scan_id: String,
@@ -306,6 +309,7 @@ struct AgentNet {
     allowed: bool,
     computer: Option<Vec<String>>,
     can_check: bool,
+    can_connect: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -388,6 +392,15 @@ impl Discovery {
             .is_some_and(|n| n.allowed && n.can_check)
     }
 
+    /// Whether an agent is new enough to check a connection. That is no scan: it is one
+    /// address that a person named, as in a load test.
+    pub(crate) fn can_connect(&self, agent_id: &str) -> bool {
+        self.lock()
+            .agents
+            .get(agent_id)
+            .is_some_and(|n| n.can_connect)
+    }
+
     pub(crate) fn flaws(&self) -> Arc<flaws::FlawList> {
         self.lock().flaws.clone()
     }
@@ -422,6 +435,7 @@ impl Discovery {
                 allowed,
                 computer,
                 can_check,
+                can_connect,
             } => {
                 st.agents.insert(
                     agent_id.to_string(),
@@ -430,6 +444,7 @@ impl Discovery {
                         allowed,
                         computer,
                         can_check,
+                        can_connect,
                     },
                 );
             }

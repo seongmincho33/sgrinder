@@ -1,4 +1,5 @@
 import { serverText } from '@/shared/i18n'
+import type { ConnectionCheck, ConnectionOptions, ConnectionRequest, ConnectionSummary } from './connection'
 import type { SecurityCheck, SecurityOptions, SecurityRequest, SecuritySummary } from './security'
 import type {
   Agent,
@@ -56,6 +57,16 @@ export interface SgrinderApi {
   /** Call it only after the person confirmed that they may check this server */
   startSecurity(r: SecurityRequest): Promise<SecurityCheck>
   deleteSecurity(id: string): Promise<void>
+
+  // Connection checks (separate from load tests)
+  /** Newest first */
+  listConnections(): Promise<ConnectionSummary[]>
+  getConnection(id: string): Promise<ConnectionCheck>
+  connectionOptions(): Promise<ConnectionOptions>
+  startConnection(r: ConnectionRequest): Promise<ConnectionCheck>
+  /** Keeps what was seen until then */
+  stopConnection(id: string): Promise<void>
+  deleteConnection(id: string): Promise<void>
 
   // Script storage
   listScripts(): Promise<ScriptEntry[]>

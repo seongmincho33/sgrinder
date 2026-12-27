@@ -61,7 +61,7 @@ pub async fn look(host: &str, addr: SocketAddr) -> Option<TlsFacts> {
     (f.version.is_some() || !f.old.is_empty()).then_some(f)
 }
 
-type Chain = Vec<CertificateDer<'static>>;
+pub(crate) type Chain = Vec<CertificateDer<'static>>;
 
 /// Connects like any client, but takes every certificate so that it can be looked at.
 async fn handshake(host: &str, addr: SocketAddr) -> Option<(Option<String>, Chain)> {
@@ -81,7 +81,7 @@ async fn handshake(host: &str, addr: SocketAddr) -> Option<(Option<String>, Chai
 }
 
 /// Asks the operating system's list of trusted authorities.
-async fn trust(host: &str, chain: Chain) -> Trust {
+pub(crate) async fn trust(host: &str, chain: Chain) -> Trust {
     let host = host.to_string();
     let judge = move || {
         let (leaf, rest) = chain.split_first()?;
@@ -177,7 +177,7 @@ fn der(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
 }
 
 /// First and last second a certificate is valid.
-fn validity(cert: &[u8]) -> Option<(i64, i64)> {
+pub(crate) fn validity(cert: &[u8]) -> Option<(i64, i64)> {
     let (_, cert, _) = der(cert)?;
     let (_, mut tbs, _) = der(cert)?;
     // An optional version, then serial number, signature algorithm and issuer.

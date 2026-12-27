@@ -198,4 +198,10 @@ export const server: ServerMessages = {
   "The agent can't find the address of this name": '代理找不到此名称对应的地址',
   'This address is not checked': '此地址不在检查范围内',
   "The server didn't answer ({why})": '服务器没有响应（{why}）',
+  "A connection check doesn't run during a load test": '负载测试期间不检查连接',
+  "A load test is running. Check the connection after it ends so the measurements aren't disturbed": '负载测试正在运行。为了不影响测量，请在结束后再检查连接',
+  'No agent can check the connection right now (it must be connected, idle and up to date)': '现在没有可以检查连接的代理（必须已连接、空闲且为最新版本）',
+  'A connection check is already running': '已经在检查连接',
+  'Connection check not found': '找不到连接检查',
+  'The number of tries must be 20, 60 or 300': '次数必须是 20、60 或 300',
 }

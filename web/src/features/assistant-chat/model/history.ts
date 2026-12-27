@@ -16,6 +16,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_test: tx('assistantChat.readTestResult'),
   get_live_stats: tx('assistantChat.readLiveStats'),
   get_security_checks: tx('assistantChat.readSecurityChecks'),
+  get_connection_checks: tx('assistantChat.readConnectionChecks'),
   stop_test: tx('common.stopTest'),
   list_scripts: tx('assistantChat.listScripts'),
   read_script: tx('assistantChat.readScript'),

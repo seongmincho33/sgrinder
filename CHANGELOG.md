@@ -8,6 +8,7 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ### Added
 
+- Connection page: enter an address and an agent goes there step by step (name, port, encryption, answer, content), shows where it stops and why in plain words, and gives you a question to send to whoever looks after the server. It then tries 20 to 300 times more to see whether the connection is steady, and up to four agents can look at once. It is light, not a load test, and never runs beside one. Agents need this version for it.
 - Security page, separate from load tests: name a server and an agent next to it looks for open ports, HTTPS problems, missing web protections and old versions, with how to fix each. It only looks (no passwords, no attacks), asks you to confirm that you manage the server, and never runs during a load test. Agents need this version for it.
 - "Seen from outside" on the nearby-servers page: a drawing of your network as the internet sees it, with public and private, static and dynamic addresses explained in plain words. A button finds out your public IP by asking checkip.amazonaws.com. Agents need this version for the button.
 - `compose.host-network.yml`: puts Docker agents on a Linux server's own network. In our measurements it gave about 10% more load per core. It also avoids lost connections and wrong response times when several agents run on one server and the target closes every connection. It is optional, and the web UI stays where it is. See the [guide](docs/guide.md#agents-on-the-hosts-network-linux).

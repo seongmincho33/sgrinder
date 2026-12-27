@@ -278,6 +278,24 @@ An agent usually sits next to your servers, so it can see what someone who got i
 - A finding is a reason to check, not proof of a hole. Parts that couldn't be checked are marked as such. Finding nothing doesn't mean the server is safe, and this doesn't replace a professional security audit.
 - An agent started with `--no-discovery` refuses to check.
 
+## Connection check
+
+Is a server well connected, and if not, where does it stop? On the **Connection** page you enter an address, and the agent goes the way a browser would, one step after the other. The first step that fails is where the problem is.
+
+| Step | What it looks at |
+|---|---|
+| Name (DNS) | Whether the name leads to an IP address |
+| Port (TCP) | Whether the port opens, refuses, or gives no answer |
+| Encryption (TLS) | Whether both sides agree on encryption, and whether the certificate is valid, trusted, and for this name |
+| Answer (HTTP) | The status code, redirects, and errors such as 404, 500 and 502 |
+| Content (body) | Whether the page is empty, a default page, or looks like an error page behind "200 OK". Enter a text the right page contains, and it looks for that |
+
+- **Steadiness:** it then tries 20, 60 or 300 times more with a new connection each time, and shows how many worked, how the time splits into connecting and waiting for the answer, and how many packets had to be sent again. A connection that breaks now and then is only seen this way.
+- **From several places:** with more than one agent, up to four look at the same time. If it works from one and not from another, the server is probably fine and something between is in the way.
+- **What to ask:** each problem comes with its meaning in plain words and a question you can send to whoever looks after the server. Causes that look the same from outside, such as a firewall and a computer that is switched off, are said to be so.
+- **Not a load test:** each agent sends one small GET request at a time, at most two a second, and stops at once if the server answers 429. It doesn't start while a load test runs, and stops if one starts. The AI assistant and MCP clients can read the results but can't start a check.
+- Round-trip time and packets sent again can be read only by agents on Linux. Connections of agents inside Docker Desktop are passed on by Docker, so a refusal can look different there; the page says so.
+
 ## Code layout
 
 ```

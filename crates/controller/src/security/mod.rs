@@ -15,8 +15,8 @@
 
 mod findings;
 pub mod look;
-mod targets;
-mod tls;
+pub(crate) mod targets;
+pub(crate) mod tls;
 
 pub use look::{Place, Site, SiteFacts};
 
@@ -245,7 +245,7 @@ async fn finish(app: Arc<App>, id: String, agent_id: String, rx: oneshot::Receiv
 
 /// A server that a load test was aimed at, as a starting point for a check.
 #[derive(Serialize, Clone, Debug)]
-struct Suggestion {
+pub(crate) struct Suggestion {
     /// Origin and page, as it goes into the address field.
     address: String,
     /// The address the test pinned the name to.
@@ -258,7 +258,7 @@ struct Suggestion {
     agents: Vec<String>,
 }
 
-fn suggestions(app: &App, test: Option<&str>) -> Vec<Suggestion> {
+pub(crate) fn suggestions(app: &App, test: Option<&str>) -> Vec<Suggestion> {
     let env = app.env.public();
     app.recent_tests(|all| {
         let mut out: Vec<Suggestion> = vec![];
@@ -287,13 +287,16 @@ fn suggestions(app: &App, test: Option<&str>) -> Vec<Suggestion> {
 }
 
 /// Agents that can check right now: id and name.
-async fn ready_agents(app: &Arc<App>) -> Vec<(String, String)> {
+pub(crate) async fn ready_agents(
+    app: &Arc<App>,
+    able: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
     crate::server::list_agents(State(app.clone()))
         .await
         .0
         .into_iter()
         .filter(|a| a.approved && a.state == AgentState::Ready)
-        .filter(|a| app.discovery.can_check(&a.id))
+        .filter(|a| able(&a.id))
         .map(|a| (a.id, a.name))
         .collect()
 }
@@ -386,7 +389,7 @@ struct OptionsQuery {
 
 /// What the form offers: servers of recent tests, and who can check right now.
 async fn get_options(State(app): State<Arc<App>>, Query(q): Query<OptionsQuery>) -> Json<Value> {
-    let agents = ready_agents(&app).await;
+    let agents = ready_agents(&app, |id| app.discovery.can_check(id)).await;
     Json(json!({
         "servers": suggestions(&app, q.test.as_deref()),
         "agents": agents.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
@@ -425,7 +428,7 @@ async fn post_check(State(app): State<Arc<App>>, Json(b): Json<CheckBody>) -> Re
             Err(_) => return bad(StatusCode::BAD_REQUEST, "The IP address is not valid"),
         },
     };
-    let agents = ready_agents(&app).await;
+    let agents = ready_agents(&app, |id| app.discovery.can_check(id)).await;
     let agent = match b.agent_id.filter(|a| !a.is_empty()) {
         Some(id) => agents.into_iter().find(|a| a.0 == id),
         None => {

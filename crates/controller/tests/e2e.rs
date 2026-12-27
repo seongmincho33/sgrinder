@@ -567,3 +567,85 @@ async fn security_check_stands_alone_and_gives_way() {
     );
     assert_eq!(call(&c, "GET", gone, serde_json::Value::Null).await.0, 404);
 }
+
+/// Every agent looks for itself, and a load test that starts ends the check but keeps
+/// what was seen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_check_sees_from_each_agent_and_gives_way() {
+    let target = sgrinder_engine::target::start("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let base = start_controller().await;
+    let c = reqwest::Client::new();
+    let connection = format!("{base}/api/connection");
+    let ask = serde_json::json!({ "address": target.url(), "expect": "\"ok\":true" });
+    let (status, v) = call(&c, "POST", connection.clone(), ask.clone()).await;
+    assert_eq!(status, 409, "no agent yet: {v}");
+
+    for name in ["a1", "a2"] {
+        tokio::spawn(run_agent(AgentConfig {
+            controller: base.clone(),
+            name: name.into(),
+            region: "default".into(),
+            // Refuses scans, but this is none.
+            allow_discovery: false,
+            key: Some("test-key".into()),
+            key_file: None,
+        }));
+    }
+    for _ in 0..100 {
+        let o = json(&c, "GET", format!("{connection}/options"), None).await;
+        if o["agents"].as_array().unwrap().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let wait = async |id: &str, ready: &dyn Fn(&serde_json::Value) -> bool| {
+        for _ in 0..300 {
+            let v = json(&c, "GET", format!("{connection}/{id}"), None).await;
+            if ready(&v) {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the check did not get there");
+    };
+    let (status, v) = call(&c, "POST", connection.clone(), ask.clone()).await;
+    assert_eq!(status, 200, "{v}");
+    let first = v["id"].as_str().unwrap().to_string();
+    let (status, _) = call(&c, "POST", connection.clone(), ask.clone()).await;
+    assert_eq!(status, 409, "one at a time");
+    let v = wait(&first, &|v| v["status"] != "running").await;
+    assert_eq!(v["views"].as_array().unwrap().len(), 2);
+    for view in v["views"].as_array().unwrap() {
+        assert_eq!(view["verdict"], "good", "{view}");
+        assert_eq!(view["path"]["stages"][4]["code"], "text_found");
+        assert_eq!(view["path"]["seen"]["keeps_open"], true);
+        assert_eq!(view["steady"]["tries"], 20);
+        assert_eq!(view["steady"]["failed"], 0);
+    }
+
+    // A long one, ended by a load test.
+    let long = serde_json::json!({ "address": target.url(), "tries": 300 });
+    let (_, v) = call(&c, "POST", connection.clone(), long).await;
+    let second = v["id"].as_str().unwrap().to_string();
+    wait(&second, &|v| !v["views"][0]["steady"].is_null()).await;
+    let script = format!("function run(vu)\n  http.get(\"{}/\")\nend\n", target.url());
+    let body = serde_json::json!({"path": "ci/test.lua", "content": script, "message": "ci"});
+    let file = format!("{base}/api/scripts/file");
+    json(&c, "PUT", file, Some(body.to_string())).await;
+    let plain: serde_json::Value = serde_json::from_str(&config(1, "1s")).unwrap();
+    let (_, t) = call(&c, "POST", format!("{base}/api/tests"), plain).await;
+    let v = wait(&second, &|v| v["status"] != "running").await;
+    assert_eq!(v["status"], "done");
+    let why = v["views"][0]["error"].as_str().unwrap();
+    assert!(why.starts_with("Stopped so that"), "{why}");
+    assert_eq!(v["views"][0]["verdict"], "good");
+    let t = wait_done(&c, &base, t["id"].as_str().unwrap()).await;
+    assert_eq!(t["status"], "finished", "{t}");
+
+    let list = json(&c, "GET", connection.clone(), None).await;
+    assert_eq!(list[1]["id"], first.as_str());
+    assert_eq!(list[1]["agents_differ"], false);
+}

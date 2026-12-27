@@ -104,6 +104,11 @@ pub enum ToController {
         check_id: String,
         result: Result<Box<crate::security::SiteFacts>, String>,
     },
+    /// Answers `ToAgent::CheckConnection`, step by step.
+    Connection {
+        check_id: String,
+        event: crate::connection::Event,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -156,6 +161,13 @@ pub enum ToAgent {
         request: crate::security::CheckRequest,
     },
     CancelSecurity {
+        check_id: String,
+    },
+    /// Check the way to one server. Never during a load test.
+    CheckConnection {
+        request: crate::connection::CheckRequest,
+    },
+    CancelConnection {
         check_id: String,
     },
     /// Count the devices this computer already knows. Nothing is sent to the network.

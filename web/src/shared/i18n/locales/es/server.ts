@@ -198,4 +198,10 @@ export const server: ServerMessages = {
   "The agent can't find the address of this name": 'El agente no encuentra la dirección de este nombre',
   'This address is not checked': 'Esta dirección no se revisa',
   "The server didn't answer ({why})": 'El servidor no respondió ({why})',
+  "A connection check doesn't run during a load test": 'La conexión no se comprueba durante una prueba de carga',
+  "A load test is running. Check the connection after it ends so the measurements aren't disturbed": 'Hay una prueba de carga en marcha. Comprueba la conexión cuando termine para no alterar las mediciones',
+  'No agent can check the connection right now (it must be connected, idle and up to date)': 'Ningún agente puede comprobar la conexión ahora (debe estar conectado, libre y actualizado)',
+  'A connection check is already running': 'Ya se está comprobando una conexión',
+  'Connection check not found': 'No se encontró la comprobación de conexión',
+  'The number of tries must be 20, 60 or 300': 'El número de intentos debe ser 20, 60 o 300',
 }

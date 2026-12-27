@@ -209,4 +209,10 @@ export const SERVER_MESSAGES = [
   "Couldn't save the MCP settings: {error}",
   'No such approval request (it may have expired)',
   'This request has already been handled',
+  "A connection check doesn't run during a load test",
+  "A load test is running. Check the connection after it ends so the measurements aren't disturbed",
+  'No agent can check the connection right now (it must be connected, idle and up to date)',
+  'A connection check is already running',
+  'Connection check not found',
+  'The number of tries must be 20, 60 or 300',
 ] as const

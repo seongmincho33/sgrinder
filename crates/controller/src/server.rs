@@ -83,6 +83,7 @@ pub struct App {
     pub(crate) discovery: crate::discovery::Discovery,
     pub(crate) mcp: crate::mcp::Mcp,
     pub(crate) security: crate::security::Checks,
+    pub(crate) connection: crate::connection::Checks,
     data_dir: Option<PathBuf>,
     require_approval: bool,
     agent_key: Option<String>,
@@ -305,6 +306,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
         security: crate::security::Checks::open(cfg.data_dir.as_deref()),
+        connection: crate::connection::Checks::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
         agent_key,
@@ -341,6 +343,7 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .merge(crate::discovery::routes())
         .merge(crate::mcp::routes())
         .merge(crate::security::routes())
+        .merge(crate::connection::routes())
         .merge(crate::practice::routes())
         .with_state(app.clone());
 
@@ -1046,6 +1049,7 @@ async fn drive(
 
     // From here on the test counts as active, so no new check starts either.
     crate::security::make_way(&app);
+    crate::connection::make_way(&app);
 
     // Never start without the pins the test asks for: the load would go elsewhere.
     let hosts = {
@@ -2161,6 +2165,9 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                     Ok(ToController::Security { check_id, result }) => {
                         app.security.answer(&id, &check_id, result)
                     }
+                    Ok(ToController::Connection { check_id, event }) => {
+                        app.connection.on_event(&id, &check_id, event)
+                    }
                     Ok(m) => on_agent_message(&app, &id, m),
                     Err(e) => eprintln!("bad message from agent {id}: {e}"),
                 }
@@ -2171,6 +2178,7 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
     // Disconnected.
     app.discovery.agent_gone(&id);
     app.security.agent_gone(&id);
+    app.connection.agent_gone(&id);
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     let Some(slot) = agents.get_mut(&id) else {
@@ -2209,7 +2217,8 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
     match m {
         ToController::Hello { .. }
         | ToController::Discovery { .. }
-        | ToController::Security { .. } => {}
+        | ToController::Security { .. }
+        | ToController::Connection { .. } => {}
         ToController::Status {
             cpu_pct,
             mem_used_bytes,
