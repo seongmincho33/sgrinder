@@ -201,7 +201,7 @@ export const server: ServerMessages = {
   "This agent runs in Docker and looked at the computer around it ({ip}), but couldn't reach port {port} there. Check that the server is running, or choose an agent that runs outside Docker": '此代理在 Docker 中运行，因此检查了外部的计算机 ({ip})，但无法访问其端口 {port}。请确认服务器正在运行，或选择在 Docker 之外运行的代理',
   'Nothing is listening on port {port} of {ip}. Check that the server is running and that the port is right': '{ip} 的端口 {port} 上没有程序在监听。请确认服务器正在运行且端口正确',
   'Nothing came back from {ip} on port {port}. The server may be off, or a firewall may block this agent': '{ip} 的端口 {port} 没有任何回应。服务器可能已关闭，或防火墙可能拦截了此代理',
-  'The agent has no way to {ip}. It may be on another network, or a firewall says no': '代理没有通往 {ip} 的路径。它可能在另一个网络中，或被防火墙拒绝',
+  "The agent can't get to {ip}. That computer may be off or on another network, or a firewall says no": '代理无法到达 {ip}。该计算机可能已关闭、位于另一个网络，或被防火墙拒绝',
   'Port {port} of {ip} is open, but no web page came back. Check whether the address needs https:// or another port': '{ip} 的端口 {port} 已开放，但没有返回网页。请检查地址是否需要 https:// 或其他端口',
   "A connection check doesn't run during a load test": '负载测试期间不检查连接',
   "A load test is running. Check the connection after it ends so the measurements aren't disturbed": '负载测试正在运行。为了不影响测量，请在结束后再检查连接',

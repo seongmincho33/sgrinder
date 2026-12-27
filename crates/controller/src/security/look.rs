@@ -174,7 +174,7 @@ async fn why_silent(at: SocketAddr, moved: bool) -> String {
     match answer {
         Answer::Refused => format!("Nothing is listening on port {port} of {ip}. Check that the server is running and that the port is right"),
         Answer::Silent => format!("Nothing came back from {ip} on port {port}. The server may be off, or a firewall may block this agent"),
-        Answer::Unreachable => format!("The agent has no way to {ip}. It may be on another network, or a firewall says no"),
+        Answer::Unreachable => format!("The agent can't get to {ip}. That computer may be off or on another network, or a firewall says no"),
         Answer::Open => format!("Port {port} of {ip} is open, but no web page came back. Check whether the address needs https:// or another port"),
     }
 }
