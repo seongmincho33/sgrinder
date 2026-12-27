@@ -8,6 +8,7 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ### Added
 
+- "Response time analysis" in the report, for finding the bottleneck. It splits requests into DNS lookup, TCP connect, TLS handshake, server response and body download, compares the slowest 1% with the average, and names the step that made them slow. A heatmap shows when slow requests happened. `sgrinder run` prints the steps too, and the AI assistant can read them. Agents need this version to measure the steps; the heatmap works with older agents too.
 - "Seen from outside" on the nearby-servers page: a drawing of your network as the internet sees it, with public and private, static and dynamic addresses explained in plain words. A button finds out your public IP by asking checkip.amazonaws.com. Agents need this version for the button.
 
 ## 0.2.0 - 2026-12-26

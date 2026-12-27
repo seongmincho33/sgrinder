@@ -15,6 +15,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use sgrinder_engine::options::StepRamp;
+use sgrinder_engine::phases::{heat_row_ms, heat_rows};
 use sgrinder_engine::runner::CancelToken;
 use sgrinder_engine::script::{data_file_names, ScriptEnv};
 use sgrinder_engine::stats::{push_samples, wire, ErrorSample, Interval, Metric};
@@ -147,6 +148,8 @@ struct Exec {
     done: HashMap<String, AgentResult>,
     seen_errors: HashSet<String>,
     error_samples: Vec<ErrorSample>,
+    /// Requests by latency (see `heat_rows`), and when each sample ended.
+    heat: Vec<(f64, Vec<(u16, u64)>)>,
     /// Totals of the most recent samples, for the auto-stop check.
     window: VecDeque<Metric>,
     /// Why the controller stopped the test (a report's `end_reason`).
@@ -1110,6 +1113,7 @@ async fn drive(
             seen_errors: HashSet::new(),
             error_samples: Vec::new(),
             window: VecDeque::new(),
+            heat: Vec::new(),
             stopped: None,
             abort_reason: None,
         });
@@ -1371,6 +1375,7 @@ fn sample(e: &mut TestEntry, agents: &BTreeMap<String, AgentSlot>, target_vusers
     let new_samples: Vec<ErrorSample> = exec.error_samples[before..].to_vec();
     let h = &t.hist;
     let ms = |q: f64| h.value_at_quantile(q) as f64 / 1000.0;
+    exec.heat.push((elapsed, heat_rows(h)));
     let new_script_errors: Vec<String> = iv
         .script_errors
         .keys()
@@ -1524,7 +1529,37 @@ fn summary(m: &Metric, peak_rps: f64) -> LatencySummary {
             .map(|(k, v)| (k.to_string(), *v))
             .collect(),
         error_kinds: m.error_kinds.clone(),
+        phases: m.phases(),
     }
+}
+
+/// Columns a heatmap has at most. More would not be visible, only make reports larger.
+const HEAT_COLUMNS: usize = 240;
+
+fn heatmap(samples: &[(f64, Vec<(u16, u64)>)]) -> Option<Heatmap> {
+    let used = || {
+        samples
+            .iter()
+            .flat_map(|(_, rows)| rows.iter().map(|r| r.0))
+    };
+    let (low, high) = (used().min()?, used().max()?);
+    let mut map = Heatmap {
+        edges_ms: (low..=high + 1).map(heat_row_ms).collect(),
+        ..Default::default()
+    };
+    for (col, group) in samples
+        .chunks(samples.len().div_ceil(HEAT_COLUMNS))
+        .enumerate()
+    {
+        map.until_secs.push(group[group.len() - 1].0);
+        let mut rows: BTreeMap<u16, u64> = BTreeMap::new();
+        for (row, n) in group.iter().flat_map(|(_, rows)| rows) {
+            *rows.entry(*row).or_default() += n;
+        }
+        let cells = rows.iter().map(|(r, n)| (col as u32, (r - low) as u32, *n));
+        map.cells.extend(cells);
+    }
+    Some(map)
 }
 
 fn finish(app: &App, id: &str, opts: &Options) {
@@ -1562,7 +1597,7 @@ fn finish(app: &App, id: &str, opts: &Options) {
             *p = p.max(r.requests as f64 / secs);
         }
     }
-    let tot = exec.total.total();
+    let tot = exec.total.full_total();
     let mut errors: Vec<(String, String)> = exec
         .done
         .iter()
@@ -1631,6 +1666,7 @@ fn finish(app: &App, id: &str, opts: &Options) {
         unfinished_requests: exec.total.unfinished_requests,
         error_samples: exec.error_samples.clone(),
         abort_reason: exec.abort_reason.clone(),
+        heatmap: heatmap(&exec.heat),
     };
     for m in &errors {
         log(e, LogLevel::Error, "controller", m.clone());
@@ -2308,6 +2344,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_heatmaps_are_condensed_without_losing_requests() {
+        assert_eq!(heatmap(&[]), None);
+        assert_eq!(heatmap(&[(1.0, vec![])]), None);
+        let samples: Vec<_> = (0..1000)
+            .map(|i| (i as f64 + 1.0, vec![(20, 3), (30 + (i % 2) as u16, 1)]))
+            .collect();
+        let m = heatmap(&samples).unwrap();
+        assert_eq!(m.until_secs.len(), 200);
+        assert_eq!(m.until_secs.last(), Some(&1000.0));
+        assert_eq!(m.edges_ms.len(), 32 - 20 + 1);
+        assert_eq!(m.cells.iter().map(|c| c.2).sum::<u64>(), 4000);
+        assert_eq!(m.cells[0], (0, 0, 15));
+    }
 
     /// A script that never waits used to hold a controller thread for good. On a single
     /// thread that stopped everything, so this test runs on one.

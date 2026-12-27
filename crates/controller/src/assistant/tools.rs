@@ -15,6 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sgrinder_engine::phases::{PhaseGroup, PHASE_NAMES};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -47,7 +48,7 @@ pub fn definitions() -> Value {
         },
         {
             "name": "get_test",
-            "description": "Reads one test: settings, status, report (stats overall and per request, status codes, error types, checks, script errors, agent resource usage) and recent logs. Use it to interpret results. include_timeline adds TPS, response time and vusers over time, reduced to at most 60 points. include_script adds the script the run used.",
+            "description": "Reads one test: settings, status, report (stats overall and per request, status codes, error types, checks, script errors, agent resource usage) and recent logs. Use it to interpret results. phases in the report says where the time went: dns, tcp, tls, wait (request sent until the response headers arrived: server and network round trip) and receive. by_phase covers only the requests that had the phase, because reused connections skip dns, tcp and tls; to explain slow responses compare slowest_requests (about the slowest 1%) with all_requests, and never add up percentiles of phases. include_timeline adds TPS, response time and vusers over time, reduced to at most 60 points. include_script adds the script the run used.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -679,12 +680,38 @@ fn tick_view(t: &Tick) -> Value {
 }
 
 fn latency_view(s: &LatencySummary) -> Value {
-    json!({
+    let mut v = json!({
         "count": s.count, "errors": s.errors,
         "error_rate_pct": if s.count > 0 { r1(s.errors as f64 * 100.0 / s.count as f64) } else { 0.0 },
         "mean_ms": r1(s.mean_ms), "min_ms": r1(s.min_ms), "p50_ms": r1(s.p50_ms), "p90_ms": r1(s.p90_ms),
         "p95_ms": r1(s.p95_ms), "p99_ms": r1(s.p99_ms), "max_ms": r1(s.max_ms), "stddev_ms": r1(s.stddev_ms),
         "peak_rps": r1(s.peak_rps), "bytes": s.bytes, "statuses": s.statuses, "error_kinds": s.error_kinds,
+    });
+    if let Some(p) = &s.phases {
+        v["phases"] = phases_view(p);
+    }
+    v
+}
+
+/// Where the time went. Phases that no request had are left out.
+fn phases_view(p: &PhaseReport) -> Value {
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
+    let group = |g: &PhaseGroup| {
+        let mean = PHASE_NAMES
+            .iter()
+            .zip(g.phase_ms)
+            .filter(|(_, ms)| *ms > 0.0);
+        json!({
+            "requests": g.requests, "from_ms": r2(g.from_ms), "mean_ms": r2(g.mean_ms),
+            "mean_ms_by_phase": mean.map(|(n, ms)| (n.to_string(), json!(r2(ms)))).collect::<serde_json::Map<_, _>>(),
+        })
+    };
+    json!({
+        "requests_that_opened_a_connection": p.connects,
+        "by_phase": p.phases.iter().filter(|x| x.count > 0).map(|x| (x.phase.clone(), json!({
+            "requests": x.count, "mean_ms": r2(x.mean_ms), "p50_ms": r2(x.p50_ms), "p99_ms": r2(x.p99_ms), "max_ms": r2(x.max_ms),
+        }))).collect::<serde_json::Map<_, _>>(),
+        "all_requests": group(&p.all), "slowest_requests": group(&p.slowest),
     })
 }
 

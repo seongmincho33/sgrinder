@@ -2,6 +2,7 @@
 
 pub mod http;
 pub mod options;
+pub mod phases;
 pub mod runner;
 pub mod script;
 pub mod stats;

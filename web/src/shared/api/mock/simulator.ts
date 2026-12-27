@@ -1,9 +1,11 @@
 import type {
   ErrorSample,
+  Heatmap,
   LatencySummary,
   LogEntry,
   MonitorSample,
   MonitorSeries,
+  PhaseReport,
   Report,
   RequestTick,
   TestConfig,
@@ -90,6 +92,8 @@ export class Simulator {
   private readonly checkAcc = new Map<string, { passes: number; fails: number }>()
   private readonly scriptErrors = new Map<string, number>()
   private readonly total = newAcc()
+  /** Requests by row (see HEAT_EDGES) of every interval */
+  private readonly heat: { until: number; rows: number[] }[] = []
   private readonly duration: number
   private readonly sleep: number
   private readonly baseLatency: number
@@ -277,6 +281,7 @@ export class Simulator {
       per_request,
     }
     this.timeline.push(tick)
+    this.heat.push({ until: t, rows: spread(requests, p50, p95, p99) })
 
     this.highErrorStreak = requests > 0 && errors / requests > 0.5 ? this.highErrorStreak + 1 : 0
     if (counted) {
@@ -451,6 +456,7 @@ export class Simulator {
       dropped_iterations: this.dropped,
       error_samples: this.errorSamples,
       abort_reason: this.abortReason,
+      heatmap: heatmap(this.heat),
     }
   }
 }
@@ -477,5 +483,77 @@ function summarize(a: Acc): LatencySummary {
     peak_rps: round(a.peak),
     statuses: { ...a.statuses },
     error_kinds: { ...a.error_kinds },
+    phases: a.count ? phases(a, mean) : null,
+  }
+}
+
+/** Edges of the heatmap rows in ms, 4 per doubling like the engine's */
+const HEAT_EDGES = Array.from({ length: 81 }, (_, i) => 0.064 * 2 ** Math.floor(i / 4) * (1 + (i % 4) / 4))
+
+/** Splits requests into rows so that the percentiles come out right */
+function spread(requests: number, p50: number, p95: number, p99: number): number[] {
+  const points = [[p50 * 0.4, 0], [p50 * 0.8, 0.2], [p50, 0.5], [p95, 0.95], [p99, 0.99], [p99 * 1.8, 1]]
+  const below = (ms: number) => {
+    const i = points.findIndex(([v]) => ms < v)
+    if (i < 0) return 1
+    if (i === 0) return 0
+    const [[v0, q0], [v1, q1]] = [points[i - 1], points[i]]
+    return q0 + ((ms - v0) / (v1 - v0)) * (q1 - q0)
+  }
+  const upTo = HEAT_EDGES.map((e) => Math.round(requests * below(e)))
+  return upTo.slice(1).map((n, i) => n - upTo[i])
+}
+
+function heatmap(samples: { until: number; rows: number[] }[]): Heatmap | null {
+  const used = samples.flatMap((s) => s.rows.flatMap((n, r) => (n > 0 ? [r] : [])))
+  if (!used.length) return null
+  const low = used.reduce((a, b) => Math.min(a, b))
+  const high = used.reduce((a, b) => Math.max(a, b))
+  const map: Heatmap = { until_secs: [], edges_ms: HEAT_EDGES.slice(low, high + 2), cells: [] }
+  const size = Math.ceil(samples.length / 240)
+  for (let i = 0; i < samples.length; i += size) {
+    const group = samples.slice(i, i + size)
+    const col = map.until_secs.push(group[group.length - 1].until) - 1
+    for (let r = low; r <= high; r++) {
+      const n = group.reduce((a, s) => a + s.rows[r], 0)
+      if (n > 0) map.cells.push([col, r - low, n])
+    }
+  }
+  return map
+}
+
+/** Every vuser connects once; the slowest 1% wait for the server */
+function phases(a: Acc, mean: number): PhaseReport {
+  const connects = Math.min(a.count, Math.max(1, Math.round(a.count / 400)))
+  const ttfb = a.ttfbSum / a.count
+  const one = (phase: PhaseReport['phases'][number]['phase'], count: number, ms: number, tail: number) => ({
+    phase,
+    count,
+    mean_ms: round(ms),
+    p50_ms: round(ms * 0.8),
+    p99_ms: round(ms * tail),
+    max_ms: round(ms * tail * 1.6),
+  })
+  const share = connects / a.count
+  const [dns, tcp] = [0.9, 0.5]
+  const wait = ttfb - (dns + tcp) * share
+  const group = (requests: number, from: number, phase_ms: number[]) => ({
+    requests,
+    from_ms: round(from),
+    mean_ms: phase_ms.reduce((x, y) => x + y, 0),
+    phase_ms,
+  })
+  const slow = a.p.p99 * 1.25
+  return {
+    connects,
+    phases: [
+      one('dns', connects, dns, 4),
+      one('tcp', connects, tcp, 3),
+      one('tls', 0, 0, 0),
+      { ...one('wait', a.count, wait, 1), p50_ms: round(a.p.p50 * 0.7), p99_ms: round(a.p.p99 * 0.9), max_ms: round(a.max * 0.9) },
+      one('receive', a.count, mean - ttfb, 5),
+    ],
+    all: group(a.count, 0, [dns * share, tcp * share, 0, wait, mean - ttfb]),
+    slowest: group(Math.ceil(a.count / 100), a.p.p99, [dns * share, tcp * share, 0, slow * 0.9, slow * 0.1]),
   }
 }

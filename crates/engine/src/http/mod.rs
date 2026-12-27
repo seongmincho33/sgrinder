@@ -16,10 +16,12 @@
 //! server would be spared most of the work that real users cause.
 
 mod cookies;
+mod resolve;
 mod response;
 mod tls;
 
 use crate::options::Options;
+use crate::phases::{Marks, Phase};
 use anyhow::{Context as _, Result};
 use bytes::Bytes;
 pub use cookies::Cookies;
@@ -29,6 +31,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::proxy::matcher::Matcher;
 use reqwest::cookie::CookieStore as _;
 use reqwest::Url;
+use resolve::Resolver;
 use response::Decoder;
 pub use response::Reply;
 use std::cell::RefCell;
@@ -74,6 +77,7 @@ pub struct Failure {
 /// How long a request took, from just before sending (connecting included).
 #[derive(Clone, Copy)]
 pub struct Timing {
+    pub start: Instant,
     /// Until the last body byte, or until it failed.
     pub total: Duration,
     /// Until the response headers had arrived; `None` if they never did.
@@ -100,7 +104,7 @@ struct Outgoing {
 /// Shared by every vuser of the process.
 pub struct Client {
     tls: ClientConfig,
-    connector: HttpConnector,
+    connector: HttpConnector<Resolver>,
     connect_timeout: Duration,
     /// `None` when hosts are pinned: a proxy would resolve the name itself.
     proxies: Option<Matcher>,
@@ -114,6 +118,8 @@ pub struct Client {
 #[derive(Default)]
 pub struct Session {
     pub cookies: Arc<Cookies>,
+    /// Phases of the current request.
+    pub marks: Marks,
     timer: Mutex<Option<Pin<Box<Sleep>>>>,
     /// Open connections by [`Target::pool_key`]. A vuser sends one request at a time, so
     /// there is at most one for each server.
@@ -145,7 +151,7 @@ impl Client {
         let connect_timeout = opts.timeout.min(Duration::from_secs(10));
         let tls = tls::config(opts.insecure).context("failed to set up TLS")?;
         // Same socket options as reqwest's defaults.
-        let mut connector = HttpConnector::new();
+        let mut connector = HttpConnector::new_with_resolver(Resolver::default());
         connector.enforce_http(false);
         connector.set_nodelay(true);
         connector.set_connect_timeout(Some(connect_timeout));
@@ -306,6 +312,7 @@ impl Client {
                 });
             }
             redirects += 1;
+            session.marks.enter(Phase::Wait, Instant::now());
             // Same rules as reqwest (and browsers): 303 always becomes a GET, 301/302 turn
             // a POST into a GET, 307/308 repeat the request unchanged.
             let to_get = match reply.status {
@@ -383,6 +390,7 @@ impl Client {
         req: Outgoing,
         head_at: &mut Option<Instant>,
     ) -> Result<Reply, Failure> {
+        session.marks.unknown();
         let client = self.fallback(session)?;
         let mut r = client.request(req.method, url).headers(req.headers);
         if let Some(b) = req.body {
@@ -396,10 +404,12 @@ impl Client {
         session: &Session,
         call: Call<'_>,
     ) -> (Timing, Result<Reply, Failure>) {
+        session.marks.unknown();
         let client = match self.fallback(session) {
             Ok(c) => c,
             Err(e) => {
                 let never = Timing {
+                    start: Instant::now(),
                     total: Duration::ZERO,
                     first_byte: None,
                 };
@@ -482,7 +492,15 @@ impl Client {
         };
         let mut connector = self.connector.clone();
         let open = async {
-            let tcp = connector.call(target.origin.clone()).await.map_err(|e| {
+            let dial = connector.call(target.origin.clone());
+            let now = Instant::now();
+            let dialed = if target.is_address() {
+                session.marks.enter(Phase::Tcp, now);
+                dial.await
+            } else {
+                resolve::timed(session.marks.enter_dns(now), dial).await
+            };
+            let tcp = dialed.map_err(|e| {
                 let kind = if timed_out(&e) {
                     "timeout"
                 } else {
@@ -494,6 +512,7 @@ impl Client {
             let Some(name) = &target.tls_name else {
                 return Ok(Stream::Plain(tcp));
             };
+            session.marks.enter(Phase::Tls, Instant::now());
             TlsConnector::from(self.tls(session).clone())
                 .connect(name.clone(), tcp)
                 .await
@@ -505,10 +524,21 @@ impl Client {
         let stream = tokio::time::timeout(self.connect_timeout, open)
             .await
             .map_err(|_| failure("timeout", "operation timed out".into()))??;
+        let now = Instant::now();
+        session.marks.enter(Phase::Wait, now);
         Ok(Conn {
             stream,
-            idle_since: Instant::now(),
+            idle_since: now,
         })
+    }
+}
+
+impl Target {
+    /// Whether the host is an IP address, so that there is no name to look up.
+    fn is_address(&self) -> bool {
+        let host = self.origin.host().unwrap_or_default();
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        bare.parse::<IpAddr>().is_ok()
     }
 }
 
@@ -807,6 +837,7 @@ fn redirect_location(reply: &Reply, base: &Url) -> Option<Url> {
 fn timing(start: Instant, head_at: Option<Instant>, out: &Result<Reply, Failure>) -> Timing {
     let total = start.elapsed();
     Timing {
+        start,
         total,
         first_byte: match head_at {
             Some(t) => Some(t - start),

@@ -104,6 +104,21 @@ pub struct LatencySummary {
     pub peak_rps: f64,
     pub statuses: BTreeMap<String, u64>,
     pub error_kinds: BTreeMap<String, u64>,
+    /// Where the time went. None if no agent measured it (0.2.0 and older).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phases: Option<PhaseReport>,
+}
+
+/// How many requests took how long, and when. Covers the whole test like the timeline,
+/// ignored samples included.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Heatmap {
+    /// Where each column ends, in seconds since the start. The first one starts at 0.
+    pub until_secs: Vec<f64>,
+    /// Edges of the rows in milliseconds, lowest first: one more than there are rows.
+    pub edges_ms: Vec<f64>,
+    /// (column, row, requests) of the cells that are not empty.
+    pub cells: Vec<(u32, u32, u64)>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -145,8 +160,12 @@ pub struct Report {
     /// Set when the controller stopped the test because a target (SLO) was broken.
     #[serde(default)]
     pub abort_reason: Option<String>,
+    /// None in reports of older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heatmap: Option<Heatmap>,
 }
 
+pub use sgrinder_engine::phases::PhaseReport;
 pub use sgrinder_engine::stats::ErrorSample;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

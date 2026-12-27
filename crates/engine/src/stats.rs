@@ -5,6 +5,7 @@
 //! Percentiles come from merged HDR histograms, never from averaged percentiles, so
 //! totals stay exact no matter how many vusers or agents feed them.
 
+use crate::phases::{self, Breakdown, PhaseReport, Split};
 use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -36,6 +37,8 @@ pub struct Metric {
     pub ttfb_count: u64,
     pub statuses: BTreeMap<u16, u64>,
     pub error_kinds: BTreeMap<String, u64>,
+    /// Where the time went, as far as `hist` does not say it. See [`Metric::phases`].
+    pub breakdown: Option<Box<Breakdown>>,
 }
 
 impl Default for Metric {
@@ -49,17 +52,31 @@ impl Default for Metric {
             ttfb_count: 0,
             statuses: BTreeMap::new(),
             error_kinds: BTreeMap::new(),
+            breakdown: None,
         }
     }
 }
 
 impl Metric {
+    /// Where the time went; `None` if it is not known for any request.
+    pub fn phases(&self) -> Option<PhaseReport> {
+        phases::report(&self.hist, self.breakdown.as_deref())
+    }
+
     /// Mean time to first byte in milliseconds (0 if no response arrived).
     pub fn ttfb_ms(&self) -> f64 {
         self.ttfb_us as f64 / 1000.0 / self.ttfb_count.max(1) as f64
     }
 
     pub fn merge(&mut self, o: &Metric) {
+        self.merge_outcomes(o);
+        if let Some(b) = &o.breakdown {
+            self.breakdown.get_or_insert_default().merge(b);
+        }
+    }
+
+    /// Merges everything except the breakdown.
+    fn merge_outcomes(&mut self, o: &Metric) {
         // Bounds are identical, so add() cannot fail.
         let _ = self.hist.add(&o.hist);
         self.count += o.count;
@@ -165,7 +182,18 @@ impl Interval {
         push_samples(&mut self.error_samples, &o.error_samples);
     }
 
+    /// All requests together, without the breakdown, so not for [`Metric::phases`]. Runs
+    /// every second.
     pub fn total(&self) -> Metric {
+        let mut t = Metric::default();
+        for m in self.requests.values() {
+            t.merge_outcomes(m);
+        }
+        t
+    }
+
+    /// Like [`Interval::total`], with the breakdown. For the final report.
+    pub fn full_total(&self) -> Metric {
         let mut t = Metric::default();
         for m in self.requests.values() {
             t.merge(m);
@@ -180,6 +208,7 @@ pub struct Sample<'a> {
     pub latency_us: u64,
     /// Time until the response headers arrived; `None` if none did.
     pub ttfb_us: Option<u64>,
+    pub split: Split,
     pub status: u16,
     pub bytes: u64,
     /// `None` on success, otherwise a short error category.
@@ -259,6 +288,21 @@ impl Recorder {
             m.ttfb_us += t;
             m.ttfb_count += 1;
         }
+        let known = match &s.split {
+            Split::Plain => {
+                if s.ttfb_us.is_none() {
+                    m.breakdown.get_or_insert_default().unanswered += 1;
+                }
+                None
+            }
+            Split::Known(times) => Some(Some(times)),
+            Split::Unknown => Some(None),
+        };
+        if let Some(times) = known {
+            let us = s.latency_us.clamp(1, MAX_LATENCY_US);
+            let b = m.breakdown.get_or_insert_default();
+            b.record(us, times, s.ttfb_us.is_some());
+        }
         if s.status != 0 {
             *m.statuses.entry(s.status).or_default() += 1;
         }
@@ -334,8 +378,20 @@ pub struct LatencySummary {
     pub max_ms: f64,
     pub statuses: BTreeMap<u16, u64>,
     pub error_kinds: BTreeMap<String, u64>,
+    /// Where the time went; `None` if it is not known for any request.
+    pub phases: Option<PhaseReport>,
 }
 
+impl LatencySummary {
+    pub fn with_phases(m: &Metric) -> Self {
+        Self {
+            phases: m.phases(),
+            ..Self::from(m)
+        }
+    }
+}
+
+/// Without the phases, which take longer to compute.
 impl From<&Metric> for LatencySummary {
     fn from(m: &Metric) -> Self {
         let h = &m.hist;
@@ -355,6 +411,7 @@ impl From<&Metric> for LatencySummary {
             max_ms: ms(h.max()),
             statuses: m.statuses.clone(),
             error_kinds: m.error_kinds.clone(),
+            phases: None,
         }
     }
 }
@@ -364,6 +421,7 @@ impl From<&Metric> for LatencySummary {
 /// exactly instead of averaging percentiles.
 pub mod wire {
     use super::{new_hist, ErrorSample, Interval, Metric};
+    use crate::phases::{Breakdown, Cell, PhaseStat, PHASES};
     use anyhow::{Context, Result};
     use base64::Engine as _;
     use hdrhistogram::serialization::{Deserializer, Serializer, V2DeflateSerializer};
@@ -384,6 +442,21 @@ pub mod wire {
         /// JSON inside internally tagged enums.
         pub statuses: Vec<(u16, u64)>,
         pub error_kinds: BTreeMap<String, u64>,
+        /// Missing from agents of 0.2.0 and older.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub breakdown: Option<WireBreakdown>,
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+    pub struct WireBreakdown {
+        pub connects: u64,
+        pub unanswered: u64,
+        /// Histogram or "".
+        pub other: String,
+        /// (histogram or "", count, sum in microseconds) by phase.
+        pub phases: Vec<(String, u64, u64)>,
+        /// (index, count, sums in microseconds by phase) of the cells in use.
+        pub cells: Vec<(usize, u64, [u64; PHASES])>,
     }
 
     #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -400,19 +473,78 @@ pub mod wire {
         pub error_samples: Vec<ErrorSample>,
     }
 
+    fn pack(ser: &mut V2DeflateSerializer, h: &hdrhistogram::Histogram<u64>) -> String {
+        let mut buf = Vec::new();
+        // Writing to a Vec cannot fail for a valid histogram.
+        let _ = ser.serialize(h, &mut buf);
+        base64::engine::general_purpose::STANDARD.encode(&buf)
+    }
+
+    fn unpack(de: &mut Deserializer, s: &str) -> Result<hdrhistogram::Histogram<u64>> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(s)
+            .context("bad histogram encoding")?;
+        de.deserialize(&mut bytes.as_slice())
+            .map_err(|e| anyhow::anyhow!("bad histogram: {e:?}"))
+    }
+
+    fn pack_breakdown(ser: &mut V2DeflateSerializer, b: &Breakdown) -> WireBreakdown {
+        let other = b.other.as_ref().map(|h| pack(ser, h));
+        let phases = b.phases.iter().map(|p| {
+            let h = p.hist.as_ref().map(|h| pack(ser, h)).unwrap_or_default();
+            (h, p.count, p.sum_us)
+        });
+        WireBreakdown {
+            connects: b.connects,
+            unanswered: b.unanswered,
+            other: other.unwrap_or_default(),
+            phases: phases.collect(),
+            cells: (b.cells.iter().enumerate())
+                .filter(|(_, c)| c.count > 0)
+                .map(|(i, c)| (i, c.count, c.us))
+                .collect(),
+        }
+    }
+
+    fn unpack_breakdown(de: &mut Deserializer, w: &WireBreakdown) -> Result<Breakdown> {
+        let mut b = Breakdown {
+            connects: w.connects,
+            unanswered: w.unanswered,
+            other: match w.other.as_str() {
+                "" => None,
+                h => Some(unpack(de, h)?),
+            },
+            ..Default::default()
+        };
+        for (stat, (h, count, sum_us)) in b.phases.iter_mut().zip(&w.phases) {
+            *stat = PhaseStat {
+                hist: match h.as_str() {
+                    "" => None,
+                    h => Some(unpack(de, h)?),
+                },
+                count: *count,
+                sum_us: *sum_us,
+            };
+        }
+        for (i, count, us) in &w.cells {
+            *b.cell(*i) = Cell {
+                count: *count,
+                us: *us,
+            };
+        }
+        Ok(b)
+    }
+
     pub fn encode(iv: &Interval) -> WireInterval {
         let mut ser = V2DeflateSerializer::new();
         let requests = iv
             .requests
             .iter()
             .map(|(k, m)| {
-                let mut buf = Vec::new();
-                // Writing to a Vec cannot fail for a valid histogram.
-                let _ = ser.serialize(&m.hist, &mut buf);
                 (
                     k.clone(),
                     WireMetric {
-                        hist: base64::engine::general_purpose::STANDARD.encode(&buf),
+                        hist: pack(&mut ser, &m.hist),
                         count: m.count,
                         errors: m.errors,
                         bytes: m.bytes,
@@ -420,6 +552,10 @@ pub mod wire {
                         ttfb_count: m.ttfb_count,
                         statuses: m.statuses.iter().map(|(k, v)| (*k, *v)).collect(),
                         error_kinds: m.error_kinds.clone(),
+                        breakdown: Some(pack_breakdown(
+                            &mut ser,
+                            m.breakdown.as_deref().unwrap_or(&Breakdown::default()),
+                        )),
                     },
                 )
             })
@@ -439,12 +575,11 @@ pub mod wire {
         let mut de = Deserializer::new();
         let mut requests = HashMap::new();
         for (k, m) in &w.requests {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(&m.hist)
-                .context("bad histogram encoding")?;
-            let h: hdrhistogram::Histogram<u64> = de
-                .deserialize(&mut bytes.as_slice())
-                .map_err(|e| anyhow::anyhow!("bad histogram: {e:?}"))?;
+            let h = unpack(&mut de, &m.hist)?;
+            let breakdown = match &m.breakdown {
+                Some(b) => unpack_breakdown(&mut de, b)?,
+                None => Breakdown::unknown(&h),
+            };
             // Re-home into a histogram with our standard bounds so merges never fail.
             let mut hist = new_hist();
             let _ = hist.add(&h);
@@ -459,6 +594,7 @@ pub mod wire {
                     ttfb_count: m.ttfb_count,
                     statuses: m.statuses.iter().copied().collect(),
                     error_kinds: m.error_kinds.clone(),
+                    breakdown: Some(Box::new(breakdown)),
                 },
             );
         }
@@ -476,6 +612,7 @@ pub mod wire {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::phases::Split;
         use crate::stats::{Recorder, Sample};
 
         #[test]
@@ -488,6 +625,7 @@ pub mod wire {
                         name: "a",
                         latency_us: i * 100,
                         ttfb_us: Some(i * 50),
+                        split: Split::Plain,
                         status: 200,
                         bytes: 10,
                         error: None,

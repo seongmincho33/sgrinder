@@ -213,6 +213,7 @@ async fn closed_connections_are_replaced_without_errors() {
     .await;
     assert_eq!((r.total.count, r.total.errors), (6, 0));
     assert_eq!(log.lock().unwrap().last().unwrap().0, 5);
+    assert_eq!(r.total.phases.unwrap().connects, 6);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -392,6 +393,9 @@ async fn https() {
     };
     let r = go(true).await;
     assert!(r.checks.values().all(|c| c.fails == 0), "{:?}", r.checks);
+    // The upload opened the connection, so only it has a TLS phase.
+    let tls = |name: &str| r.requests[name].phases.as_ref().unwrap().phases[2].count;
+    assert_eq!((tls("upload"), tls("get")), (1, 0));
     // The certificate is rejected unless the test says not to check it.
     let r = go(false).await;
     assert_eq!(r.requests["get"].error_kinds["connection failed"], 1);

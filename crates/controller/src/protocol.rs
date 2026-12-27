@@ -175,6 +175,7 @@ mod tests {
                 name: "home",
                 latency_us: 1500,
                 ttfb_us: Some(900),
+                split: sgrinder_engine::phases::Split::Plain,
                 status: 200,
                 bytes: 5,
                 error: None,

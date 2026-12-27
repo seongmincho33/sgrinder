@@ -159,6 +159,19 @@ Scripts run without access to the machine. The standard libraries `string`, `tab
 
 A request without a name is recorded as its method and URL without the query. Up to 500 names are tracked separately and the rest are grouped as `(other)`, so dynamic URLs do not use up memory.
 
+## Find what made requests slow
+
+**Response time analysis** in the report answers two questions.
+
+- **Where the time went.** Each request is split into DNS lookup, TCP connect, TLS handshake, server response (from sending the request until the response headers arrived, so it includes the way there and back, and the upload of a large request) and body download. The slowest 1% are shown next to the average, with the step that made them slow. `sgrinder run` prints the steps too.
+- **When slow requests happened.** A heatmap of response time over the course of the test. Slow requests that an average hides stand out.
+
+How to read the numbers:
+
+- Most requests reuse a connection and have no DNS, TCP or TLS step. The rows of those steps cover only the requests that opened a connection, and say how many they were.
+- A request that failed or timed out counts its time in the step where it was stuck. Redirects are part of the request, and their steps are added up.
+- Requests sent through a proxy are not split. The report says how many are missing.
+
 ## Tutorial
 
 **Start the tutorial** is on the home page (until you have a test), in the help menu and in the AI assistant panel. The assistant takes you through the real pages in 8 steps: agents, script, validation, start, live view and report. The guide text is built in, so it works without a Claude API key. With a key, you can also ask questions along the way.
@@ -235,6 +248,7 @@ crates/engine      load generation engine (library)
   script.rs        a Lua VM per virtual user; http, check, sleep and json APIs
   runner.rs        ramp-up, per-second statistics, two-step stop (graceful, then hard)
   stats.rs         sharded HDR histogram recorder
+  phases.rs        where the time of a request went (DNS, TCP, TLS, wait, receive)
   target.rs        practice HTTP server
 crates/controller  controller (`serve`: web UI and API) and agent (`agent`)
   server.rs        API, work distribution, histogram merging
