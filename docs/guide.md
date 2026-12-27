@@ -51,6 +51,38 @@ openssl rand -hex 32     # put it in .env next to the compose file on both machi
 
 With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, every new agent waits for approval, even with the key. The key keeps unknown agents out. It is not a login: anyone who can open the web UI can also approve an agent, so keep the port on a network you trust.
 
+### Agents on the host's network (Linux)
+
+By default Docker gives every agent its own network and translates addresses (NAT) on the way out. That is fine for most tests. On a Linux server you can put the agents directly on the server's network instead:
+
+```bash
+SGRINDER_CONTROLLER=http://controller.example:7777 \
+  docker compose -f compose.agent.yml -f compose.host-network.yml up -d --scale agent=4
+# Everything on one machine:
+docker compose -f docker-compose.yml -f compose.host-network.yml up -d --scale agent=4
+```
+
+Our [measurements](benchmarks.md#docker-networks-december-27-2026) say when it is worth it:
+
+| Your test | Docker's network | Host network |
+|---|---|---|
+| Up to about 5,000 requests/s | Fine | No difference |
+| As much load as one core can produce | About 10% less | About 1% less than on the same server without a container |
+| **Several agents on one server, and the target closes the connection after every request** | **Don't use it: speed collapses and response times are wrong** | Use it |
+
+In the last case connection attempts get lost and are repeated after a second or more, and the report shows that wait as if the target were slow. The agents' connections most likely collide in Docker's address translation. One agent on a server did not have the problem.
+
+What changes on the host network:
+
+- Only the agents move. The web UI has no login, so it stays on its own network.
+- Compose service names such as `controller` and `target` don't resolve there. The file uses the published ports on `127.0.0.1` instead, also for `BASE_URL` and `TARGET_URL` unless you set them.
+- Scripts can reach services that listen only on that server, such as a database on `127.0.0.1`.
+- The nearby-servers page sees the server's real network, so you don't have to enter the range yourself.
+- All agents share the server's outgoing ports, by default about 28,000 connections at once to one target address. For more, widen the range on the server: `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`. In the default setup the compose files do this for each container.
+- It needs Docker Compose 2.24.4 or newer.
+
+Don't use it with Docker Desktop on a Mac or Windows. Docker runs in a small virtual machine there, so the agent would get that machine's network and not your computer's. Use `sgrinder start` or an agent without Docker.
+
 ### Without Docker
 
 ```bash
