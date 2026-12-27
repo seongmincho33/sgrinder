@@ -4,6 +4,7 @@
 use super::Reach;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
 
 /// Smallest prefix a scan may use: /22 = 1024 addresses.
 pub const MIN_PREFIX: u8 = 22;
@@ -169,9 +170,22 @@ pub fn check_scan_range(s: &str) -> Result<Cidr, String> {
     Ok(c)
 }
 
+/// Whether the agent is in a container with a network of its own.
 fn in_container() -> bool {
-    std::path::Path::new("/.dockerenv").exists()
-        || std::path::Path::new("/run/.containerenv").exists()
+    let container = Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists();
+    container && !on_host_network(Path::new("/sys/class/net"))
+}
+
+/// Whether a container shares the network of the computer that runs it (`--network host`).
+/// Only there does it see real network cards, or the bridge Docker made. The interface of
+/// a container network is purely virtual.
+fn on_host_network(interfaces: &Path) -> bool {
+    interfaces.join("docker0").exists()
+        || std::fs::read_dir(interfaces)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|i| i.path().join("device").exists())
 }
 
 /// Name under which Docker makes the computer that runs it reachable from a container.
@@ -343,6 +357,24 @@ mod tests {
         let v = Vantage::new(inside.clone(), Some(Some(Ipv4Addr::new(8, 8, 8, 8))));
         assert!(v.computer.is_empty());
         assert!(Vantage::new(inside, Some(None)).computer.is_empty());
+    }
+
+    #[test]
+    fn a_container_on_the_hosts_network_is_told_from_one_on_its_own() {
+        let dir = std::env::temp_dir().join(format!("sgrinder-net-{}", std::process::id()));
+        let add = |p: &str| std::fs::create_dir_all(dir.join(p)).unwrap();
+        add("lo");
+        add("eth0");
+        assert!(!on_host_network(&dir));
+        // A network card, for example on a cloud server in 172.31.0.0/16.
+        add("ens5/device");
+        assert!(on_host_network(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // No card is known, but Docker's own bridge is only visible outside.
+        add("docker0");
+        assert!(on_host_network(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!on_host_network(&dir));
     }
 
     #[test]

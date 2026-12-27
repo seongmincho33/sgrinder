@@ -1,7 +1,8 @@
 # Benchmarks
 
-This page has two sets of results. Do not compare numbers between them, because the machine sessions and sgrinder versions differ.
+This page has three sets of results. Do not compare numbers between them, because the machine sessions, networks and sgrinder versions differ.
 
+- [December 27, 2026](#docker-networks-december-27-2026): what Docker's network costs a load agent
 - [December 26, 2026](#sgrinder-and-gatling-december-26-2026): sgrinder after its engine was rewritten, against Gatling
 - [December 18, 2026](#five-tools-december-18-2026): an older sgrinder against k6, Gatling, JMeter and Locust
 
@@ -67,6 +68,53 @@ Gatling needs less memory here because every sgrinder virtual user has its own L
 - HTTPS and proxy performance were not measured.
 - CPU time for Gatling includes JVM start-up and report generation.
 - A plain `cargo build --release` gives about 10% less maximum throughput than the build measured here.
+
+## Docker networks, December 27, 2026
+
+### How we measured
+
+- One cloud container with 4 cores and Docker 29.10. The load machine and the target machine were separate network namespaces of one Linux 6.18 kernel, joined by a virtual cable, so every request left the Docker host.
+- sgrinder commit `6d9b02c`, built with `scripts/build-pgo.sh`. The same file ran in all four ways, on core 0. The network work of the load machine was steered to core 0 too. The Go `net/http` target had the other 3 cores, which were about half idle.
+- *Docker's network* used the port setting of `compose.agent.yml`, *host network* used `--network host`. *Same server* ran without a container on a machine where Docker is installed. *No Docker* had no address translation or connection tracking at all.
+
+### Maximum throughput
+
+100 virtual users that keep their connections. The four took turns in random order for 1.35 seconds each, 40 times. The target counted the requests.
+
+| | Requests/s (median) | Compared with host network (95% interval) |
+|---|---|---|
+| Docker's network | 42,609 | 0.903 (0.897 to 0.908) |
+| Host network | 47,468 | 1 |
+| Same server, no container | 48,060 | 1.010 (1.006 to 1.018) |
+| No Docker | 49,623 | 1.046 (1.039 to 1.055) |
+
+### Response times at a fixed rate
+
+Median of 2 runs of 8 seconds. Reported and received requests were equal and there were no errors.
+
+| | 5,000/s: p50 / p95 / p99 (ms) | 20,000/s: p50 / p95 / p99 (ms) |
+|---|---|---|
+| Docker's network | 0.21 / 0.35 / 0.45 | 0.54 / 0.95 / 1.42 |
+| Host network | 0.20 / 0.35 / 0.45 | 0.48 / 0.85 / 1.07 |
+| Same server, no container | 0.21 / 0.35 / 0.44 | 0.51 / 0.89 / 1.11 |
+| No Docker | 0.19 / 0.31 / 0.40 | 0.49 / 0.87 / 1.12 |
+
+### A new connection for every request
+
+The target closed the connection after each answer. 20 second runs with 100 virtual users in total on core 0. The two-agent runs were done twice, in both orders.
+
+| | Requests/s, all agents | p99 (ms) | Longest (ms) |
+|---|---|---|---|
+| Docker's network, 1 agent | 11,894 | 10 | 35 |
+| Docker's network, 2 agents | **6,335 and 4,453, falling during the run** | **up to 1,020** | **10,002** |
+| Host network, 2 agents | 13,516 and 13,528 | 12 to 18 | 28 |
+
+Two agents on Docker's network also got 3 requests without an answer. The target was not the cause, because it served the host network runs without a delay. The kernel sent lost connection attempts again after 1 second or more. We think the agents' connections collide in Docker's address translation, which remembers closed connections for a while. We did not trace it further.
+
+### Limits
+
+- A virtual cable is not a real network card, so the size of the difference will vary on real hardware.
+- Docker Desktop on a Mac or Windows was not measured. HTTPS was not measured.
 
 ## Five tools, December 18, 2026
 
