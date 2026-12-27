@@ -201,7 +201,7 @@ export const server: ServerMessages = {
   "This agent runs in Docker and looked at the computer around it ({ip}), but couldn't reach port {port} there. Check that the server is running, or choose an agent that runs outside Docker": 'このエージェントは Docker の中にあるため外側のコンピューター ({ip}) を見ましたが、ポート {port} に届きませんでした。サーバーが動いているか確認するか、Docker の外で動くエージェントを選んでください',
   'Nothing is listening on port {port} of {ip}. Check that the server is running and that the port is right': '{ip} のポート {port} で応答するプログラムがありません。サーバーが動いているか、ポート番号が正しいか確認してください',
   'Nothing came back from {ip} on port {port}. The server may be off, or a firewall may block this agent': '{ip} のポート {port} から何も返ってきません。サーバーが止まっているか、ファイアウォールがこのエージェントを遮っている可能性があります',
-  'The agent has no way to {ip}. It may be on another network, or a firewall says no': 'エージェントから {ip} への経路がありません。別のネットワークにあるか、ファイアウォールが拒否している可能性があります',
+  "The agent can't get to {ip}. That computer may be off or on another network, or a firewall says no": 'エージェントが {ip} に届きませんでした。そのコンピューターが止まっているか、別のネットワークにあるか、ファイアウォールが拒否している可能性があります',
   'Port {port} of {ip} is open, but no web page came back. Check whether the address needs https:// or another port': '{ip} のポート {port} は開いていますが、Web ページが返ってきませんでした。アドレスに https:// が必要か、別のポートか確認してください',
   "A connection check doesn't run during a load test": '負荷テスト中は接続をチェックしません',
   "A load test is running. Check the connection after it ends so the measurements aren't disturbed": '負荷テストを実行中です。測定の妨げにならないよう、終わってから接続をチェックしてください',
