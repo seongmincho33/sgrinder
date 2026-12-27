@@ -95,7 +95,7 @@ function Bar({ label, group: g }: { label: string; group: PhaseGroup }) {
     <div>
       <div className="phases__label">
         <span>{label}</span>
-        <span className="card__sub">{tx('latency.groupMean', { time: fmtMs(g.mean_ms) })} · {tx('latency.nRequests', { n: g.requests })}</span>
+        <span className="card__sub">{tx('latency.groupMean', { time: fmtMs(g.mean_ms) })} · {tx('latency.nRequests', { n: fmtInt(g.requests) })}</span>
       </div>
       <div className="phases__bar">
         {parts.map((x) => (

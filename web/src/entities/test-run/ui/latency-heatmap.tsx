@@ -80,7 +80,7 @@ export function LatencyHeatmap({ map: h }: { map: Heatmap }) {
                 className="latency__tip is-open"
                 style={{ left: `${Math.min(88, Math.max(12, (start(at.col) / end) * 100))}%`, bottom: `calc(${((at.row + 1) / rows) * 100}% + 6px)` }}
               >
-                <strong>{tx('latency.nRequests', { n })}</strong>
+                <strong>{tx('latency.nRequests', { n: fmtInt(n) })}</strong>
                 <div>{fmtMs(h.edges_ms[at.row])} – {fmtMs(h.edges_ms[at.row + 1])}</div>
                 <div>{fmtClock(start(at.col))} – {fmtClock(h.until_secs[at.col])}</div>
               </div>
