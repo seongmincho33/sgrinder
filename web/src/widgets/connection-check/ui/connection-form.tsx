@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useConnectionOptions, useStartConnection } from '@/entities/connection'
 import { serverText, tr, tx } from '@/shared/i18n'
+import { isLoopback } from '@/shared/lib'
 import { Alert, Button, Card, Checkbox, Field, Labeled } from '@/shared/ui'
 
 /** Names one address and starts a check of the way to it. `given` comes from "check again" */
@@ -15,13 +16,15 @@ export function ConnectionForm({ given }: { given: { address?: string; ip?: stri
   const [ip, setIp] = useState(given.ip ?? '')
   const [expect, setExpect] = useState(given.expect ?? '')
   const [tries, setTries] = useState(given.tries ?? '20')
-  /** Agents that were unchecked */
-  const [off, setOff] = useState<string[]>([])
+  /** Agents that were checked or unchecked by hand */
+  const [set, setSet] = useState<Record<string, boolean>>({})
 
   const agents = options?.agents ?? []
   const max = options?.max_agents ?? 0
+  // An agent in a container has a localhost of its own, so one outside is the better choice
+  const outside = !ip.trim() && isLoopback(address) && agents.some((a) => a.localhost_is_computer)
   // The first ones look, as many as may. Unchecking one lets the next one in
-  const chosen = agents.filter((a) => !off.includes(a.id)).slice(0, max)
+  const chosen = agents.filter((a) => set[a.id] ?? (!outside || a.localhost_is_computer)).slice(0, max)
   const blocked = options?.load_test_running ? 'load' : options && !agents.length ? 'agent' : null
   const ok = !!address.trim() && !blocked && !!options && chosen.length > 0
 
@@ -90,7 +93,7 @@ export function ConnectionForm({ given }: { given: { address?: string; ip?: stri
                       label={a.name}
                       checked={on}
                       disabled={!on && chosen.length >= max}
-                      onChange={(v) => setOff(v ? off.filter((x) => x !== a.id) : [...off, a.id])}
+                      onChange={(v) => setSet({ ...set, [a.id]: v })}
                     />
                   )
                 })}
@@ -99,6 +102,7 @@ export function ConnectionForm({ given }: { given: { address?: string; ip?: stri
             )}
           </div>
         </details>
+        {outside && agents.some((a) => !a.localhost_is_computer) && <p className="card__sub">{tx('conn.localhostPicked')}</p>}
         {blocked === 'load' && <Alert tone="info">{serverText("A load test is running. Check the connection after it ends so the measurements aren't disturbed")}</Alert>}
         {blocked === 'agent' && <Alert tone="warning">{tr('conn.noAgent', { link: <Link to="/agents">{tx('common.agents')}</Link> })}</Alert>}
         {start.error && <Alert tone="critical">{serverText(start.error.message)}</Alert>}
