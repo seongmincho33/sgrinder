@@ -458,6 +458,8 @@ fn is_read_only(name: &str) -> bool {
             | "list_tests"
             | "get_test"
             | "get_live_stats"
+            | "get_security_checks"
+            | "get_connection_checks"
             | "list_scripts"
             | "read_script"
             | "list_nearby_services"

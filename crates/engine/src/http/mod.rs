@@ -18,7 +18,7 @@
 mod cookies;
 mod resolve;
 mod response;
-mod tls;
+pub mod tls;
 
 use crate::options::Options;
 use crate::phases::{Marks, Phase};

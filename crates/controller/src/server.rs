@@ -83,6 +83,8 @@ pub struct App {
     pub(crate) own_url: OnceLock<String>,
     pub(crate) discovery: crate::discovery::Discovery,
     pub(crate) mcp: crate::mcp::Mcp,
+    pub(crate) security: crate::security::Checks,
+    pub(crate) connection: crate::connection::Checks,
     data_dir: Option<PathBuf>,
     require_approval: bool,
     agent_key: Option<String>,
@@ -306,6 +308,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         own_url: OnceLock::new(),
         discovery: crate::discovery::Discovery::open(cfg.data_dir.as_deref()),
         mcp: crate::mcp::Mcp::open(cfg.data_dir.as_deref()),
+        security: crate::security::Checks::open(cfg.data_dir.as_deref()),
+        connection: crate::connection::Checks::open(cfg.data_dir.as_deref()),
         data_dir: cfg.data_dir.clone(),
         require_approval: cfg.require_approval,
         agent_key,
@@ -341,6 +345,8 @@ pub fn build(cfg: &ServeConfig) -> Result<(Router, Arc<App>)> {
         .merge(crate::assistant::routes())
         .merge(crate::discovery::routes())
         .merge(crate::mcp::routes())
+        .merge(crate::security::routes())
+        .merge(crate::connection::routes())
         .merge(crate::practice::routes())
         .with_state(app.clone());
 
@@ -607,7 +613,7 @@ async fn effective_options(script: &str, c: &TestConfig) -> Result<Options> {
 
 /// The hosts of a test that have an address to pin them to. Anything that could not
 /// take effect is an error: load must never go to the unpinned server by surprise.
-fn pinned_hosts(hosts: &[TargetHost]) -> Result<Vec<(String, IpAddr)>> {
+pub(crate) fn pinned_hosts(hosts: &[TargetHost]) -> Result<Vec<(String, IpAddr)>> {
     let mut out = Vec::new();
     for h in hosts {
         let domain = h.domain.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -1043,6 +1049,10 @@ async fn drive(
         };
         set_status(e, TestStatus::Queued, None);
     }
+
+    // From here on the test counts as active, so no new check starts either.
+    crate::security::make_way(&app);
+    crate::connection::make_way(&app);
 
     // Never start without the pins the test asks for: the load would go elsewhere.
     let hosts = {
@@ -2188,6 +2198,12 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
                 };
                 match serde_json::from_str::<ToController>(&text) {
                     Ok(ToController::Discovery { event }) => app.discovery.on_event(&id, event),
+                    Ok(ToController::Security { check_id, result }) => {
+                        app.security.answer(&id, &check_id, result)
+                    }
+                    Ok(ToController::Connection { check_id, event }) => {
+                        app.connection.on_event(&id, &check_id, event)
+                    }
                     Ok(m) => on_agent_message(&app, &id, m),
                     Err(e) => eprintln!("bad message from agent {id}: {e}"),
                 }
@@ -2197,6 +2213,8 @@ async fn agent_socket(app: Arc<App>, peer: SocketAddr, mut socket: WebSocket) {
 
     // Disconnected.
     app.discovery.agent_gone(&id);
+    app.security.agent_gone(&id);
+    app.connection.agent_gone(&id);
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     let Some(slot) = agents.get_mut(&id) else {
@@ -2233,7 +2251,10 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
     let mut st = app.lock();
     let St { agents, tests, .. } = &mut *st;
     match m {
-        ToController::Hello { .. } | ToController::Discovery { .. } => {}
+        ToController::Hello { .. }
+        | ToController::Discovery { .. }
+        | ToController::Security { .. }
+        | ToController::Connection { .. } => {}
         ToController::Status {
             cpu_pct,
             mem_used_bytes,
@@ -2323,6 +2344,23 @@ fn on_agent_message(app: &App, id: &str, m: ToController) {
 // ── read access for the assistant ──────────────────────────────────────
 
 impl App {
+    /// Runs `f`, told whether no test is active, while no test can start.
+    pub(crate) fn idle<T>(&self, f: impl FnOnce(bool) -> T) -> T {
+        let st = self.lock();
+        f(!st.tests.values().any(|e| e.run.status.is_active()))
+    }
+
+    /// Newest first.
+    pub(crate) fn recent_tests<T>(
+        &self,
+        f: impl FnOnce(&mut dyn Iterator<Item = &TestRun>) -> T,
+    ) -> T {
+        let st = self.lock();
+        let mut all: Vec<&TestRun> = st.tests.values().map(|e| &e.run).collect();
+        all.sort_by_key(|r| std::cmp::Reverse(r.created_at_unix_ms));
+        f(&mut all.into_iter())
+    }
+
     /// Sends a message to a connected agent. False if it is not connected.
     pub(crate) fn send_to_agent(&self, id: &str, m: ToAgent) -> bool {
         let st = self.lock();

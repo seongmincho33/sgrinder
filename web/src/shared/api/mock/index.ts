@@ -15,7 +15,10 @@ import type {
 } from '../types'
 import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './examples'
 import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
+import { isActive } from '../types'
 import { Simulator } from './simulator'
+import { connectionDelete, connectionGet, connectionList, connectionOptions, connectionStart, connectionStop } from './connection'
+import { securityDelete, securityGet, securityList, securityOptions, securityStart } from './security'
 
 interface Entry {
   run: TestRun
@@ -491,6 +494,47 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
         if (x.run.id === id) x.run.baseline = baseline
         else if (baseline && x.run.config.script_path === e.run.config.script_path) x.run.baseline = false
       }
+    },
+    async listSecurity() {
+      await delay()
+      return securityList()
+    },
+    async getSecurity(id) {
+      await delay()
+      return securityGet(id)
+    },
+    async securityOptions(test) {
+      const runs = [...tests.values()].map((e) => e.run).filter((r) => r.report && (!test || r.id === test))
+      return securityOptions(runs, [...tests.values()].some((e) => isActive(e.run.status)))
+    },
+    async startSecurity(r) {
+      await delay()
+      return securityStart(r)
+    },
+    async deleteSecurity(id) {
+      securityDelete(id)
+    },
+    async listConnections() {
+      await delay()
+      return connectionList()
+    },
+    async getConnection(id) {
+      await delay()
+      return connectionGet(id)
+    },
+    async connectionOptions() {
+      const runs = [...tests.values()].map((e) => e.run)
+      return connectionOptions(runs.filter((r) => r.report), runs.some((r) => isActive(r.status)))
+    },
+    async startConnection(r) {
+      await delay()
+      return connectionStart(r)
+    },
+    async stopConnection(id) {
+      connectionStop(id)
+    },
+    async deleteConnection(id) {
+      connectionDelete(id)
     },
     subscribe(id, h) {
       let closed = false

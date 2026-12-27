@@ -26,5 +26,5 @@ services:
       - "host.docker.internal:host-gateway"
     sysctls:
       net.ipv4.ip_local_port_range: "1024 65535"
-    # For the highest throughput, skip Docker's NAT (Linux only):
-    # network_mode: host
+    # To skip Docker's NAT on a Linux server, add `-f compose.host-network.yml`. Do it for
+    # several agents and a target that opens a new connection for every request.

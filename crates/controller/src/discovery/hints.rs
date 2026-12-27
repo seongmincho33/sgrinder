@@ -6,9 +6,9 @@
 
 use super::flaws::{Report, Severity};
 use super::{Reach, Service};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     /// Worth checking soon.
@@ -18,7 +18,7 @@ pub enum Level {
 }
 
 /// The web UI has a title, a reason and a way to close it for every id.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum HintId {
     DockerApiOpen,
@@ -30,9 +30,20 @@ pub enum HintId {
     ApiDocsVisible,
     VersionVisible,
     OldVersion,
+    // Only from a security check (`crate::security`).
+    RemoteOpen,
+    AdminOpen,
+    PlainHttp,
+    CertExpired,
+    CertExpiring,
+    CertName,
+    CertUntrusted,
+    OldTls,
+    MissingHeaders,
+    CookieFlags,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Hint {
     pub id: HintId,
     pub level: Level,
@@ -53,6 +64,16 @@ impl Hint {
             HintId::ApiDocsVisible => "The API documentation can be read without a login. Fine for development, often unwanted in production",
             HintId::VersionVisible => "The server tells its exact version, which makes known flaws easier to look up",
             HintId::OldVersion => "Publicly known flaws list the version this server tells. It may be patched anyway (Linux distributions keep the number), so check, and update if needed",
+            HintId::RemoteOpen => "A port for remote control or file sharing (FTP, SMB, remote desktop, VNC) can be reached over the network. No login was tried",
+            HintId::AdminOpen => "A management port of the infrastructure (etcd, kubelet, RabbitMQ) can be reached over the network. Nothing was sent to it",
+            HintId::PlainHttp => "The server is used over unencrypted HTTP, so anyone on the way can read passwords and data",
+            HintId::CertExpired => "The HTTPS certificate has expired, so browsers and apps show a warning or refuse to connect",
+            HintId::CertExpiring => "The HTTPS certificate expires soon and doesn't seem to have been renewed yet",
+            HintId::CertName => "The HTTPS certificate is for another name than the one the test uses",
+            HintId::CertUntrusted => "The agent's computer doesn't trust the HTTPS certificate: self-signed, from an internal authority, or an incomplete chain",
+            HintId::OldTls => "The server still accepts TLS 1.0 or 1.1, outdated versions of HTTPS encryption",
+            HintId::MissingHeaders => "Response headers that make browsers safer are missing. They are an extra layer, not a hole by themselves",
+            HintId::CookieFlags => "The server sets cookies without the HttpOnly or Secure mark. It matters most for login cookies",
         }
     }
 }

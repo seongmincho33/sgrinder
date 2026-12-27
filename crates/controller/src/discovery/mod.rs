@@ -78,6 +78,12 @@ pub enum AgentEvent {
         /// Addresses of the computer the agent runs on. `None`: an agent too old to scan it.
         #[serde(default)]
         computer: Option<Vec<String>>,
+        /// Can check the security of a server.
+        #[serde(default)]
+        can_check: bool,
+        /// Can check the connection to a server.
+        #[serde(default)]
+        can_connect: bool,
     },
     Progress {
         scan_id: String,
@@ -196,8 +202,31 @@ pub struct Service {
 }
 
 impl Service {
+    /// A port that is open and about which nothing else is known yet.
+    pub fn new(host: String, port: u16) -> Self {
+        Self {
+            host,
+            port,
+            scheme: String::new(),
+            base_url: String::new(),
+            status: None,
+            server: None,
+            title: None,
+            content_type: None,
+            latency_ms: None,
+            health: vec![],
+            openapi: None,
+            error: None,
+            is_self: false,
+            this_computer: false,
+            reach: Reach::Network,
+            actuator: vec![],
+            software: vec![],
+        }
+    }
+
     /// What the list of known flaws says about each program that told its version.
-    fn reports(&self, list: &flaws::FlawList) -> Vec<flaws::Report> {
+    pub(crate) fn reports(&self, list: &flaws::FlawList) -> Vec<flaws::Report> {
         let mut software = self.software.clone();
         // An agent from before this was added sends only the header.
         if let Some(h) = &self.server {
@@ -279,6 +308,8 @@ struct AgentNet {
     networks: Vec<NetInfo>,
     allowed: bool,
     computer: Option<Vec<String>>,
+    can_check: bool,
+    can_connect: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -353,6 +384,27 @@ impl Discovery {
         st
     }
 
+    /// Whether an agent can check the security of a server, and agreed to.
+    pub(crate) fn can_check(&self, agent_id: &str) -> bool {
+        let st = self.lock();
+        st.agents
+            .get(agent_id)
+            .is_some_and(|n| n.allowed && n.can_check)
+    }
+
+    /// Whether an agent is new enough to check a connection. That is no scan: it is one
+    /// address that a person named, as in a load test.
+    pub(crate) fn can_connect(&self, agent_id: &str) -> bool {
+        self.lock()
+            .agents
+            .get(agent_id)
+            .is_some_and(|n| n.can_connect)
+    }
+
+    pub(crate) fn flaws(&self) -> Arc<flaws::FlawList> {
+        self.lock().flaws.clone()
+    }
+
     pub fn enabled(&self) -> bool {
         self.lock().enabled
     }
@@ -382,6 +434,8 @@ impl Discovery {
                 networks,
                 allowed,
                 computer,
+                can_check,
+                can_connect,
             } => {
                 st.agents.insert(
                     agent_id.to_string(),
@@ -389,6 +443,8 @@ impl Discovery {
                         networks,
                         allowed,
                         computer,
+                        can_check,
+                        can_connect,
                     },
                 );
             }

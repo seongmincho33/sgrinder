@@ -23,6 +23,23 @@ export type {
 } from './assistant'
 export { mcpApi } from './mcp'
 export type { McpApproval, McpSettings } from './mcp'
+export type {
+  ConnCode,
+  ConnectionCheck,
+  ConnectionOptions,
+  ConnectionRequest,
+  ConnectionSummary,
+  ConnPath,
+  ConnProblem,
+  ConnStage,
+  ConnState,
+  ConnSteady,
+  ConnStep,
+  ConnTry,
+  ConnVerdict,
+  ConnView,
+} from './connection'
+export type { SecurityCheck, SecurityOptions, SecurityRequest, SecurityResult, SecurityStatus, SecuritySummary } from './security'
 export { discoveryApi } from './discovery'
 export type {
   DiscoveredService,

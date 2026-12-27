@@ -51,6 +51,38 @@ openssl rand -hex 32     # put it in .env next to the compose file on both machi
 
 With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, every new agent waits for approval, even with the key. The key keeps unknown agents out. It is not a login: anyone who can open the web UI can also approve an agent, so keep the port on a network you trust.
 
+### Agents on the host's network (Linux)
+
+By default Docker gives every agent its own network and translates addresses (NAT) on the way out. That is fine for most tests. On a Linux server you can put the agents directly on the server's network instead:
+
+```bash
+SGRINDER_CONTROLLER=http://controller.example:7777 \
+  docker compose -f compose.agent.yml -f compose.host-network.yml up -d --scale agent=4
+# Everything on one machine:
+docker compose -f docker-compose.yml -f compose.host-network.yml up -d --scale agent=4
+```
+
+Our [measurements](benchmarks.md#docker-networks-december-27-2026) say when it is worth it:
+
+| Your test | Docker's network | Host network |
+|---|---|---|
+| Up to about 5,000 requests/s | Fine | No difference |
+| As much load as one core can produce | About 10% less | About 1% less than on the same server without a container |
+| **Several agents on one server, and the target closes the connection after every request** | **Don't use it: speed collapses and response times are wrong** | Use it |
+
+In the last case connection attempts get lost and are repeated after a second or more, and the report shows that wait as if the target were slow. The agents' connections most likely collide in Docker's address translation. One agent on a server did not have the problem.
+
+What changes on the host network:
+
+- Only the agents move. The web UI has no login, so it stays on its own network.
+- Compose service names such as `controller` and `target` don't resolve there. The file uses the published ports on `127.0.0.1` instead, also for `BASE_URL` and `TARGET_URL` unless you set them.
+- Scripts can reach services that listen only on that server, such as a database on `127.0.0.1`.
+- The nearby-servers page sees the server's real network, so you don't have to enter the range yourself.
+- All agents share the server's outgoing ports, by default about 28,000 connections at once to one target address. For more, widen the range on the server: `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`. In the default setup the compose files do this for each container.
+- It needs Docker Compose 2.24.4 or newer.
+
+Don't use it with Docker Desktop on a Mac or Windows. Docker runs in a small virtual machine there, so the agent would get that machine's network and not your computer's. Use `sgrinder start` or an agent without Docker.
+
 ### Without Docker
 
 ```bash
@@ -239,6 +271,43 @@ From the Agents screen, an agent can look for servers on the computer it runs on
 - Only private IPv4 ranges (10/8, 172.16/12, 192.168/16) are allowed, up to a /22 at a time. The default is the agent's own /24. The controller and the agent both check this. Only GET requests are sent.
 - An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
 - An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (set in the compose files), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
+
+## Security check
+
+An agent usually sits next to your servers, so it can see what someone who got into that network would see. On the **Security** page an agent looks at one server and shows settings worth checking, with how to fix them. It is separate from load tests: it has its own start, results and history.
+
+- **Start it:** enter the server's address, confirm that you manage it or have permission, and press **Check security**. Servers you load tested recently are one click away, and a finished test has a **Check security** button that fills in its server. The AI assistant and MCP clients can read the results but can't start a check.
+- **More settings:** choose the agent, or connect to a particular IP to look at one server behind a name.
+- **Never beside a load test:** it doesn't start while a load test runs, and stops if one starts, so your measurements stay as they are.
+
+| Part | What it looks at |
+|---|---|
+| Open ports | FTP, Telnet, SMB, SQL Server, Docker, etcd, MySQL, remote desktop, PostgreSQL, VNC, Redis, Elasticsearch, kubelet, Memcached, RabbitMQ management and MongoDB. Only whether the port is open. Skipped for public addresses and for `127.0.0.1` |
+| Encryption | HTTP without a redirect to HTTPS, a certificate that has expired, expires soon, has another name or isn't trusted, and whether TLS 1.0 or 1.1 is still accepted |
+| Web settings | Missing protective headers, cookies without `HttpOnly` or `Secure` (only their names are kept), open management pages, file lists and API documents |
+| Versions | The version the server tells, compared with the list of known flaws described above |
+
+- It sends at most 19 small GET requests, 3 TLS connections and 16 connection attempts to a server, one after another. It tries no passwords and no attacks, and sends nothing to the other ports.
+- A finding is a reason to check, not proof of a hole. Parts that couldn't be checked are marked as such. Finding nothing doesn't mean the server is safe, and this doesn't replace a professional security audit.
+- An agent started with `--no-discovery` refuses to check.
+
+## Connection check
+
+Is a server well connected, and if not, where does it stop? On the **Connection** page you enter an address, and the agent goes the way a browser would, one step after the other. The first step that fails is where the problem is.
+
+| Step | What it looks at |
+|---|---|
+| Name (DNS) | Whether the name leads to an IP address |
+| Port (TCP) | Whether the port opens, refuses, or gives no answer |
+| Encryption (TLS) | Whether both sides agree on encryption, and whether the certificate is valid, trusted, and for this name |
+| Answer (HTTP) | The status code, redirects, and errors such as 404, 500 and 502 |
+| Content (body) | Whether the page is empty, a default page, or looks like an error page behind "200 OK". Enter a text the right page contains, and it looks for that |
+
+- **Steadiness:** it then tries 20, 60 or 300 times more with a new connection each time, and shows how many worked, how the time splits into connecting and waiting for the answer, and how many packets had to be sent again. A connection that breaks now and then is only seen this way.
+- **From several places:** with more than one agent, up to four look at the same time. If it works from one and not from another, the server is probably fine and something between is in the way.
+- **What to ask:** each problem comes with its meaning in plain words and a question you can send to whoever looks after the server. Causes that look the same from outside, such as a firewall and a computer that is switched off, are said to be so.
+- **Not a load test:** each agent sends one small GET request at a time, at most two a second, and stops at once if the server answers 429. It doesn't start while a load test runs, and stops if one starts. The AI assistant and MCP clients can read the results but can't start a check.
+- Round-trip time and packets sent again can be read only by agents on Linux. Connections of agents inside Docker Desktop are passed on by Docker, so a refusal can look different there; the page says so.
 
 ## Code layout
 
