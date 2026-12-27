@@ -148,6 +148,24 @@ async fn distributed_test_merges_agents_and_can_stop() {
 
     assert!(r["total"]["mttfb_ms"].as_f64().unwrap() >= 5.0, "{r}");
 
+    // Phases of both agents are merged, and the heatmap holds every request once.
+    let p = &r["total"]["phases"];
+    assert_eq!(p["connects"], 6, "{p}");
+    assert_eq!(p["all"]["requests"], count);
+    assert_eq!(p["phases"][3]["phase"], "wait");
+    assert!(p["phases"][3]["p50_ms"].as_f64().unwrap() >= 5.0, "{p}");
+    let heat = &r["heatmap"];
+    let cells = heat["cells"].as_array().unwrap();
+    assert_eq!(
+        cells.iter().map(|c| c[2].as_u64().unwrap()).sum::<u64>(),
+        count
+    );
+    let len = |k: &str| heat[k].as_array().unwrap().len();
+    assert_eq!(len("until_secs"), r["timeline"].as_array().unwrap().len());
+    assert!(cells
+        .iter()
+        .all(|c| (c[1].as_u64().unwrap() as usize) < len("edges_ms") - 1));
+
     // A pinned host gets the load, `param` arrives, and a pin that could not work is
     // refused instead of ignored.
     let port = target.url().rsplit(':').next().unwrap().to_string();

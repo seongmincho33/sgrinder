@@ -1013,6 +1013,7 @@ impl Drop for CutOff<'_> {
         }
         let (vuser, req, waited) = (self.vuser, self.req, self.start.elapsed());
         let sh = &*vuser.shared;
+        let split = vuser.http.marks.take(self.start, waited, None);
         if sh.graceful_stop.is_zero() || waited < sh.graceful_stop {
             sh.recorder.unfinished(vuser.id);
             return;
@@ -1031,6 +1032,7 @@ impl Drop for CutOff<'_> {
                 name: &req.name,
                 latency_us: waited.as_micros() as u64,
                 ttfb_us: None,
+                split,
                 status: 0,
                 bytes: 0,
                 error: Some(NO_RESPONSE),
@@ -1109,6 +1111,7 @@ impl Vuser {
         let latency_us = time.total.as_micros() as u64;
         let ttfb_us = time.first_byte.map(|t| t.as_micros() as u64);
         let duration_ms = time.total.as_secs_f64() * 1000.0;
+        let split = (self.http.marks).take(time.start, time.total, time.first_byte);
 
         match outcome {
             Ok(reply) => {
@@ -1128,6 +1131,7 @@ impl Vuser {
                         name: &req.name,
                         latency_us,
                         ttfb_us,
+                        split,
                         status,
                         bytes: body.len() as u64,
                         error: error.as_deref(),
@@ -1152,6 +1156,7 @@ impl Vuser {
                         name: &req.name,
                         latency_us,
                         ttfb_us,
+                        split,
                         status: 0,
                         bytes: 0,
                         error: Some(e.kind),

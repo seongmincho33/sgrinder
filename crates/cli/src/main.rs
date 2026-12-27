@@ -8,6 +8,7 @@ mod start;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use sgrinder_engine::phases::PhaseReport;
 use sgrinder_engine::runner::CancelToken as CancellationToken;
 use sgrinder_engine::script::{read_options, NO_RESPONSE};
 use sgrinder_engine::{parse_duration, run, Report, RunConfig, Tick};
@@ -440,6 +441,38 @@ fn group(n: u64) -> String {
     out
 }
 
+fn print_phases(p: &PhaseReport) {
+    println!();
+    println!(
+        "{:<40} {:>10} {:>9} {:>9} {:>9} {:>9}",
+        "where the time went", "requests", "mean", "p50", "p99", "max"
+    );
+    for x in p.phases.iter().filter(|x| x.count > 0) {
+        let name = match x.phase.as_str() {
+            "dns" => "DNS lookup",
+            "tcp" => "TCP connect",
+            "tls" => "TLS handshake",
+            "wait" => "waiting for the server",
+            "receive" => "receiving the body",
+            other => other,
+        };
+        println!(
+            "  {:<38} {:>10} {:>9} {:>9} {:>9} {:>9}",
+            name,
+            group(x.count),
+            ms(x.mean_ms),
+            ms(x.p50_ms),
+            ms(x.p99_ms),
+            ms(x.max_ms)
+        );
+    }
+    println!(
+        "{} of {} requests opened a connection, the others reused one",
+        group(p.connects),
+        group(p.all.requests)
+    );
+}
+
 fn print_report(r: &Report) {
     let t = &r.total;
     println!();
@@ -517,6 +550,9 @@ fn print_report(r: &Report) {
             ms(s.p99_ms),
             ms(s.max_ms)
         );
+    }
+    if let Some(p) = &t.phases {
+        print_phases(p);
     }
     if !t.error_kinds.is_empty() {
         println!();

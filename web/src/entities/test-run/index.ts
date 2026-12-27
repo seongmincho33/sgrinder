@@ -37,6 +37,8 @@ export {
   type RunKpis,
 } from './model/compare'
 export { CompareTable } from './ui/compare-table'
+export { PhaseBreakdown } from './ui/phase-breakdown'
+export { LatencyHeatmap } from './ui/latency-heatmap'
 export { TrendCharts } from './ui/trend-charts'
 export {
   applyPatch,

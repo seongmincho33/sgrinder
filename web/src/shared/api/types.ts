@@ -80,6 +80,50 @@ export interface LatencySummary {
   statuses: Record<string, number>
   /** Kind of error (timeout, connect, http_5xx …) → count. */
   error_kinds: Record<string, number>
+  /** Where the time went. Missing in reports of older versions, or if no agent measured it */
+  phases?: PhaseReport | null
+}
+
+/** Steps of a request. 'wait' is from sending it until the response headers arrived */
+export type PhaseName = 'dns' | 'tcp' | 'tls' | 'wait' | 'receive'
+
+/** One step. The times cover only the `count` requests that had it: a reused connection needs no dns, tcp and tls */
+export interface PhaseSummary {
+  phase: PhaseName
+  count: number
+  mean_ms: number
+  p50_ms: number
+  p99_ms: number
+  max_ms: number
+}
+
+/** All requests that took `from_ms` or longer, on average. A missing step counts as 0, so `phase_ms` adds up to `mean_ms` */
+export interface PhaseGroup {
+  requests: number
+  from_ms: number
+  mean_ms: number
+  /** dns, tcp, tls, wait, receive */
+  phase_ms: number[]
+}
+
+export interface PhaseReport {
+  /** Requests that opened a connection instead of reusing one */
+  connects: number
+  phases: PhaseSummary[]
+  /** Requests whose steps are known. Those sent through a proxy are missing */
+  all: PhaseGroup
+  /** The slowest 1% or a little more */
+  slowest: PhaseGroup
+}
+
+/** Requests by finishing time and response time, for the whole test including ignored samples */
+export interface Heatmap {
+  /** End of each column in seconds. The first one starts at 0 */
+  until_secs: number[]
+  /** Edges of the rows, lowest first (one more than rows) */
+  edges_ms: number[]
+  /** [column, row, requests], without empty cells */
+  cells: [number, number, number][]
 }
 
 export interface CheckSummary {
@@ -116,6 +160,8 @@ export interface Report {
   error_samples?: ErrorSample[]
   /** The reason, if it stopped automatically because a goal was missed */
   abort_reason?: string | null
+  /** Missing in reports of older versions */
+  heatmap?: Heatmap | null
 }
 
 /** One failed request. Sensitive headers and secrets are masked, and the body is limited to 4 KB */

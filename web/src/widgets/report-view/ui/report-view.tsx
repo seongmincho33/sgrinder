@@ -31,9 +31,10 @@ import type { LatencySummary, Report, TestRun } from '@/shared/api'
 import { serverText, tr, tx } from '@/shared/i18n'
 import { Alert, Card, KpiStrip, Term } from '@/shared/ui'
 import { fmtBytes, fmtClock, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtTtfb, fmtPct, ratio } from '@/shared/lib'
+import { LatencySection } from './latency-section'
 import './report-view.css'
 
-type Section = 'summary' | 'history' | 'requests' | 'responses' | 'servers'
+type Section = 'summary' | 'latency' | 'history' | 'requests' | 'responses' | 'servers'
 
 const END_REASON: Record<string, string> = {
   duration: tx('reportView.endedWhenTheSetTime'),
@@ -109,6 +110,7 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
   const next = runs.isPending ? null : suggestNext({ config: c, report: r, findings, goalsMet: verdict.level !== 'fail', worse })
   const sections: [Section, string, number?][] = [
     ['summary', tx('common.summary')],
+    ['latency', tx('latency.tab')],
     ['history', tx('reportView.comparisonAndTrend'), others.length],
     ['requests', tx('reportView.byRequest'), requests.length],
     ['responses', tx('reportView.statusCodesAndErrors'), samples.length + checks.length + scriptErrors.length + Object.keys(t.error_kinds).length],
@@ -195,6 +197,10 @@ export function ReportView({ test, report: r }: { test: TestRun; report: Report 
       <Card title={tx('reportView.comment')}>
         <CommentEditor id={test.id} initial={test.comment} />
       </Card>
+      </div>
+
+      <div className={sec('latency')}>
+        <LatencySection report={r} />
       </div>
 
       <div className={sec('history')}>

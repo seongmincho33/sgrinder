@@ -101,6 +101,9 @@ async fn requests_without_a_response_are_errors() {
     assert_eq!(r.requests["ok"].errors, 0);
     assert_eq!(r.total.errors, 1);
     assert_eq!(r.unfinished_requests, 0);
+    // The wait is in the breakdown too, in the phase where the request was stuck.
+    let p = h.phases.as_ref().unwrap();
+    assert!((p.slowest.phase_ms[3] - h.max_ms).abs() < 5.0, "{p:?}");
     let s = &r.error_samples[0];
     assert_eq!((s.name.as_str(), s.status), ("hang", 0));
     assert!(s.detail.contains("still waiting"), "{}", s.detail);
@@ -127,6 +130,47 @@ async fn first_byte_is_measured_apart_from_the_body() {
         "{}",
         r.total.mttfb_ms
     );
+    let p = r.total.phases.unwrap();
+    assert!(p.phases[3].p99_ms < 100.0, "{p:?}");
+    assert!((190.0..260.0).contains(&p.phases[4].p50_ms), "{p:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn phases_belong_to_the_requests_that_had_them() {
+    let (port, _) = server().await;
+    let src = format!(
+        r#"function run(vu)
+             http.get("http://127.0.0.1:{port}/", {{ name = "address" }})
+             http.get("http://localhost:{port}/", {{ name = "name" }})
+             http.get("http://nobody.invalid:{port}/", {{ name = "unknown" }})
+             sleep(0.02)
+           end"#
+    );
+    let r = go(src, opts(3, 0.5, 1.0), ScriptEnv::default()).await;
+    let of = |name: &str| r.requests[name].phases.clone().unwrap();
+    let counts = |name: &str| of(name).phases.iter().map(|p| p.count).collect::<Vec<_>>();
+    let n = r.requests["address"].count;
+    assert!(n > 10);
+    // One connection for each vuser, reused afterwards. An address needs no lookup, and
+    // plain HTTP no TLS.
+    assert_eq!(counts("address"), [0, 3, 0, n, n]);
+    assert_eq!(counts("name"), [3, 3, 0, n, n]);
+    assert_eq!((of("name").connects, of("name").all.requests), (3, n));
+    // A failed lookup spends all its time in DNS and never connects.
+    let u = r.requests["unknown"].count;
+    assert_eq!(counts("unknown"), [u, 0, 0, 0, 0]);
+    for (name, s) in r.requests.iter().chain([(&"total".to_string(), &r.total)]) {
+        let p = s.phases.as_ref().unwrap();
+        for g in [&p.all, &p.slowest] {
+            let sum: f64 = g.phase_ms.iter().sum();
+            assert!((sum - g.mean_ms).abs() < 1e-6, "{name}: {g:?}");
+        }
+        assert!(
+            (p.all.mean_ms - s.mean_ms).abs() < s.mean_ms * 0.01 + 0.002,
+            "{name}"
+        );
+        assert!(p.slowest.requests * 100 >= s.count, "{name}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

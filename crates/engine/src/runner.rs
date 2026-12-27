@@ -309,7 +309,7 @@ pub async fn run_with_intervals(
     on_tick(&tick, &iv);
 
     let duration_secs = start.elapsed().as_secs_f64();
-    let t = total.total();
+    let t = total.full_total();
     Ok(Report {
         options: opts,
         started_at_unix_ms,
@@ -318,11 +318,11 @@ pub async fn run_with_intervals(
         hard_stopped,
         iterations: total.iterations,
         rps: t.count as f64 / duration_secs.max(1e-3),
-        total: LatencySummary::from(&t),
+        total: LatencySummary::with_phases(&t),
         requests: total
             .requests
             .iter()
-            .map(|(k, m)| (k.clone(), LatencySummary::from(m)))
+            .map(|(k, m)| (k.clone(), LatencySummary::with_phases(m)))
             .collect(),
         checks: total
             .checks
