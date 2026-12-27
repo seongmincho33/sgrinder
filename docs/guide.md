@@ -278,6 +278,7 @@ An agent usually sits next to your servers, so it can see what someone who got i
 
 - **Start it:** enter the server's address, confirm that you manage it or have permission, and press **Check security**. Servers you load tested recently are one click away, and a finished test has a **Check security** button that fills in its server. The AI assistant and MCP clients can read the results but can't start a check.
 - **More settings:** choose the agent, or connect to a particular IP to look at one server behind a name.
+- **`localhost`:** it means the computer that the agent runs on. The automatic choice takes an agent outside Docker if there is one. An agent in Docker looks at the computer around it, and may not reach servers that only listen on `localhost` there.
 - **Never beside a load test:** it doesn't start while a load test runs, and stops if one starts, so your measurements stay as they are.
 
 | Part | What it looks at |

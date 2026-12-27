@@ -13,7 +13,12 @@ export function SecurityResultCard({ check: c }: { check: SecurityCheck }) {
   if (c.status === 'running')
     return <Card><p className="security__running" role="status">{tx('security.running')}</p></Card>
   const r = c.result
-  if (!r) return <Alert tone="warning">{tx('security.failed', { reason: serverText(c.error ?? '') })}</Alert>
+  if (!r)
+    return (
+      <Card title={tx('security.failedTitle')} sub={tx('security.checkedAt', { time: fmtDateTime(c.finished_at_unix_ms ?? c.started_at_unix_ms), agent: c.agent })}>
+        <Alert tone="warning">{serverText(c.error ?? '')}</Alert>
+      </Card>
+    )
   const items = (level: SecurityHint['level']) => r.findings.filter((h) => h.level === level)
   const [check, note] = [items('check'), items('note')]
   const list = (hints: SecurityHint[]) => (
