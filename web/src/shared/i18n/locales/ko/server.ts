@@ -198,4 +198,10 @@ export const server: ServerMessages = {
   "The agent can't find the address of this name": '에이전트가 이 이름의 주소를 찾지 못했습니다',
   'This address is not checked': '점검하지 않는 주소입니다',
   "The server didn't answer ({why})": '서버가 답하지 않았습니다 ({why})',
+  "A connection check doesn't run during a load test": '부하 테스트 중에는 연결을 점검하지 않습니다',
+  "A load test is running. Check the connection after it ends so the measurements aren't disturbed": '부하 테스트가 실행 중입니다. 측정에 방해가 되지 않도록 끝난 뒤에 점검하세요',
+  'No agent can check the connection right now (it must be connected, idle and up to date)': '지금 연결을 점검할 수 있는 에이전트가 없습니다 (연결되어 있고, 쉬고 있고, 최신 버전이어야 합니다)',
+  'A connection check is already running': '이미 연결을 점검하고 있습니다',
+  'Connection check not found': '연결 점검을 찾을 수 없습니다',
+  'The number of tries must be 20, 60 or 300': '횟수는 20, 60, 300 중 하나여야 합니다',
 }

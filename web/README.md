@@ -38,6 +38,8 @@ To use another engine address, run `SGRINDER_ENGINE=http://host:port npm run dev
 | `/compare?ids=a,b` Compare | Key figures of 2 to 4 finished runs (change from the baseline run, or from the oldest one, and better or worse; within ±5% counts as similar), TPS and p95 charts over each other, and differences in settings. Warns if the load settings differ. Select runs in the list and press "Compare" |
 | `/security` Security | Separate from load tests. Address of one server (or one of the recently tested ones), agent and IP, confirmation, start; past checks |
 | `/security/:id` Security check | What is worth checking (open ports, encryption, web settings, versions) and how to fix it; check again, delete |
+| `/connection` Connection | Address, optional text to look for, number of tries, agents and IP, start; past checks |
+| `/connection/:id` Connection check | The five steps (name, port, encryption, answer, content) lighting up one by one, for each agent; what is wrong and what to ask; time of each try as a chart and a table; check again, stop, delete |
 | `/scripts` Scripts | Browse folders; new script from one URL, a pasted curl command or a HAR file (choose hosts, drop static files, keep think time, address in `env.BASE_URL`); create folders; upload resources; delete the selection |
 | `/scripts/edit` Edit | Lua editor, save with a commit message (adds a revision), view and restore revisions, validate (log of one run with 1 vuser), create a test from this script |
 | `/agents` Agents | State, IP and port, region, version (marks agents that need an update), CPU, memory and network, the running test, approve, stop, refresh interval |
@@ -130,6 +132,11 @@ The routes for nearby-server discovery and MCP are not listed here. See `crates/
 | POST | `/api/security` | `{ address, ip?, agent_id?, confirmed: true }` | `SecurityCheck`. `400` without the confirmation or for a bad address, `409` while a load test or another check runs, or if no agent can check |
 | GET | `/api/security/options?test=` | | Servers of recent tests (or of one), agents that can check, and whether a load test runs |
 | GET, DELETE | `/api/security/:id` | | `SecurityCheck`, or `204` |
+| GET | `/api/connection` | | `ConnectionSummary[]`, newest first |
+| POST | `/api/connection` | `{ address, ip?, expect?, tries?, agent_ids? }` | `ConnectionCheck`. `400` for a bad address or number of tries, `409` while a load test or another check runs, or if no agent can check |
+| GET | `/api/connection/options` | | Servers of recent tests, agents that can check, and whether a load test runs |
+| GET, DELETE | `/api/connection/:id` | | `ConnectionCheck`, or `204` |
+| POST | `/api/connection/:id/stop` | | `204` |
 | WS | `/api/tests/:id/live` | | Stream of `LiveEvent` (below) |
 
 `config` is a `TestConfig`: `agents`, `vusers_per_agent`, `region`, `script_path`, `script_revision`, `target_hosts[{domain, ip}]`, `threshold` (`duration`\|`iterations`), `duration`, `iterations`, `ramp_up{enabled, initial, step, initial_sleep, interval}`, `sampling_interval`, `ignore_samples`, `safe_distribution`, `ignore_too_many_errors`, `param`, `graceful_stop`, `timeout`, `insecure`, `slo{max_error_rate_pct, max_p95_ms, min_tps, abort_on_breach, abort_window_secs}`, `load_model` (`vusers`\|`rate`), `rate` (iterations per second of all agents together, split between them), `env[{name, value}]` (overrides global values). When a test is created, the data files its script reads (`data.csv("…")`) are looked up relative to the script's folder, pinned to their current revisions, and listed in `TestRun.data_files`. Reports also have `dropped_iterations`, `error_samples`, `abort_reason` (`end_reason: slo_breach`), `counted_secs` (time the statistics cover, without ignored samples) and `lost_agents` (agents that did not finish the test).

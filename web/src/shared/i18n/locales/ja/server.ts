@@ -198,4 +198,10 @@ export const server: ServerMessages = {
   "The agent can't find the address of this name": 'エージェントがこの名前のアドレスを見つけられません',
   'This address is not checked': 'このアドレスは点検の対象外です',
   "The server didn't answer ({why})": 'サーバーが応答しませんでした ({why})',
+  "A connection check doesn't run during a load test": '負荷テスト中は接続をチェックしません',
+  "A load test is running. Check the connection after it ends so the measurements aren't disturbed": '負荷テストを実行中です。測定の妨げにならないよう、終わってから接続をチェックしてください',
+  'No agent can check the connection right now (it must be connected, idle and up to date)': '今、接続をチェックできるエージェントがありません (接続中で、待機中で、最新バージョンである必要があります)',
+  'A connection check is already running': 'すでに接続をチェックしています',
+  'Connection check not found': '接続チェックが見つかりません',
+  'The number of tries must be 20, 60 or 300': '回数は 20、60、300 のどれかにしてください',
 }

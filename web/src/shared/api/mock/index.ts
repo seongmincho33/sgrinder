@@ -17,6 +17,7 @@ import { BASIC_SCRIPT, LOGIN_SCRIPT, MAX_RPS_SCRIPT, USERS_CSV } from './example
 import { applyOverrides, checkScript, configToOverrides, dataFileNames, fakeValidationLog } from './script'
 import { isActive } from '../types'
 import { Simulator } from './simulator'
+import { connectionDelete, connectionGet, connectionList, connectionOptions, connectionStart, connectionStop } from './connection'
 import { securityDelete, securityGet, securityList, securityOptions, securityStart } from './security'
 
 interface Entry {
@@ -512,6 +513,28 @@ export function createMockApi(opts: { tickMs?: number; seed?: boolean } = {}): S
     },
     async deleteSecurity(id) {
       securityDelete(id)
+    },
+    async listConnections() {
+      await delay()
+      return connectionList()
+    },
+    async getConnection(id) {
+      await delay()
+      return connectionGet(id)
+    },
+    async connectionOptions() {
+      const runs = [...tests.values()].map((e) => e.run)
+      return connectionOptions(runs.filter((r) => r.report), runs.some((r) => isActive(r.status)))
+    },
+    async startConnection(r) {
+      await delay()
+      return connectionStart(r)
+    },
+    async stopConnection(id) {
+      connectionStop(id)
+    },
+    async deleteConnection(id) {
+      connectionDelete(id)
     },
     subscribe(id, h) {
       let closed = false

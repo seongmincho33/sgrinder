@@ -14,6 +14,7 @@ pub mod agent;
 pub mod agent_key;
 pub mod api;
 pub mod assistant;
+pub mod connection;
 pub mod discovery;
 pub mod envvars;
 mod guard;

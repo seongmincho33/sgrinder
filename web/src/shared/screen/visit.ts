@@ -11,7 +11,7 @@ export const goTo = (path: string) => {
 }
 
 /** Must match the paths in app/root/router.tsx (checked by screen.test.ts). */
-export const PAGE_PATHS = ['/', '/tests', '/tests/new', '/tests/:id', '/tests/:id/edit', '/compare', '/security', '/security/:id', '/scripts', '/scripts/edit', '/agents', '/agents/discover', '/agents/:id', '/glossary', '/settings']
+export const PAGE_PATHS = ['/', '/tests', '/tests/new', '/tests/:id', '/tests/:id/edit', '/compare', '/connection', '/connection/:id', '/security', '/security/:id', '/scripts', '/scripts/edit', '/agents', '/agents/discover', '/agents/:id', '/glossary', '/settings']
 const PAGE_RE = new RegExp(`^(?:${PAGE_PATHS.map((p) => p.replace(/:id/g, '[\\w.%-]+')).join('|')})$`)
 
 export const isKnownPath = (path: string) => PAGE_RE.test(path.split(/[?#]/)[0])

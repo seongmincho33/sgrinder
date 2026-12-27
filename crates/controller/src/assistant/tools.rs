@@ -79,6 +79,14 @@ pub fn definitions() -> Value {
             }
         },
         {
+            "name": "get_connection_checks",
+            "description": "Reads connection checks: whether agents can reach a web address, step by step (name, port, encryption, answer, content), and how steady it is over several tries. Without check_id it lists the latest 20, with it it returns what each agent saw. Only a person can start a check, on the Connection page.",
+            "input_schema": {
+                "type": "object",
+                "properties": { "check_id": {"type": "string"} }
+            }
+        },
+        {
             "name": "stop_test",
             "description": "Stops a running test or cancels a scheduled one. It only reduces load, so it runs right away without confirmation. Use it when the user asks to stop or the target server looks at risk.",
             "input_schema": {
@@ -582,6 +590,14 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
             }
             let i: In = parse(input)?;
             crate::security::for_tool(app, i.check_id.as_deref())
+        }
+        "get_connection_checks" => {
+            #[derive(Deserialize)]
+            struct In {
+                check_id: Option<String>,
+            }
+            let i: In = parse(input)?;
+            crate::connection::for_tool(app, i.check_id.as_deref())
         }
         "get_live_stats" => {
             let i: TestIdIn = parse(input)?;
