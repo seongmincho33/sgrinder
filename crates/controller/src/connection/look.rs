@@ -155,11 +155,7 @@ async fn walk(
 
 /// Inside a container, `localhost` is the container itself, which nobody means. This is the
 /// computer that runs Docker, if the address leads to `localhost`.
-async fn instead_of_localhost(
-    url: &Url,
-    pin: Option<IpAddr>,
-    from: &Vantage,
-) -> Option<IpAddr> {
+async fn instead_of_localhost(url: &Url, pin: Option<IpAddr>, from: &Vantage) -> Option<IpAddr> {
     if pin.is_some() || !from.docker_host {
         return None;
     }
