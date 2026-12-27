@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-27
+
+Nothing in this release breaks an existing setup. Agents from 0.2.0 still connect and run load tests, but the new checks and measurements need upgraded agents.
+
 ### Added
 
 - "Response time analysis" in the report, for finding the bottleneck. It splits requests into DNS lookup, TCP connect, TLS handshake, server response and body download, compares the slowest 1% with the average, and names the step that made them slow. A heatmap shows when slow requests happened. `sgrinder run` prints the steps too, and the AI assistant can read them. Agents need this version to measure the steps; the heatmap works with older agents too.
