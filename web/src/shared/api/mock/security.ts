@@ -26,7 +26,7 @@ export function securityOptions(runs: TestRun[], busy: boolean): SecurityOptions
   for (const r of runs)
     for (const [, address] of r.script.matchAll(/["'](https?:\/\/[^/"'\s]+)/g))
       if (!servers.some((s) => s.address === address)) servers.push({ address, ip: null, test_id: r.id, test_name: r.name })
-  return { servers: servers.slice(0, 6), agents: [{ id: 'agent-1', name: 'agent-1' }], load_test_running: busy }
+  return { servers: servers.slice(0, 6), agents: [{ id: 'agent-1', name: 'agent-1', localhost: true }], load_test_running: busy }
 }
 
 /** Shows an example result after a moment. Nothing is contacted. */

@@ -188,6 +188,18 @@ fn on_host_network(interfaces: &Path) -> bool {
             .any(|i| i.path().join("device").exists())
 }
 
+/// Whether a host name or address means the computer that uses it.
+pub fn is_loopback(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']).trim_end_matches('.');
+    match h.parse::<IpAddr>() {
+        Ok(ip) => ip.to_canonical().is_loopback(),
+        Err(_) => {
+            let h = h.to_ascii_lowercase();
+            h == "localhost" || h.ends_with(".localhost")
+        }
+    }
+}
+
 /// Name under which Docker makes the computer that runs it reachable from a container.
 const DOCKER_HOST: &str = "host.docker.internal";
 
@@ -242,6 +254,16 @@ impl Vantage {
             own,
             computer,
             docker_host: docker_host.is_some(),
+        }
+    }
+
+    /// What a person means by `localhost`: the computer, not the container an agent may be
+    /// in. `None`: the agent can't reach its computer.
+    pub fn localhost(&self) -> Option<IpAddr> {
+        if self.docker_host {
+            self.computer.first().copied().map(IpAddr::V4)
+        } else {
+            Some(Ipv4Addr::LOCALHOST.into())
         }
     }
 
@@ -337,6 +359,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn loopback_hosts() {
+        for h in [
+            "localhost",
+            "LOCALHOST.",
+            "app.localhost",
+            "127.0.0.1",
+            "127.1.2.3",
+            "[::1]",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(is_loopback(h), "{h}");
+        }
+        for h in ["localhost.example.com", "192.168.0.7", "mylocalhost", ""] {
+            assert!(!is_loopback(h), "{h}");
+        }
+    }
+
+    #[test]
     fn this_computer_is_worked_out_from_where_the_agent_runs() {
         let lan = describe("en0", Ipv4Addr::new(192, 168, 0, 5), 24, false);
         let docker = describe("docker0", Ipv4Addr::new(172, 17, 0, 1), 16, false);
@@ -352,11 +392,13 @@ mod tests {
         let host = Ipv4Addr::new(192, 168, 65, 254);
         let v = Vantage::new(inside.clone(), Some(Some(host)));
         assert_eq!(v.computer, [host]);
+        assert_eq!(v.localhost(), Some(host.into()));
         assert!(v.docker_host);
         // A public answer to the lookup is never scanned.
         let v = Vantage::new(inside.clone(), Some(Some(Ipv4Addr::new(8, 8, 8, 8))));
         assert!(v.computer.is_empty());
-        assert!(Vantage::new(inside, Some(None)).computer.is_empty());
+        assert_eq!(Vantage::default().localhost(), "127.0.0.1".parse().ok());
+        assert!(Vantage::new(inside, Some(None)).localhost().is_none());
     }
 
     #[test]

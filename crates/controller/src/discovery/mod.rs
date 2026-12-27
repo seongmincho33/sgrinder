@@ -401,6 +401,24 @@ impl Discovery {
             .is_some_and(|n| n.can_connect)
     }
 
+    /// Whether `localhost` on this agent is the computer it runs on, not a container.
+    pub(crate) fn localhost_is_computer(&self, agent_id: &str) -> bool {
+        self.computer_of(agent_id)
+            .iter()
+            .any(|a| net::is_loopback(a))
+    }
+
+    /// Whether the agent reaches the computer it runs on, from a container too.
+    pub(crate) fn reaches_computer(&self, agent_id: &str) -> bool {
+        !self.computer_of(agent_id).is_empty()
+    }
+
+    fn computer_of(&self, agent_id: &str) -> Vec<String> {
+        let st = self.lock();
+        let n = st.agents.get(agent_id);
+        n.and_then(|n| n.computer.clone()).unwrap_or_default()
+    }
+
     pub(crate) fn flaws(&self) -> Arc<flaws::FlawList> {
         self.lock().flaws.clone()
     }

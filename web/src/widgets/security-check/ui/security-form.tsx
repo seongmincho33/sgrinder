@@ -2,8 +2,8 @@ import { type FormEvent, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useSecurityOptions, useStartSecurity } from '@/entities/security'
 import { serverText, tr, tx } from '@/shared/i18n'
+import { hostOf, isLoopback } from '@/shared/lib'
 import { Alert, Button, Card, Checkbox, Field, Labeled } from '@/shared/ui'
-import { hostOf } from '../model/host'
 
 /** Names one server and starts a check of it. `test`: suggest the servers of that load test */
 export function SecurityForm({ test, address: given, ip: givenIp }: { test?: string; address?: string; ip?: string }) {
@@ -24,6 +24,12 @@ export function SecurityForm({ test, address: given, ip: givenIp }: { test?: str
   const target = `${address.trim()} ${ip.trim()}`
   const ok = confirmed === target && !!address.trim()
   const blocked = options?.load_test_running ? 'load' : options && !options.agents.length ? 'agent' : null
+
+  // localhost is a different computer for every agent, so say which one it will be
+  const local = options?.agents.filter((a) => (agent ? a.id === agent : a.localhost)) ?? []
+  const loopback = !isLoopback(address, ip) || !options?.agents.length ? null
+    : local[0]?.localhost ? (agent || local.length === 1 ? tx('security.localhostAgent', { agent: local[0].name }) : tx('security.localhostAny'))
+    : tx('security.localhostDocker')
 
   const setAddress = (a: string) => setTyped({ address: a, ip: hostOf(a) === hostOf(address) ? ip : '' })
   const submit = (e: FormEvent) => {
@@ -51,6 +57,7 @@ export function SecurityForm({ test, address: given, ip: givenIp }: { test?: str
           placeholder="https://shop.example.com"
           onChange={(e) => setAddress(e.target.value)}
         />
+        {loopback && <Alert tone="info">{loopback}</Alert>}
         {servers.length > 0 && (
           <div className="security__recent">
             <span className="card__sub">{tx(test ? 'security.fromTest' : 'security.recent')}</span>

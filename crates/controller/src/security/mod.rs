@@ -22,7 +22,7 @@ pub use look::{Place, Site, SiteFacts};
 
 use crate::api::{AgentState, TestRun};
 use crate::assistant::store::write_private;
-use crate::discovery::{flaws, hints::Hint, hints::Level};
+use crate::discovery::{flaws, hints::Hint, hints::Level, net::is_loopback};
 use crate::now_ms;
 use crate::protocol::ToAgent;
 use crate::server::App;
@@ -392,7 +392,9 @@ async fn get_options(State(app): State<Arc<App>>, Query(q): Query<OptionsQuery>)
     let agents = ready_agents(&app, |id| app.discovery.can_check(id)).await;
     Json(json!({
         "servers": suggestions(&app, q.test.as_deref()),
-        "agents": agents.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+        "agents": agents.iter().map(|(id, name)| json!({
+            "id": id, "name": name, "localhost": app.discovery.localhost_is_computer(id),
+        })).collect::<Vec<_>>(),
         "load_test_running": app.idle(|idle| !idle),
     }))
 }
@@ -438,7 +440,19 @@ async fn post_check(State(app): State<Arc<App>>, Json(b): Json<CheckBody>) -> Re
                 .filter(|s| s.origin == site.origin)
                 .flat_map(|s| s.agents)
                 .collect();
-            agents.into_iter().min_by_key(|a| !known.contains(&a.1))
+            let asked = ip.map_or_else(|| site.host(), |ip| ip.to_string());
+            let d = &app.discovery;
+            // `localhost` is a question of where the agent runs: on the computer itself,
+            // in a container that reaches it, or neither.
+            let far = |id: &str| match is_loopback(&asked) {
+                true if d.localhost_is_computer(id) => 0,
+                true if d.reaches_computer(id) => 1,
+                true => 2,
+                false => 0,
+            };
+            agents
+                .into_iter()
+                .min_by_key(|a| (far(&a.0), !known.contains(&a.1)))
         }
     };
 
