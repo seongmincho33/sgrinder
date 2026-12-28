@@ -21,7 +21,7 @@ main() {
         *) fail "there is no build for $(uname -m) yet" ;;
     esac
     if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then
-        fail "Alpine Linux is not supported by this build. Use the Docker image instead"
+        fail "Alpine Linux is not supported by this build. Use a Linux with glibc, such as Debian or Ubuntu"
     fi
 
     base="https://github.com/seongmincho33/sgrinder/releases"

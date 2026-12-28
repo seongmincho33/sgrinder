@@ -22,7 +22,6 @@ You need:
 
 - the current stable [Rust toolchain](https://rustup.rs) and a C compiler
 - Node.js 22, only for the web UI
-- Docker with Compose, only to build the image
 
 Development is done on Linux and macOS. Windows is not tested. WSL 2 is likely to be the easiest way there.
 

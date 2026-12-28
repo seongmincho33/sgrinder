@@ -33,7 +33,7 @@ sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写
 
 单核最大吞吐量不相上下，差距在测量误差之内。当用户像真人一样在请求之间停顿时，sgrinder 占用的 CPU 更少。10,000 个用户时，Gatling 占用的内存更少。
 
-以上数据对应 sgrinder 提交 `2d35631`，构建方式与 Docker 镜像相同。如果只用 `cargo build --release` 构建，最大吞吐量约低 10%。我们还用较早的版本与 k6、JMeter 和 Locust 做过比较。[基准测试详情与局限（英文）](../benchmarks.md)
+以上数据对应 sgrinder 提交 `2d35631`，使用 `scripts/build-pgo.sh` 构建。下载的安装包以及只用 `cargo build --release` 构建的程序，最大吞吐量约低 10%。我们还用较早的版本与 k6、JMeter 和 Locust 做过比较。[基准测试详情与局限（英文）](../benchmarks.md)
 
 ## 快速开始
 
@@ -57,17 +57,16 @@ Web 界面会在 <http://localhost:7777> 打开，并已准备好一个代理。
 
 第一次做负载测试？在首页点击**开始教程**，约 5 分钟带您完成第一次测试，无需 API 密钥。
 
-### 使用 Docker 运行多个代理
+### 使用其他电脑上的代理
 
-需要 Docker 和 Compose。
+如果一台电脑产生的负载不够，请用同样的方法在其他电脑上安装 sgrinder。这里填写第一台电脑的地址：
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # 第一台电脑
+sgrinder agent --controller http://192.168.0.10:7777 # 其他每台电脑
 ```
 
-打开 <http://localhost:7777>，用脚本 `examples/basic.lua` 创建测试并启动。demo 配置自带一个练习服务器，因此您无需接触真实系统就能试用全部功能。
+然后在**代理**页面批准每个新代理。[指南（英文）](../guide.md#agents-on-other-servers)介绍了如何用共享密钥免去批准。
 
 控制器目前还没有登录功能。请只在可信的网络中开放 7777 端口。
 

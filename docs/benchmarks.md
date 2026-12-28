@@ -13,7 +13,7 @@ We build sgrinder, so treat these results as a starting point and measure with y
 ### How we measured
 
 - One cloud container with 4 cores. The load generator and a Go `net/http` target server ran on separate cores.
-- sgrinder commit `2d35631`, built with `scripts/build-pgo.sh` like the Docker image. Gatling 3.15.1 on JDK 21.
+- sgrinder commit `2d35631`, built with `scripts/build-pgo.sh`. Gatling 3.15.1 on JDK 21.
 - Every virtual user had its own connection in both tools. We checked this by counting connections on the server.
 - CPU time and peak memory cover the whole process tree.
 
@@ -71,11 +71,13 @@ Gatling needs less memory here because every sgrinder virtual user has its own L
 
 ## Docker networks, December 27, 2026
 
+sgrinder no longer comes as a Docker image. These results are part of the reason, and they matter if you put sgrinder in a container yourself.
+
 ### How we measured
 
 - One cloud container with 4 cores and Docker 29.10. The load machine and the target machine were separate network namespaces of one Linux 6.18 kernel, joined by a virtual cable, so every request left the Docker host.
 - sgrinder commit `6d9b02c`, built with `scripts/build-pgo.sh`. The same file ran in all four ways, on core 0. The network work of the load machine was steered to core 0 too. The Go `net/http` target had the other 3 cores, which were about half idle.
-- *Docker's network* used the port setting of `compose.agent.yml`, *host network* used `--network host`. *Same server* ran without a container on a machine where Docker is installed. *No Docker* had no address translation or connection tracking at all.
+- *Docker's network* had the range of outgoing ports widened to 1024 to 65535, *host network* used `--network host`. *Same server* ran without a container on a machine where Docker is installed. *No Docker* had no address translation or connection tracking at all.
 
 ### Maximum throughput
 

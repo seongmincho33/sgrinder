@@ -12,98 +12,54 @@
 - **통계는 정확하게.** 요청별 HDR 히스토그램을 병합해서 p50/p90/p95/p99를 계산합니다. 백분위의 평균을 내지 않습니다.
 - **설치와 설정이 단순하다.** 단일 바이너리, 설정 파일 없음.
 
-## Docker Compose 로 띄우기
+## 컨트롤러와 에이전트
 
-nGrinder 와 같은 배치입니다. **컨트롤러** 한 대(웹 UI, 스크립트 저장소, 결과 집계)와 부하를 만드는 **에이전트** 여러 대.
-
-```bash
-docker compose up -d --build --scale agent=3          # http://localhost:7777
-docker compose --profile demo up -d --scale agent=3   # 연습용 대상 서버(target:8080)까지
-docker compose logs -f controller
-docker compose down                                   # 데이터는 sgrinder-data 볼륨에 남음
-```
-
-- 이미지 하나(`sgrinder:local`, 약 50 MB)를 역할만 바꿔 씁니다: `serve`, `agent`, `target`, `run`. 웹 → Rust → distroless 3단계 빌드입니다.
-- 에이전트는 컨트롤러의 7777 포트로 **나가는 연결 하나(WebSocket)**만 엽니다. 에이전트 쪽에 열어 둘 포트가 없어서 방화벽·NAT 뒤에 둬도 됩니다.
-- 에이전트들의 1초 구간 HDR 히스토그램을 컨트롤러가 그대로 합칩니다. 에이전트가 몇 대든 p95/p99 가 정확합니다.
-- 컨트롤러와 연결이 끊긴 에이전트는 테스트를 바로 멈춥니다. 감시 없이 부하가 계속 나가는 일이 없습니다.
-
-### 다른 서버에서 에이전트만 띄우기
-
-대상 서버 가까이에 있는 머신에서:
-
-```bash
-# 이미지를 옮기거나 (컨트롤러 쪽에서)
-docker save sgrinder:local | ssh load-01 docker load
-# 그 머신에서 저장소를 받아 --build 로 직접 빌드해도 됩니다
-SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
-  docker compose -f compose.agent.yml up -d --scale agent=4
-```
-
-`SGRINDER_AGENT_NAME` 으로 화면에 보일 이름을 정할 수 있습니다(기본: 컨테이너 호스트 이름). 리전을 붙여 두면 새 테스트 화면에서 리전으로 에이전트를 고를 수 있습니다.
-
-에이전트는 스크립트와 비밀값을 받으므로, 컨트롤러는 믿을 수 있는 에이전트에만 일을 줍니다. 컨트롤러의 **에이전트 키**를 보여 주거나, 에이전트 화면에서 승인하면 됩니다. `docker-compose.yml` 의 에이전트와 `sgrinder start` 의 에이전트는 키를 알아서 받습니다. 다른 컴퓨터의 에이전트는 띄운 뒤 하나씩 승인하거나, 양쪽에 같은 키를 주세요.
-
-```bash
-openssl rand -hex 32     # 두 컴퓨터의 compose 파일 옆 .env 에 넣습니다
-# SGRINDER_AGENT_KEY=...
-```
-
-컨트롤러에 `SGRINDER_REQUIRE_APPROVAL=true` 를 주면 키가 있어도 모든 새 에이전트가 승인을 기다립니다. 키는 모르는 에이전트를 막을 뿐 로그인이 아닙니다. 웹 화면을 열 수 있는 사람은 에이전트도 승인할 수 있으니, 포트는 믿을 수 있는 네트워크에만 여세요.
-
-### 서버의 네트워크를 그대로 쓰는 에이전트 (Linux)
-
-기본 설정에서는 Docker가 에이전트마다 따로 네트워크를 주고, 밖으로 나갈 때 주소를 바꿉니다(NAT). 대부분의 테스트는 이대로 괜찮습니다. Linux 서버에서는 에이전트가 서버의 네트워크를 바로 쓰게 할 수 있습니다.
-
-```bash
-SGRINDER_CONTROLLER=http://controller.example:7777 \
-  docker compose -f compose.agent.yml -f compose.host-network.yml up -d --scale agent=4
-# 한 컴퓨터에 모두 띄울 때:
-docker compose -f docker-compose.yml -f compose.host-network.yml up -d --scale agent=4
-```
-
-언제 쓰면 좋은지는 [직접 잰 결과(영어)](benchmarks.md#docker-networks-december-27-2026)를 따릅니다.
-
-| 테스트 | Docker 기본 네트워크 | 서버 네트워크 |
-|---|---|---|
-| 초당 약 5,000건까지 | 괜찮음 | 차이 없음 |
-| 코어 하나로 낼 수 있는 최대 부하 | 약 10% 낮음 | 같은 서버에서 컨테이너 없이 돌릴 때보다 약 1% 낮음 |
-| **한 서버에 에이전트가 여러 개이고, 대상 서버가 요청마다 연결을 끊음** | **쓰지 마세요. 속도가 크게 떨어지고 응답 시간이 틀립니다** | 이 방식을 쓰세요 |
-
-마지막 경우에는 연결 시도가 중간에 사라져 1초 이상 뒤에 다시 보내지고, 보고서에는 대상 서버가 느린 것처럼 나옵니다. 에이전트들의 연결이 Docker의 주소 변환에서 서로 부딪히는 것으로 보입니다. 한 서버에 에이전트가 하나일 때는 이 문제가 없었습니다.
-
-서버 네트워크를 쓰면 달라지는 점:
-
-- 에이전트만 옮깁니다. 웹 화면은 로그인이 없으므로 따로 있는 네트워크에 그대로 둡니다.
-- `controller`, `target` 같은 Compose 서비스 이름을 쓸 수 없습니다. 대신 `127.0.0.1`에 열린 포트로 연결하며, `BASE_URL`과 `TARGET_URL`도 직접 정하지 않으면 그렇게 됩니다.
-- 스크립트가 그 서버 안에서만 열린 서비스(예: `127.0.0.1`의 데이터베이스)에도 접속할 수 있습니다.
-- 이웃 서버 찾기가 서버의 진짜 네트워크를 봅니다. 대역을 직접 넣지 않아도 됩니다.
-- 모든 에이전트가 서버의 나가는 포트를 나눠 씁니다. 대상 주소 하나에 동시에 약 28,000개 연결이 기본 한도입니다. 더 필요하면 서버에서 `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`로 넓히세요. 기본 설정에서는 compose 파일이 컨테이너마다 넓혀 줍니다.
-- Docker Compose 2.24.4 이상이 필요합니다.
-
-Mac이나 Windows의 Docker Desktop에서는 쓰지 마세요. Docker가 작은 가상 컴퓨터 안에서 돌기 때문에, 에이전트가 내 컴퓨터가 아니라 그 가상 컴퓨터의 네트워크를 쓰게 됩니다. `sgrinder start`나 Docker 없이 띄운 에이전트를 쓰세요.
-
-### 바이너리로 직접
+nGrinder 와 같은 배치입니다. **컨트롤러** 한 대(웹 UI, 스크립트 저장소, 결과 집계)와 부하를 만드는 **에이전트** 여러 대. 명령 하나로 내 컴퓨터에서 컨트롤러, 웹 화면, 에이전트 하나를 함께 켜고 브라우저를 엽니다.
 
 ```bash
 sgrinder start
 ```
 
-내 컴퓨터에서 컨트롤러, 웹 화면, 에이전트 하나를 함께 켜고 브라우저를 엽니다. 스크립트와 결과는 홈 폴더의 `.sgrinder` 에 저장됩니다(`--data-dir` 로 바꿀 수 있습니다). `--listen 0.0.0.0:7777` 을 주지 않으면 내 컴퓨터에서만 접속됩니다. 이 옵션을 주면 다른 컴퓨터의 에이전트도 붙을 수 있습니다.
+스크립트와 결과는 홈 폴더의 `.sgrinder` 에 저장됩니다(`--data-dir` 로 바꿀 수 있습니다). `--listen 0.0.0.0:7777` 을 주지 않으면 내 컴퓨터에서만 접속됩니다. 이 옵션을 주면 다른 컴퓨터의 에이전트도 붙을 수 있습니다.
+
+- 에이전트는 컨트롤러의 7777 포트로 **나가는 연결 하나(WebSocket)**만 엽니다. 에이전트 쪽에 열어 둘 포트가 없어서 방화벽·NAT 뒤에 둬도 됩니다.
+- 에이전트들의 1초 구간 HDR 히스토그램을 컨트롤러가 그대로 합칩니다. 에이전트가 몇 대든 p95/p99 가 정확합니다.
+- 컨트롤러와 연결이 끊긴 에이전트는 테스트를 바로 멈춥니다. 감시 없이 부하가 계속 나가는 일이 없습니다.
 
 릴리스 묶음에는 웹 화면이 들어 있습니다. 소스에서 빌드했다면 `cd web && npm ci && VITE_API=http npm run build` 로 웹 화면을 한 번 빌드하고 `--web-dir web/dist` 를 붙이세요.
 
-따로 띄우려면:
+### 다른 서버에서 에이전트만 띄우기
+
+컨트롤러를 `--listen 0.0.0.0:7777` 로 켭니다. 대상 서버 가까이에 있는 머신에 [sgrinder 를 설치하고](readme/README.ko.md#설치하고-시작하기) 에이전트를 띄웁니다.
 
 ```bash
-sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
+sgrinder agent --controller http://controller.example:7777 --region seoul
+```
+
+`--name` 이나 `SGRINDER_AGENT_NAME` 으로 화면에 보일 이름을 정할 수 있습니다(기본: 호스트 이름). 리전을 붙여 두면 새 테스트 화면에서 리전으로 에이전트를 고를 수 있습니다. 로그아웃한 뒤에도 계속 켜 두려면 systemd 같은 서비스 관리자로 실행하세요.
+
+에이전트는 스크립트와 비밀값을 받으므로, 컨트롤러는 믿을 수 있는 에이전트에만 일을 줍니다. 컨트롤러의 **에이전트 키**를 보여 주거나, 에이전트 화면에서 승인하면 됩니다. `sgrinder start` 의 에이전트는 키를 알아서 받습니다. 다른 컴퓨터의 에이전트는 띄운 뒤 하나씩 승인하거나, 양쪽에 같은 키를 주세요.
+
+```bash
+openssl rand -hex 32     # sgrinder 를 켜기 전에 두 컴퓨터에 똑같이 넣습니다
+# export SGRINDER_AGENT_KEY=...
+```
+
+`sgrinder serve` 에 `SGRINDER_REQUIRE_APPROVAL=true` 를 주면 키가 있어도 모든 새 에이전트가 승인을 기다립니다. 키는 모르는 에이전트를 막을 뿐 로그인이 아닙니다. 웹 화면을 열 수 있는 사람은 에이전트도 승인할 수 있으니, 포트는 믿을 수 있는 네트워크에만 여세요.
+
+한 Linux 서버의 에이전트들은 서버의 나가는 포트를 나눠 씁니다. 대상 주소 하나에 동시에 약 28,000개 연결이 기본 한도입니다. 더 필요하면 `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`로 넓히세요.
+
+### 따로 띄우기
+
+```bash
+sgrinder serve --listen 0.0.0.0:7777 --data-dir ./data
 sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./data/agent.key
 ```
 
 | 환경 변수 | 명령 | 뜻 |
 |---|---|---|
-| `SGRINDER_LISTEN` | start, serve | 들을 주소 (기본 `127.0.0.1:7777`, 이미지는 `0.0.0.0:7777`) |
-| `SGRINDER_WEB_DIR` | start, serve | 빌드된 웹 UI 폴더. 없으면 API 만 |
+| `SGRINDER_LISTEN` | start, serve | 들을 주소 (기본 `127.0.0.1:7777`) |
+| `SGRINDER_WEB_DIR` | start, serve | 빌드된 웹 UI 폴더. 기본은 프로그램 옆의 `web` 폴더. 둘 다 없으면 API 만 |
 | `SGRINDER_DATA_DIR` | start, serve | 스크립트와 끝난 테스트 저장 위치. 없으면 메모리에만 |
 | `SGRINDER_AGENT_KEY` | start, serve, agent | 승인 없이 에이전트를 붙이는 키. 없으면 컨트롤러가 데이터 폴더의 `agent.key` 에 만듦 |
 | `SGRINDER_AGENT_KEY_FILE` | serve, agent | 키를 두거나 읽을 다른 파일 |
@@ -114,9 +70,24 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./da
 | `SGRINDER_REGION` / `SGRINDER_AGENT_NAME` | agent | 리전, 이름 |
 | `SGRINDER_NO_DISCOVERY` | agent | 주변 서버 찾기 거절 |
 
+### Docker 에서 옮기기
+
+0.3.0 까지는 Docker 로도 실행할 수 있었습니다. 스크립트, 결과, 설정을 옮기려면 sgrinder 를 설치하고 컨트롤러 컨테이너의 데이터 폴더를 복사하세요. 홈 폴더에 `.sgrinder` 가 이미 있으면 먼저 이름을 바꿔 두세요. 이름이 같은 파일은 덮어씁니다.
+
+```bash
+docker ps -a                                     # 컨트롤러 이름 확인. 보통 sgrinder-controller-1
+docker stop $(docker ps -q --filter label=com.docker.compose.project=sgrinder)
+docker cp sgrinder-controller-1:/data/. ~/.sgrinder
+sgrinder start
+```
+
+- Docker 볼륨은 그대로 남으므로 되돌아갈 수 있습니다. 더 필요 없을 때만 지우세요.
+- `SGRINDER_SECRET_KEY` 를 정해 두었다면 `sgrinder start` 에도 같은 값을 주세요. 없으면 저장된 비밀값을 읽을 수 없습니다.
+- `target`, `controller`, `host.docker.internal` 이라는 이름은 Docker 안에서만 통합니다. 스크립트에 있으면 `127.0.0.1` 로 바꾸세요. compose 파일이 정해 주던 `BASE_URL`, `TARGET_URL` 을 읽는 스크립트라면 **설정 > 환경 변수·비밀값**에 추가하거나 에이전트를 켤 때 정해 주세요.
+
 ### 컨트롤러가 아직 안 하는 것
 
-대상 서버는 모니터링하지 않고, 에이전트를 자동으로 업데이트하지도 않습니다. 대상 서버는 쓰고 있는 모니터링 도구로 함께 보고, 컨트롤러를 올릴 때는 에이전트도 새 이미지로 다시 띄우세요. 프로토콜 버전이 다른 에이전트는 연결을 거절합니다. 옛 에이전트가 IP 고정 같은 설정을 무시하면 엉뚱한 서버로 부하가 갈 수 있기 때문입니다.
+대상 서버는 모니터링하지 않고, 에이전트를 자동으로 업데이트하지도 않습니다. 대상 서버는 쓰고 있는 모니터링 도구로 함께 보고, 컨트롤러를 올릴 때는 에이전트도 업데이트해서 다시 띄우세요. 프로토콜 버전이 다른 에이전트는 연결을 거절합니다. 옛 에이전트가 IP 고정 같은 설정을 무시하면 엉뚱한 서버로 부하가 갈 수 있기 때문입니다.
 
 테스트 기록은 끝난 뒤 `data/tests/*.json` 에 저장되며, 실행 중에 컨트롤러가 재시작되면 그 테스트는 실패로 남습니다.
 
@@ -253,7 +224,7 @@ claude mcp add --transport http sgrinder http://localhost:7777/mcp --header "Aut
 
 - 서버에 부하를 주지 않습니다. 열린 웹 포트마다 작은 요청 최대 17개, 컴퓨터 한 대에 초당 최대 10개이고, 데이터베이스 포트에는 아무것도 보내지 않습니다. 어느 서버를 테스트할지는 직접 고릅니다.
 - 보안 귀띔은 네트워크로 닿는 데이터베이스나 열린 파일 목록처럼 밖에서 그냥 보이는 것과 막는 방법을 알려 줍니다. 비밀번호를 넣어 보거나 공격을 시도하지 않으며, 보안 점검을 대신하지 않습니다.
-- Docker 안의 에이전트는 다른 컨테이너와, `host.docker.internal`(compose 파일에 설정됨)을 통해 Docker 를 돌리는 컴퓨터의 서버를 찾습니다.
+- Docker 안의 에이전트는 다른 컨테이너와, `host.docker.internal`(컨테이너를 띄울 때 이 이름을 넣어 준 경우)을 통해 Docker 를 돌리는 컴퓨터의 서버를 찾습니다.
 - 지도는 에이전트가 있는 컴퓨터의 눈에 보이는 네트워크입니다. 보이는 기기, 벽 뒤에 있는 기기, 확인할 수 없는 주소로 나눠 보여 줍니다. 같은 네트워크라도 다른 컴퓨터에서 보면 다르게 보일 수 있습니다.
 - 열린 포트가 없는 기기도 보여 줘서 잊힌 기기를 찾을 수 있습니다. 이를 위해 더 보내는 것은 없습니다. 연결을 거절한 기기와, 그 컴퓨터가 자기 네트워크에서 이미 아는 기기(ARP 표, 하드웨어 주소는 컨트롤러로 보내지 않음)를 알아봅니다.
 - 확인한 포트마다 열림, 닫힘(쓰는 프로그램 없음), 들어오지 말라고 함(방화벽이 거절), 대답 없음(대개 말없이 막는 방화벽이지만 자고 있는 기기일 수도 있음)으로 보여 줍니다. 막힌 것은 보여 주기만 하고 뚫으려 하지 않습니다. "확인할 수 없음"은 아무것도 없다는 뜻이 아닙니다.
