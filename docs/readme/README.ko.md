@@ -88,6 +88,8 @@ sgrinder target                                  # terminal 1
 sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
 
+터미널에서 화면을 보며 하고 싶다면 `sgrinder tui`를 실행하세요. 스크립트를 고르고, 실시간 숫자를 보고, 결과까지 읽을 수 있습니다. 연습용 테스트가 들어 있어서 아무것도 작성하지 않고 바로 써 볼 수 있습니다.
+
 소스에서 직접 빌드하려면 [Rust 툴체인](https://rustup.rs)과 C 컴파일러를 준비하고 `cargo build --release`를 실행하세요.
 
 ## 테스트 작성

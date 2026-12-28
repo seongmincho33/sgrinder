@@ -88,6 +88,8 @@ sgrinder target                                  # terminal 1
 sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
 
+Prefere uma tela no terminal? Com `sgrinder tui` você escolhe um script, acompanha os números ao vivo e lê o relatório. Ele inclui um teste de prática, então dá para experimentar sem escrever nada.
+
 Para compilar a partir do código-fonte, você precisa do [Rust](https://rustup.rs) e de um compilador C: `cargo build --release`.
 
 ## Escreva um teste

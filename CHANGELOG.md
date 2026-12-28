@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+### Added
+
+- `sgrinder tui`: choose a script, change its settings, watch the test live and read the report on a screen in the terminal, in English or Korean. It runs on this machine without a controller or a browser, and has a practice test to try it with. See the [guide](docs/guide.md#terminal-ui).
+
 ## 0.3.0 - 2026-12-27
 
 Nothing in this release breaks an existing setup. Agents from 0.2.0 still connect and run load tests, but the new checks and measurements need upgraded agents.

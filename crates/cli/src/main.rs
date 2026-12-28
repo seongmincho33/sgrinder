@@ -5,6 +5,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod goals;
 mod start;
+mod tui;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -12,8 +13,9 @@ use sgrinder_engine::phases::PhaseReport;
 use sgrinder_engine::runner::CancelToken as CancellationToken;
 use sgrinder_engine::script::{read_options, NO_RESPONSE};
 use sgrinder_engine::{parse_duration, run, Report, RunConfig, Tick};
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Parser)]
@@ -29,6 +31,8 @@ enum Cmd {
     Start(start::StartArgs),
     /// Run a Lua test script.
     Run(RunArgs),
+    /// Choose, run and watch a test on a screen in the terminal.
+    Tui(tui::TuiArgs),
     /// Check a script for errors without generating load.
     Check { script: PathBuf },
     /// Start a small HTTP server to test against (query: delay_ms, status, size).
@@ -197,6 +201,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
             Ok(0)
         }
         Cmd::Run(a) => cmd_run(a).await,
+        Cmd::Tui(a) => tui::tui(a).await,
         Cmd::Start(a) => start::start(a).await,
         Cmd::Serve {
             listen,
@@ -266,6 +271,34 @@ fn load(path: &PathBuf) -> Result<(String, String)> {
     Ok((source, name))
 }
 
+fn parse_env(pairs: &[String]) -> Result<BTreeMap<String, String>> {
+    pairs
+        .iter()
+        .map(|kv| {
+            let (k, v) = kv
+                .split_once('=')
+                .with_context(|| format!("--env expects NAME=VALUE, got `{kv}`"))?;
+            Ok((k.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+fn print_goals(results: &[goals::GoalResult]) {
+    println!("\ngoals:");
+    for g in results {
+        println!("  {}", g.line());
+    }
+}
+
+/// Writes the full report as JSON, with the result of each goal.
+fn write_report(path: &Path, report: &Report, goals: &[goals::GoalResult]) -> Result<()> {
+    let mut json = serde_json::to_value(report)?;
+    json["passed"] = goals.iter().all(|g| g.ok).into();
+    json["goals"] = serde_json::to_value(goals)?;
+    std::fs::write(path, serde_json::to_vec_pretty(&json)?)
+        .with_context(|| format!("cannot write {}", path.display()))
+}
+
 async fn cmd_run(a: RunArgs) -> Result<i32> {
     let (source, name) = load(&a.script)?;
     let mut o = read_options(&source, &name)?;
@@ -304,13 +337,7 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
         min_rps: a.min_rps,
     };
     goals.validate()?;
-    let mut env = std::collections::BTreeMap::new();
-    for kv in &a.env {
-        let (k, v) = kv
-            .split_once('=')
-            .with_context(|| format!("--env expects NAME=VALUE, got `{kv}`"))?;
-        env.insert(k.to_string(), v.to_string());
-    }
+    let env = parse_env(&a.env)?;
 
     eprintln!(
         "sgrinder {} | {} | {} vusers | duration {}{}{}",
@@ -374,16 +401,9 @@ async fn cmd_run(a: RunArgs) -> Result<i32> {
     print_report(&report);
     let results = goals.judge(&report);
     let passed = results.iter().all(|g| g.ok);
-    println!("\ngoals:");
-    for g in &results {
-        println!("  {}", g.line());
-    }
+    print_goals(&results);
     if let Some(path) = a.out {
-        let mut json = serde_json::to_value(&report)?;
-        json["passed"] = passed.into();
-        json["goals"] = serde_json::to_value(&results)?;
-        std::fs::write(&path, serde_json::to_vec_pretty(&json)?)
-            .with_context(|| format!("cannot write {}", path.display()))?;
+        write_report(&path, &report, &results)?;
         eprintln!("report written to {}", path.display());
     }
     if report.end_reason == "init_failed" {

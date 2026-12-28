@@ -88,6 +88,8 @@ sgrinder target                                  # terminal 1
 sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
 
+Prefer a screen in the terminal? `sgrinder tui` lets you choose a script, watch the numbers live and read the report. It includes a practice test, so you can try it without writing anything.
+
 To build from source instead, you need a [Rust toolchain](https://rustup.rs) and a C compiler: `cargo build --release`.
 
 ## Write a test
