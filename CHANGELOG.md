@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+### Changed
+
+- The downloads for Linux and macOS are built with profile-guided optimization, as only the Docker image was before. At maximum load they made about 4 to 10% more requests with the same CPU time than 0.3.0 (Intel Macs not measured). It made no difference on Windows, so that build stays as it is.
+
 ### Removed
 
 - **Breaking:** Docker is no longer a way to install or run sgrinder. The Dockerfile, the compose files and new images on `ghcr.io` are gone; images up to 0.3.0 stay where they are. Docker's network cost about 10% of the maximum load, and several agents on one server could report wrong response times. [Install sgrinder directly](README.md#quick-start) instead. To keep your scripts and results, see [Moving from Docker](docs/guide.md#moving-from-docker).

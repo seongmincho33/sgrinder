@@ -33,7 +33,7 @@ Le 2026-12-26, nous avons exécuté les mêmes scénarios avec sgrinder et [Gatl
 
 Le débit maximal par cœur est à égalité : l'écart reste dans la marge d'erreur. Quand les utilisateurs font des pauses entre les requêtes, comme de vraies personnes, sgrinder consomme moins de CPU. Gatling utilise moins de mémoire avec 10 000 utilisateurs.
 
-Ces chiffres correspondent au commit `2d35631` de sgrinder, compilé avec `scripts/build-pgo.sh`. Avec les versions à télécharger et un simple `cargo build --release`, le débit maximal est inférieur d'environ 10 %. Nous avons aussi comparé une version antérieure avec k6, JMeter et Locust. [Détails et limites des mesures (en anglais)](../benchmarks.md)
+Ces chiffres correspondent au commit `2d35631` de sgrinder, compilé avec `scripts/build-pgo.sh`, comme les versions à télécharger pour Linux et macOS après la 0.3.0. Avec un simple `cargo build --release`, le débit maximal est inférieur d'environ 10 %. Nous avons aussi comparé une version antérieure avec k6, JMeter et Locust. [Détails et limites des mesures (en anglais)](../benchmarks.md)
 
 ## Démarrage rapide
 

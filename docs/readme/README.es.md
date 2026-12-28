@@ -33,7 +33,7 @@ El 2026-12-26 ejecutamos los mismos escenarios con sgrinder y [Gatling](https://
 
 El rendimiento máximo por núcleo es un empate: la diferencia está dentro del error de medición. Cuando los usuarios hacen pausas entre peticiones, como las personas reales, sgrinder necesita menos CPU. Gatling usa menos memoria con 10.000 usuarios.
 
-Estas cifras corresponden al commit `2d35631` de sgrinder, compilado con `scripts/build-pgo.sh`. Con las descargas y con un simple `cargo build --release`, el rendimiento máximo es cerca de un 10 % menor. También comparamos una versión anterior con k6, JMeter y Locust. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
+Estas cifras corresponden al commit `2d35631` de sgrinder, compilado con `scripts/build-pgo.sh`, igual que las descargas para Linux y macOS posteriores a la versión 0.3.0. Con un simple `cargo build --release`, el rendimiento máximo es cerca de un 10 % menor. También comparamos una versión anterior con k6, JMeter y Locust. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
 
 ## Inicio rápido
 

@@ -33,7 +33,7 @@ Am 2026-12-26 haben wir mit sgrinder und [Gatling](https://gatling.io) dieselben
 
 Beim maximalen Durchsatz pro Kern herrscht Gleichstand: Der Unterschied liegt innerhalb der Messgenauigkeit. Wenn Nutzer wie echte Menschen zwischen den Anfragen pausieren, braucht sgrinder weniger CPU. Gatling braucht bei 10.000 Nutzern weniger Arbeitsspeicher.
 
-Die Zahlen gelten für den sgrinder-Commit `2d35631`, gebaut mit `scripts/build-pgo.sh`. Bei den Downloads und einem einfachen `cargo build --release` ist der maximale Durchsatz etwa 10 % niedriger. Eine ältere Version haben wir auch mit k6, JMeter und Locust verglichen. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
+Die Zahlen gelten für den sgrinder-Commit `2d35631`, gebaut mit `scripts/build-pgo.sh`, wie die Downloads für Linux und macOS nach Version 0.3.0. Mit einem einfachen `cargo build --release` ist der maximale Durchsatz etwa 10 % niedriger. Eine ältere Version haben wir auch mit k6, JMeter und Locust verglichen. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
 
 ## Schnellstart
 

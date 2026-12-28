@@ -33,7 +33,7 @@ sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写
 
 单核最大吞吐量不相上下，差距在测量误差之内。当用户像真人一样在请求之间停顿时，sgrinder 占用的 CPU 更少。10,000 个用户时，Gatling 占用的内存更少。
 
-以上数据对应 sgrinder 提交 `2d35631`，使用 `scripts/build-pgo.sh` 构建。下载的安装包以及只用 `cargo build --release` 构建的程序，最大吞吐量约低 10%。我们还用较早的版本与 k6、JMeter 和 Locust 做过比较。[基准测试详情与局限（英文）](../benchmarks.md)
+以上数据对应 sgrinder 提交 `2d35631`，使用 `scripts/build-pgo.sh` 构建，0.3.0 之后的 Linux 和 macOS 安装包也采用同样的方式。如果只用 `cargo build --release` 构建，最大吞吐量约低 10%。我们还用较早的版本与 k6、JMeter 和 Locust 做过比较。[基准测试详情与局限（英文）](../benchmarks.md)
 
 ## 快速开始
 
