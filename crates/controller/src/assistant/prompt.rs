@@ -112,3 +112,14 @@ end
 - Use markdown. Prefer lists and short paragraphs, and use tables only when really needed.
 - State the conclusion first, then the reasons.
 "#;
+
+/// One part of [`SYSTEM`], from its `# heading` to the next one. The terminal UI has an
+/// assistant with other abilities but the same knowledge.
+pub fn section(heading: &str) -> &'static str {
+    let start = SYSTEM.find(&format!("\n# {heading}\n")).map(|i| i + 1);
+    let Some(text) = start.map(|i| &SYSTEM[i..]) else {
+        debug_assert!(false, "no section {heading}");
+        return "";
+    };
+    text.find("\n# ").map_or(text, |end| &text[..end])
+}

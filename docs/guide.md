@@ -181,6 +181,31 @@ How to read the numbers:
 
 The tutorial sends its requests to a practice server inside the controller (`/api/practice/products`). Scripts read its address from `env.SGRINDER_PRACTICE_URL`, which each agent sets from the controller address it is connected to. It is for learning, not benchmarking: responses take 20 to 79 ms on purpose, and over 100 requests at once it answers 429.
 
+## Terminal UI
+
+`sgrinder tui` runs a test on this machine and shows it in the terminal. It needs no controller, agent or browser, so it also works over SSH.
+
+```bash
+sgrinder tui                                                  # choose from the .lua files here
+sgrinder tui login.lua -e BASE_URL=https://staging.example.com # start with this one
+```
+
+1. **Set up:** choose a script and change its settings. The values come from the script's `options`, and every `env.NAME` the script reads gets a field. The file itself is never changed. "Practice" runs against a small server that sgrinder starts on this machine.
+2. **Run:** requests per second, response times, failed requests and virtual users, updated every second. `s` stops the test.
+3. **Report:** summary and goals, a table by request, where the time went, and errors. `w` saves the same JSON as `sgrinder run --out`, `r` runs again.
+
+`l` switches between English and Korean, `?` opens the help and `q` quits. The first language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, or from `--lang en|ko`.
+
+**AI assistant:** `a` opens it. It explains the report, fills in the settings and writes scripts, using your own Claude API key (Anthropic charges for what you use).
+
+- It has no way to start a test. You check the settings and press Enter yourself.
+- It shows a script and the servers in it before saving, and saves only after you agree. When it replaces a file, the old text stays next to it as `.lua.bak`. `Ctrl+Z` takes back a change to the settings.
+- The key is stored encrypted in `~/.sgrinder` (or `--data-dir`), together with the key of the web UI, so you enter it once. A web UI that is already running notices a new key after a restart.
+- Your question, the names of the scripts, the settings and the results go to Anthropic, and a script when the assistant reads it. Of the values you enter for `env.NAME`, only plain web addresses are sent.
+- It is off while a test runs, and its connection is closed before the test starts, so it can't affect the measurement.
+
+Drawing happens once per second on a thread of its own, and the engine never waits for it. We measured about 0.4 ms of CPU time per second. Use `sgrinder run` in scripts and CI.
+
 ## Use it in CI
 
 `sgrinder run` ends with an exit code, so a pipeline can stop on a bad result.
@@ -298,5 +323,6 @@ crates/controller  controller (`serve`: web UI and API) and agent (`agent`)
   protocol.rs      messages between agents and the controller
   scripts.rs       script storage with revisions
 crates/cli         the `sgrinder` command
+  tui/             the terminal UI (`tui`); its texts are in tui/locales
 web                web UI (React, TypeScript)
 ```

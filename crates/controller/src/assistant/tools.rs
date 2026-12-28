@@ -726,7 +726,7 @@ fn latency_view(s: &LatencySummary) -> Value {
 }
 
 /// Where the time went. Phases that no request had are left out.
-fn phases_view(p: &PhaseReport) -> Value {
+pub fn phases_view(p: &PhaseReport) -> Value {
     let r2 = |v: f64| (v * 100.0).round() / 100.0;
     let group = |g: &PhaseGroup| {
         let mean = PHASE_NAMES
