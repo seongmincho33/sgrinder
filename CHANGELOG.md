@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-29
+
+Upgrade the controller and the agents together. Agents from 0.3.0 still connect and run load tests.
+
 ### Added
 
 - `sgrinder tui`: choose a script, change its settings, watch the test live and read the report on a screen in the terminal, in English or Korean. It runs on this machine without a controller or a browser, and has a practice test to try it with. See the [guide](docs/guide.md#terminal-ui).
@@ -13,10 +17,12 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ### Changed
 
+- "Find nearby servers" lists the HTTP servers it finds, each with a starter script. By default it checks only web ports, no longer those of databases, so scanning a network takes about 45 seconds instead of 80.
 - The downloads for Linux and macOS are built with profile-guided optimization, as only the Docker image was before. At maximum load they made about 4 to 10% more requests with the same CPU time than 0.3.0 (Intel Macs not measured). It made no difference on Windows, so that build stays as it is.
 
 ### Removed
 
+- **Breaking:** The Security and Connection pages, the map of nearby servers, the count of devices, the view from outside and the check for known flaws (CVE) are gone, with their API routes and the AI tools `get_security_checks` and `get_connection_checks`. sgrinder is a load tester and now does only that. Results of old checks stay in the `security` and `connection` folders of the data folder. Delete them if you don't need them. Finding a nearby server to load test still works, as a simple list.
 - **Breaking:** Docker is no longer a way to install or run sgrinder. The Dockerfile, the compose files and new images on `ghcr.io` are gone; images up to 0.3.0 stay where they are. Docker's network cost about 10% of the maximum load, and several agents on one server could report wrong response times. [Install sgrinder directly](README.md#quick-start) instead. To keep your scripts and results, see [Moving from Docker](docs/guide.md#moving-from-docker).
 
 ## 0.3.0 - 2026-12-27
