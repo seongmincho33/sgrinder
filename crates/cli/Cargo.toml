@@ -17,6 +17,7 @@ clap = { workspace = true, features = ["env"] }
 humantime.workspace = true
 serde_json.workspace = true
 mimalloc.workspace = true
+reqwest.workspace = true
 rlimit.workspace = true
 serde = { workspace = true, features = ["derive"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }

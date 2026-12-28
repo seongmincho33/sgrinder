@@ -2242,6 +2242,7 @@ dependencies = [
  "humantime",
  "mimalloc",
  "ratatui",
+ "reqwest",
  "rlimit",
  "serde",
  "serde_json",

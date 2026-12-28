@@ -58,6 +58,7 @@ pub struct Store {
     file: Option<PathBuf>,
     cipher: ChaCha20Poly1305,
     st: Mutex<State>,
+    problem: Option<String>,
 }
 
 #[derive(Default, Clone)]
@@ -175,6 +176,7 @@ impl Store {
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&master_key(dir)?));
         let file = dir.map(|d| d.join("assistant.json"));
         let mut state = State::default();
+        let mut problem = None;
         if let Some(f) = &file {
             if let Ok(bytes) = std::fs::read(f) {
                 let d: OnDisk = serde_json::from_slice(&bytes)
@@ -186,9 +188,11 @@ impl Store {
                             state.key_hint = Some(hint(&k));
                             state.api_key = Some(k);
                         }
-                        Err(e) => eprintln!(
-                            "Couldn't decrypt the AI assistant's API key (did the encryption key change?): {e:#}. Enter it again in settings"
-                        ),
+                        Err(e) => {
+                            problem = Some(format!(
+                                "Couldn't decrypt the AI assistant's API key (did the encryption key change?): {e:#}"
+                            ))
+                        }
                     }
                 }
             }
@@ -197,7 +201,13 @@ impl Store {
             file,
             cipher,
             st: Mutex::new(state),
+            problem,
         })
+    }
+
+    /// Why a stored key could not be used, if there is one.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {

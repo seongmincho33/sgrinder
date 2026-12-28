@@ -1,9 +1,10 @@
 //! Drawing. Only the terminal's own named colours, so light and dark themes both work,
 //! and a state is never shown by colour alone.
 
+use super::ai::{suggestions, Entry, View};
 use super::app::{App, Focus, Page, Popup, Run, Screen, PAGES};
 use super::plan::Script;
-use super::text::{clean, Lang};
+use super::text::{clean, clean_lines, Lang};
 use crate::goals::GoalResult;
 use crate::{group, ms};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -26,6 +27,8 @@ const QUIET: Color = Color::DarkGray;
 const MIN_SIZE: (u16, u16) = (60, 20);
 /// Below this width, panels are stacked instead of side by side.
 const WIDE: u16 = 90;
+/// From this width on, the assistant is beside the screen instead of in front of it.
+const BESIDE: u16 = 120;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
@@ -43,7 +46,21 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ])
     .areas(area);
     header(f, top, app);
+    let main = if app.chat.open {
+        let side = if main.width >= BESIDE {
+            main.width * 2 / 5
+        } else {
+            main.width
+        };
+        let [main, side] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(side)]).areas(main);
+        chat(f, side, app);
+        main
+    } else {
+        main
+    };
     match app.screen {
+        _ if main.width == 0 => {}
         Screen::Setup => setup(f, main, app),
         Screen::Live => live(f, main, app),
         Screen::Report => report(f, main, app),
@@ -101,7 +118,30 @@ fn footer(f: &mut Frame, area: Rect, app: &App) {
     let keys: &[(&str, &str)] = if let Some(p) = &app.popup {
         match p {
             Popup::Quit => &[("Enter", "key.yes"), ("Esc", "key.no")],
+            Popup::Script => &[
+                ("←→", "key.choose"),
+                ("Enter", "key.done"),
+                ("↑↓", "key.scroll"),
+                ("Esc", "key.no"),
+            ],
             _ => &[("Esc", "key.close")],
+        }
+    } else if app.chat.open {
+        match app.chat.view {
+            _ if app.chat.busy => &[("Esc", "key.stop")],
+            View::Key => &[("Enter", "key.save"), ("Esc", "key.back")],
+            View::Talk => &[
+                ("Enter", "key.send"),
+                ("Tab", "key.options"),
+                ("^Z", "key.undo"),
+                ("^N", "key.new_talk"),
+                ("Esc", "key.close"),
+            ],
+            View::Options => &[
+                ("↑↓", "key.move"),
+                ("Enter", "key.choose"),
+                ("Esc", "key.back"),
+            ],
         }
     } else if app.editing.is_some() {
         &[("Enter", "key.done"), ("Esc", "key.cancel")]
@@ -133,10 +173,18 @@ fn footer(f: &mut Frame, area: Rect, app: &App) {
             ],
         }
     };
-    let always: &[(&str, &str)] = if app.popup.is_some() || app.editing.is_some() {
+    let typing = app.editing.is_some() || app.chat.open;
+    let always: &[(&str, &str)] = if app.popup.is_some() || typing {
         &[]
-    } else {
+    } else if app.running() {
         &[("l", "key.lang"), ("?", "key.help"), ("q", "key.quit")]
+    } else {
+        &[
+            ("a", "key.ai"),
+            ("l", "key.lang"),
+            ("?", "key.help"),
+            ("q", "key.quit"),
+        ]
     };
     let mut spans = vec![Span::raw(" ")];
     for (key, what) in keys.iter().chain(always) {
@@ -146,12 +194,13 @@ fn footer(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Line::from(spans), area);
 }
 
-fn popup(f: &mut Frame, area: Rect, app: &App) {
+fn popup(f: &mut Frame, area: Rect, app: &mut App) {
     let Some(p) = &app.popup else { return };
     let (title, body) = match p {
         Popup::Help => ("help.title", app.lang.get("help.body")),
         Popup::Quit => ("quit.title", app.lang.get("quit.body")),
         Popup::Error(e) => ("error.title", e.as_str()),
+        Popup::Script => return script_popup(f, area, app),
     };
     let width = area.width.saturating_sub(4).min(78);
     let text = Paragraph::new(body).wrap(Wrap { trim: false });
@@ -163,6 +212,235 @@ fn popup(f: &mut Frame, area: Rect, app: &App) {
     );
     f.render_widget(Clear, area);
     f.render_widget(text.block(panel(app.lang.get(title), true)), area);
+}
+
+/// The whole script and the servers in it, so that approving is an informed choice.
+fn script_popup(f: &mut Frame, area: Rect, app: &mut App) {
+    let Some(d) = &app.chat.draft else { return };
+    let lang = app.lang;
+    let area = area.centered(
+        Constraint::Length(area.width.saturating_sub(4).min(100)),
+        Constraint::Length(area.height.saturating_sub(2)),
+    );
+    let block = panel(lang.get("ai.script.title"), true);
+    let inside = block.inner(area);
+    f.render_widget(Clear, area);
+    f.render_widget(block, area);
+
+    let path = clean(&d.path.display().to_string());
+    let mut about = vec![if d.replaces {
+        let text = lang.fill("ai.script.replaces", &[("path", &path)]);
+        Line::from(text.fg(Color::Red))
+    } else {
+        lang.fill("ai.script.new", &[("path", &path)]).into()
+    }];
+    if !d.targets.is_empty() {
+        let targets = d.targets.join(", ");
+        about.push(
+            lang.fill("ai.script.targets", &[("targets", &targets)])
+                .into(),
+        );
+    }
+    if d.content.contains("env.") {
+        about.push(lang.get("ai.script.env").into());
+    }
+    about.push(lang.get("ai.script.about").fg(QUIET).into());
+    let about = Paragraph::new(about).wrap(Wrap { trim: true });
+    let lines = (about.line_count(inside.width) as u16).min(inside.height / 2);
+    let [top, code, answer] = Layout::vertical([
+        Constraint::Length(lines),
+        Constraint::Min(3),
+        Constraint::Length(1),
+    ])
+    .areas(inside);
+    f.render_widget(about, top);
+
+    let content = clean_lines(&d.content);
+    let text = Paragraph::new(content).wrap(Wrap { trim: false });
+    let lines = text.line_count(code.width.saturating_sub(2)) as u16;
+    let last = lines.saturating_sub(code.height.saturating_sub(2));
+    app.popup_scroll = app.popup_scroll.min(last);
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(QUIET));
+    if last > 0 {
+        let at = format!(" ↑↓ {}/{last} ", app.popup_scroll);
+        block = block.title_bottom(Line::from(at.fg(QUIET)).right_aligned());
+    }
+    f.render_widget(text.scroll((app.popup_scroll, 0)).block(block), code);
+
+    let button = |key: &str, on: bool| {
+        let text = format!(" {} ", lang.get(key));
+        if on {
+            text.fg(ACCENT).bold().reversed()
+        } else {
+            text.into()
+        }
+    };
+    let buttons = vec![
+        button("ai.script.yes", d.yes),
+        "  ".into(),
+        button("ai.script.no", !d.yes),
+    ];
+    f.render_widget(Line::from(buttons), answer);
+}
+
+// ---- Assistant ----
+
+fn chat(f: &mut Frame, area: Rect, app: &mut App) {
+    match app.chat.view {
+        View::Key => chat_key(f, area, app),
+        View::Talk => chat_talk(f, area, app),
+        View::Options => chat_options(f, area, app),
+    }
+}
+
+fn chat_key(f: &mut Frame, area: Rect, app: &App) {
+    let lang = app.lang;
+    let block = panel(lang.get("ai.title"), true);
+    let inside = block.inner(area);
+    f.render_widget(block, area);
+    // Never the key itself, only how much of it has arrived.
+    let field = if app.chat.busy {
+        lang.get("ai.key.checking").to_string()
+    } else {
+        let typed = app.chat.key.chars().count();
+        let room = inside.width.saturating_sub(10) as usize;
+        let count = if typed > 0 {
+            format!(" {typed}")
+        } else {
+            String::new()
+        };
+        format!("{}▏{count}", "•".repeat(typed.min(room)))
+    };
+    let mut lines: Vec<Line> = vec![
+        lang.get("ai.key.ask").bold().into(),
+        field.fg(ACCENT).bold().into(),
+        Line::default(),
+    ];
+    lines.extend(lang.get("ai.key.about").lines().map(Line::from));
+    let text = Paragraph::new(lines).wrap(Wrap { trim: true });
+    f.render_widget(text, inside);
+}
+
+fn chat_options(f: &mut Frame, area: Rect, app: &App) {
+    let lang = app.lang;
+    let models = app.chat.models();
+    let current = app.chat.model();
+    let mut items: Vec<ListItem> = models
+        .iter()
+        .map(|(id, name)| {
+            let mark = if *id == current { "●" } else { "○" };
+            ListItem::new(format!("{mark} {}", clean(name)))
+        })
+        .collect();
+    let hint = app.chat.key_hint();
+    let change = lang.fill("ai.key.change", &[("key", &hint)]);
+    items.push(ListItem::new(change));
+    items.push(ListItem::new(lang.get("ai.key.delete")));
+    let [list, about] = Layout::vertical([
+        Constraint::Length(items.len() as u16 + 2),
+        Constraint::Min(3),
+    ])
+    .areas(area);
+    let title = panel(lang.get("ai.options"), true);
+    select(f, list, items, app.chat.row, title, true);
+    let key = if app.chat.row < models.len() {
+        "ai.model.about"
+    } else {
+        "ai.key.stored"
+    };
+    let text = Paragraph::new(lang.get(key)).wrap(Wrap { trim: true });
+    f.render_widget(text.block(panel(lang.get("help.title"), false)), about);
+}
+
+fn chat_talk(f: &mut Frame, area: Rect, app: &mut App) {
+    let lang = app.lang;
+    let [log, input] = Layout::vertical([Constraint::Min(3), Constraint::Length(3)]).areas(area);
+    let mut block = panel(lang.get("ai.title"), true);
+    let mut lines: Vec<Line> = Vec::new();
+    if app.chat.log.is_empty() {
+        lines.extend(lang.get("ai.hello").lines().map(Line::from));
+        lines.push(Line::default());
+        for (i, s) in suggestions(app).into_iter().enumerate() {
+            let chosen = i == app.chat.row && app.chat.input.is_empty();
+            lines.push(if chosen {
+                Line::from(vec!["❯ ".fg(ACCENT), s.reversed()])
+            } else {
+                format!("  {s}").into()
+            });
+        }
+    }
+    for e in &app.chat.log {
+        match e {
+            Entry::Person(t) => {
+                lines.push(Line::default());
+                lines.push(vec!["❯ ".fg(ACCENT), clean(t).bold()].into());
+            }
+            Entry::Claude(t) => lines.extend(markdown(t)),
+            Entry::Did(true, t) => {
+                lines.push(vec!["✓ ".fg(Color::Green), t.as_str().into()].into())
+            }
+            Entry::Did(false, t) => lines.push(vec!["✗ ".fg(Color::Red), t.as_str().into()].into()),
+            Entry::Note(t) => lines.push(t.as_str().fg(QUIET).into()),
+        }
+    }
+    if app.chat.busy {
+        lines.push(lang.get("ai.thinking").fg(QUIET).into());
+    }
+    let inside = block.inner(log);
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let last = (text.line_count(inside.width) as u16).saturating_sub(inside.height);
+    let up = app.chat.up.min(last);
+    if last > 0 {
+        let at = format!(" ↑↓ {}/{last} ", last - up);
+        block = block.title_bottom(Line::from(at.fg(QUIET)).right_aligned());
+    }
+    f.render_widget(text.scroll((last - up, 0)).block(block), log);
+    app.chat.max_up = last;
+
+    let block = panel(lang.get("ai.input"), !app.chat.busy);
+    let room = (block.inner(input).width as usize).saturating_sub(1);
+    let typed = format!("{}▏", tail(&app.chat.input, room));
+    f.render_widget(Paragraph::new(typed).block(block), input);
+}
+
+/// The little Markdown that answers contain: headings, lists, **bold** and code.
+fn markdown(text: &str) -> Vec<Line<'static>> {
+    let mut code = false;
+    let mut lines = Vec::new();
+    for line in text.trim_end().lines() {
+        let start = line.trim_start();
+        if start.starts_with("```") {
+            code = !code;
+        } else if code {
+            lines.push(format!("  {line}").fg(Color::Cyan).into());
+        } else if let Some(title) = start.strip_prefix('#') {
+            let title = title.trim_start_matches('#').replace("**", "");
+            lines.push(title.trim().to_string().bold().into());
+        } else {
+            let indent = " ".repeat(line.len() - start.len());
+            let item = start.strip_prefix("- ").or(start.strip_prefix("* "));
+            let mut spans = vec![Span::raw(match item {
+                Some(_) => format!("{indent}• "),
+                None => indent,
+            })];
+            for (i, part) in item.unwrap_or(start).split("**").enumerate() {
+                for (j, piece) in part.split('`').enumerate() {
+                    let mut span = Span::raw(piece.to_string());
+                    if i % 2 == 1 {
+                        span = span.bold();
+                    }
+                    if j % 2 == 1 {
+                        span = span.fg(Color::Cyan);
+                    }
+                    spans.push(span);
+                }
+            }
+            lines.push(spans.into());
+        }
+    }
+    lines
 }
 
 // ---- Set up ----
@@ -956,6 +1234,30 @@ mod tests {
                 a.on_tick(tick(1, 0, 0));
                 a.on_tick(tick(2, 10, 1));
                 screen(&mut a, w, h);
+            }
+        }
+    }
+
+    #[test]
+    fn the_assistant_fits_and_never_shows_the_key() {
+        use super::super::ai::Entry;
+        for (w, h) in [(60, 20), (80, 24), (119, 30), (120, 30), (200, 60)] {
+            for lang in [Lang::En, Lang::Ko] {
+                let mut a = app();
+                a.lang = lang;
+                a.open_chat();
+                a.on_paste("sk-ant-SECRET");
+                let s = screen(&mut a, w, h);
+                assert!(!s.contains("SECRET") && s.contains("•••"), "{s}");
+                a.chat.view = View::Options;
+                screen(&mut a, w, h);
+                a.chat.view = View::Talk;
+                screen(&mut a, w, h);
+                a.chat.log.push(Entry::Person("hi".into()));
+                let answer = "# Title\n**bold** and `code`\n- item\n```\nx = 1\n```\n";
+                a.chat.log.push(Entry::Claude(answer.repeat(20)));
+                let s = screen(&mut a, w, h);
+                assert!(s.contains("• item") && !s.contains("**"), "{s}");
             }
         }
     }

@@ -9,6 +9,7 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 ### Added
 
 - `sgrinder tui`: choose a script, change its settings, watch the test live and read the report on a screen in the terminal, in English or Korean. It runs on this machine without a controller or a browser, and has a practice test to try it with. See the [guide](docs/guide.md#terminal-ui).
+- AI assistant in `sgrinder tui` (press `a`): explains the report, fills in the settings and writes scripts with your own Claude API key, the same one as in the web UI. It can't start a test, asks before saving a script, and is off while a test runs.
 
 ### Removed
 

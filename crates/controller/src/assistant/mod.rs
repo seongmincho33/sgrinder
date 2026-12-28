@@ -19,10 +19,10 @@
 //! The conversation is kept by the browser and sent back whole each time, so the
 //! controller keeps no chat state. Thinking blocks travel through unchanged.
 
-mod claude;
-pub(crate) mod prompt;
+pub mod claude;
+pub mod prompt;
 pub mod screen;
-pub(crate) mod store;
+pub mod store;
 pub mod tools;
 
 pub use store::{PublicSettings, Store};
@@ -42,11 +42,11 @@ use std::sync::{Arc, OnceLock};
 use tokio::sync::mpsc;
 
 /// Tool-use round trips per chat request before the assistant has to hand back.
-const MAX_STEPS: usize = 20;
+pub const MAX_STEPS: usize = 20;
 /// Upper bound for one tool result sent to Claude.
 const MAX_RESULT_CHARS: usize = 60_000;
 /// Upper bound for the conversation the browser sends back.
-const MAX_HISTORY_BYTES: usize = 4 << 20;
+pub const MAX_HISTORY_BYTES: usize = 4 << 20;
 
 pub struct Assistant {
     store: Store,
@@ -55,8 +55,12 @@ pub struct Assistant {
 
 impl Assistant {
     pub fn open(data_dir: Option<&Path>) -> Result<Self> {
+        let store = Store::open(data_dir)?;
+        if let Some(problem) = store.problem() {
+            eprintln!("{problem}. Enter it again in settings");
+        }
         Ok(Self {
-            store: Store::open(data_dir)?,
+            store,
             http: claude::client(),
         })
     }
@@ -328,7 +332,8 @@ fn check_history(m: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-fn tool_uses(msg: &Value) -> Vec<(String, String, Value)> {
+/// Id, name and input of the tool calls in an assistant message.
+pub fn tool_uses(msg: &Value) -> Vec<(String, String, Value)> {
     msg["content"]
         .as_array()
         .into_iter()
@@ -344,7 +349,8 @@ fn tool_uses(msg: &Value) -> Vec<(String, String, Value)> {
         .collect()
 }
 
-fn result_block(id: &str, r: Result<Value, String>) -> Value {
+/// The answer to one tool call, cut to a size Claude can read.
+pub fn result_block(id: &str, r: Result<Value, String>) -> Value {
     match r {
         Ok(v) => {
             let mut s = serde_json::to_string(&v).unwrap_or_default();
@@ -379,7 +385,8 @@ async fn run_tool(app: &Arc<App>, out: &Out, id: &str, name: &str, input: &Value
     result_block(id, r)
 }
 
-fn push_user(messages: &mut Vec<Value>, content: Vec<Value>) {
+/// Adds a user turn. Nothing that was already sent is changed, only added to.
+pub fn push_user(messages: &mut Vec<Value>, content: Vec<Value>) {
     if let Some(last) = messages.last_mut() {
         if last["role"] == "user" {
             // Two user turns in a row (e.g. after a refusal was dropped): merge them.

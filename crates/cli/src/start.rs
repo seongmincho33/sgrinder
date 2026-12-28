@@ -36,6 +36,13 @@ pub struct StartArgs {
     no_open: bool,
 }
 
+/// `.sgrinder` in the home folder. The terminal UI looks for the Claude API key here too.
+pub fn default_data_dir() -> Result<PathBuf> {
+    Ok(std::env::home_dir()
+        .context("no home folder found; pass --data-dir")?
+        .join(".sgrinder"))
+}
+
 pub async fn start(a: StartArgs) -> Result<i32> {
     if a.listen.port() == 0 {
         bail!("--listen needs a port number, for example 127.0.0.1:7777");
@@ -49,9 +56,7 @@ pub async fn start(a: StartArgs) -> Result<i32> {
     }
     let data_dir = match a.data_dir {
         Some(d) => d,
-        None => std::env::home_dir()
-            .context("no home folder found; pass --data-dir")?
-            .join(".sgrinder"),
+        None => default_data_dir()?,
     };
     std::fs::create_dir_all(&data_dir)
         .with_context(|| format!("cannot create {}", data_dir.display()))?;

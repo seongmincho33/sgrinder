@@ -1,6 +1,7 @@
 //! State of the terminal UI and what each key does. Drawing is in `view`, and anything
 //! that touches the outside (running, saving) is returned as an [`Action`].
 
+use super::ai::{Ask, Chat, Check};
 use super::plan::{Field, Plan, Script, Settings};
 use super::text::{clean, Lang};
 use crate::goals::{GoalResult, Goals};
@@ -41,6 +42,8 @@ pub enum Popup {
     Help,
     Quit,
     Error(String),
+    /// A script the assistant wants to save, in `chat.draft`.
+    Script,
 }
 
 /// What the event loop has to do after a key.
@@ -49,6 +52,10 @@ pub enum Action {
     Start(Box<Plan>),
     Stop,
     Save,
+    Ask(Box<Ask>),
+    CheckKey(Box<Check>),
+    /// Drop the request to Claude that is on its way.
+    StopAsking,
     Quit,
 }
 
@@ -85,7 +92,11 @@ pub struct App {
     /// How far the current page can scroll; set while drawing.
     pub max_scroll: u16,
     pub popup: Option<Popup>,
-    env: BTreeMap<String, String>,
+    pub popup_scroll: u16,
+    pub chat: Chat,
+    /// The assistant changed settings that the person may not have seen yet.
+    pub review: bool,
+    pub env: BTreeMap<String, String>,
 }
 
 impl App {
@@ -94,6 +105,7 @@ impl App {
         scripts: Vec<Script>,
         selected: usize,
         env: BTreeMap<String, String>,
+        chat: Chat,
     ) -> Self {
         let mut app = Self {
             lang,
@@ -111,10 +123,18 @@ impl App {
             scroll: 0,
             max_scroll: 0,
             popup: None,
+            popup_scroll: 0,
+            chat,
+            review: false,
             env,
         };
         app.load_settings();
         app
+    }
+
+    pub fn select(&mut self, script: usize) {
+        self.selected = script;
+        self.load_settings();
     }
 
     fn load_settings(&mut self) {
@@ -169,8 +189,19 @@ impl App {
                 // The second Ctrl+C always gets out.
                 KeyCode::Char('c') if self.popup == Some(Popup::Quit) => Action::Quit,
                 KeyCode::Char('c') => self.quit(),
+                KeyCode::Char('z') if self.chat.open && self.popup.is_none() => {
+                    self.undo_ai();
+                    Action::None
+                }
+                KeyCode::Char('n') if self.chat.open && self.popup.is_none() => {
+                    self.new_talk();
+                    Action::StopAsking
+                }
                 _ => Action::None,
             };
+        }
+        if self.popup == Some(Popup::Script) {
+            return self.script_key(key.code);
         }
         if let Some(popup) = &self.popup {
             match key.code {
@@ -182,11 +213,15 @@ impl App {
             }
             return Action::None;
         }
+        if self.chat.open {
+            return self.chat_key(key.code);
+        }
         if self.editing.is_some() {
             self.edit(key.code);
             return Action::None;
         }
         match key.code {
+            KeyCode::Char('a') => self.open_chat(),
             KeyCode::Char('q') => return self.quit(),
             KeyCode::Char('?') => self.popup = Some(Popup::Help),
             KeyCode::Char('l') => self.lang = self.lang.other(),
@@ -197,6 +232,27 @@ impl App {
                     Screen::Report => self.report_key(code),
                 }
             }
+        }
+        Action::None
+    }
+
+    fn script_key(&mut self, code: KeyCode) -> Action {
+        let Some(draft) = &mut self.chat.draft else {
+            self.popup = None;
+            return Action::None;
+        };
+        match code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab => draft.yes = !draft.yes,
+            KeyCode::Up => self.popup_scroll = self.popup_scroll.saturating_sub(1),
+            KeyCode::Down => self.popup_scroll += 1,
+            KeyCode::PageUp => self.popup_scroll = self.popup_scroll.saturating_sub(10),
+            KeyCode::PageDown => self.popup_scroll += 10,
+            KeyCode::Enter => {
+                let yes = draft.yes;
+                return self.decide(yes);
+            }
+            KeyCode::Esc => return self.decide(false),
+            _ => {}
         }
         Action::None
     }
@@ -230,8 +286,7 @@ impl App {
                     _ => return Action::None,
                 };
                 if to != self.selected {
-                    self.selected = to;
-                    self.load_settings();
+                    self.select(to);
                 }
             }
             Focus::Settings => {
@@ -286,7 +341,9 @@ impl App {
 
     /// Text pasted into the field that is being edited, such as an address.
     pub fn on_paste(&mut self, s: &str) {
-        if self.popup.is_none() {
+        if self.popup.is_none() && self.chat.open {
+            self.chat_paste(s);
+        } else if self.popup.is_none() {
             if let Some(text) = &mut self.editing {
                 text.extend(s.trim().chars().filter(|c| !c.is_control()));
             }
@@ -311,6 +368,8 @@ impl App {
                 });
                 self.report = None;
                 self.screen = Screen::Live;
+                self.review = false;
+                self.chat.cancel();
                 Action::Start(Box::new(plan))
             }
             Err(e) => {
@@ -353,6 +412,11 @@ impl App {
                 self.scroll = (self.scroll + 10).min(self.max_scroll);
                 return Action::None;
             }
+            KeyCode::Char('r') if self.review => {
+                self.screen = Screen::Setup;
+                self.notice = Some((true, self.lang.get("ai.review").into()));
+                return Action::None;
+            }
             KeyCode::Char('r') => return self.start(),
             KeyCode::Char('w') => return Action::Save,
             KeyCode::Char('n') | KeyCode::Esc => {
@@ -380,7 +444,13 @@ pub mod tests {
     }
 
     pub fn app() -> App {
-        App::new(Lang::En, vec![Script::Practice], 0, BTreeMap::new())
+        App::new(
+            Lang::En,
+            vec![Script::Practice],
+            0,
+            BTreeMap::new(),
+            Chat::new(None),
+        )
     }
 
     pub fn started() -> App {
