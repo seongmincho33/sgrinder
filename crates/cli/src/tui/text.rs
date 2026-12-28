@@ -96,6 +96,14 @@ pub fn clean(s: &str) -> String {
         .collect()
 }
 
+/// Like [`clean`] for a text of several lines: line breaks stay, tabs become spaces.
+pub fn clean_lines(s: &str) -> String {
+    s.chars()
+        .filter(|c| *c != '\r')
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

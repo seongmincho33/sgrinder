@@ -4,16 +4,19 @@
 //! until a key is pressed or the engine sends its numbers, once per second. The engine
 //! only hands over a copy of those numbers and never waits for the screen.
 
+mod ai;
 mod app;
 mod plan;
 mod text;
 mod view;
 
+use ai::Chat;
 use anyhow::{bail, Context, Result};
 use app::{Action, App, Screen};
 use plan::{find_scripts, Plan, Script, PRACTICE_URL};
 use ratatui::crossterm::event::{self, Event, KeyEvent};
 use ratatui::crossterm::{execute, tty::IsTty};
+use sgrinder_controller::assistant::claude;
 use sgrinder_engine::runner::CancelToken;
 use sgrinder_engine::script::ScriptEnv;
 use sgrinder_engine::{run, Report, RunConfig, Tick};
@@ -31,6 +34,10 @@ pub struct TuiArgs {
     /// Language of the screen (default: from LC_ALL, LC_MESSAGES or LANG).
     #[arg(long, value_enum)]
     lang: Option<Lang>,
+    /// Where the Claude API key of the AI assistant is kept, shared with `sgrinder start`
+    /// (default: .sgrinder in your home folder).
+    #[arg(long, env = "SGRINDER_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 enum Msg {
@@ -39,6 +46,8 @@ enum Msg {
     Redraw,
     Tick(Tick),
     Done(Box<Result<Report, String>>),
+    /// From the assistant, with the number of the request it belongs to.
+    Ai(u64, ai::Event),
     /// Asked to end from outside, for example with `kill`.
     Terminate,
 }
@@ -62,11 +71,13 @@ pub async fn tui(a: TuiArgs) -> Result<i32> {
             scripts.len() - 1
         });
     }
+    let data_dir = a.data_dir.or_else(|| crate::start::default_data_dir().ok());
     let app = App::new(
         a.lang.unwrap_or_else(Lang::from_env),
         scripts,
         selected,
         env,
+        Chat::new(data_dir),
     );
 
     let (tx, rx) = channel();
@@ -126,31 +137,100 @@ fn event_loop(
     rx: &Receiver<Msg>,
 ) -> Result<i32> {
     let mut stop = CancelToken::new();
+    let mut assistant = Claude::default();
     loop {
         terminal.draw(|f| view::draw(f, app))?;
         let mut next = Some(rx.recv()?);
         // Take everything that is waiting before drawing once.
         while let Some(msg) = next {
-            match msg {
-                Msg::Key(k) => match app.on_key(k) {
-                    Action::None => {}
-                    Action::Start(plan) => {
-                        stop = CancelToken::new();
-                        rt.spawn(run_plan(*plan, stop.clone(), tx.clone()));
-                    }
-                    Action::Stop => stop.cancel(),
-                    Action::Save => app.notice = save(app),
-                    Action::Quit => return Ok(0),
-                },
-                Msg::Paste(s) => app.on_paste(&s),
-                Msg::Redraw => {}
-                Msg::Tick(t) => app.on_tick(t),
-                Msg::Done(r) => app.on_done(*r),
+            let action = match msg {
+                Msg::Key(k) => app.on_key(k),
+                Msg::Ai(id, e) => app.on_ai(id, e),
+                Msg::Paste(s) => {
+                    app.on_paste(&s);
+                    Action::None
+                }
+                Msg::Redraw => Action::None,
+                Msg::Tick(t) => {
+                    app.on_tick(t);
+                    Action::None
+                }
+                Msg::Done(r) => {
+                    app.on_done(*r);
+                    Action::None
+                }
                 Msg::Terminate => return Ok(143),
+            };
+            match action {
+                Action::None => {}
+                Action::Start(plan) => {
+                    // Nothing of the assistant may run beside a test, not even an idle
+                    // connection.
+                    assistant = Claude::default();
+                    stop = CancelToken::new();
+                    rt.spawn(run_plan(*plan, stop.clone(), tx.clone()));
+                }
+                Action::Stop => stop.cancel(),
+                Action::Save => app.notice = save(app),
+                Action::Ask(a) => assistant.run(rt, ask(*a, assistant.http(), tx.clone())),
+                Action::CheckKey(c) => assistant.run(rt, check(*c, assistant.http(), tx.clone())),
+                Action::StopAsking => assistant.stop(),
+                Action::Quit => return Ok(0),
             }
             next = rx.try_recv().ok();
         }
     }
+}
+
+/// The connection to Claude, made when it is first needed, and the request on its way.
+#[derive(Default)]
+struct Claude {
+    http: std::cell::OnceCell<reqwest::Client>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Claude {
+    fn http(&self) -> reqwest::Client {
+        self.http.get_or_init(claude::client).clone()
+    }
+
+    fn run(
+        &mut self,
+        rt: &tokio::runtime::Handle,
+        f: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        self.stop();
+        self.task = Some(rt.spawn(f));
+    }
+
+    fn stop(&mut self) {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+    }
+}
+
+impl Drop for Claude {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+async fn ask(a: ai::Ask, http: reqwest::Client, tx: Sender<Msg>) {
+    let turn = claude::stream_turn(&http, &a.key, &a.body, |d| {
+        if let claude::Delta::Text(t) = d {
+            let _ = tx.send(Msg::Ai(a.id, ai::Event::Text(t.to_string())));
+        }
+    })
+    .await;
+    let turn = turn.map_err(|e| format!("{e:#}"));
+    let _ = tx.send(Msg::Ai(a.id, ai::Event::Turn(turn)));
+}
+
+async fn check(c: ai::Check, http: reqwest::Client, tx: Sender<Msg>) {
+    let result = claude::check_key(&http, &c.key, &c.model).await;
+    let result = result.map_err(|e| format!("{e:#}"));
+    let _ = tx.send(Msg::Ai(c.id, ai::Event::Checked(result)));
 }
 
 async fn run_plan(plan: Plan, stop: CancelToken, tx: Sender<Msg>) {

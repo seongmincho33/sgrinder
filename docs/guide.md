@@ -196,6 +196,14 @@ sgrinder tui login.lua -e BASE_URL=https://staging.example.com # start with this
 
 `l` switches between English and Korean, `?` opens the help and `q` quits. The first language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, or from `--lang en|ko`.
 
+**AI assistant:** `a` opens it. It explains the report, fills in the settings and writes scripts, using your own Claude API key (Anthropic charges for what you use).
+
+- It has no way to start a test. You check the settings and press Enter yourself.
+- It shows a script and the servers in it before saving, and saves only after you agree. When it replaces a file, the old text stays next to it as `.lua.bak`. `Ctrl+Z` takes back a change to the settings.
+- The key is stored encrypted in `~/.sgrinder` (or `--data-dir`), together with the key of the web UI, so you enter it once. A web UI that is already running notices a new key after a restart.
+- Your question, the names of the scripts, the settings and the results go to Anthropic, and a script when the assistant reads it. Of the values you enter for `env.NAME`, only plain web addresses are sent.
+- It is off while a test runs, and its connection is closed before the test starts, so it can't affect the measurement.
+
 Drawing happens once per second on a thread of its own, and the engine never waits for it. We measured about 0.4 ms of CPU time per second. Use `sgrinder run` in scripts and CI.
 
 ## Use it in CI
