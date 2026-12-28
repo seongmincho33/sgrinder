@@ -33,7 +33,7 @@ Em 2026-12-26, executamos os mesmos cenários com o sgrinder e o [Gatling](https
 
 A vazão máxima por núcleo é um empate: a diferença está dentro do erro de medição. Quando os usuários fazem pausas entre as requisições, como pessoas reais, o sgrinder precisa de menos CPU. O Gatling usa menos memória com 10.000 usuários.
 
-Estes números são do commit `2d35631` do sgrinder, compilado da mesma forma que a imagem Docker. Com um simples `cargo build --release`, a vazão máxima é cerca de 10% menor. Também comparamos uma versão anterior com k6, JMeter e Locust. [Detalhes e limites das medições (em inglês)](../benchmarks.md)
+Estes números são do commit `2d35631` do sgrinder, compilado com `scripts/build-pgo.sh`. Com os downloads e com um simples `cargo build --release`, a vazão máxima é cerca de 10% menor. Também comparamos uma versão anterior com k6, JMeter e Locust. [Detalhes e limites das medições (em inglês)](../benchmarks.md)
 
 ## Início rápido
 
@@ -57,17 +57,16 @@ A interface web abre em <http://localhost:7777> com um agente pronto para uso. S
 
 É seu primeiro teste de carga? Clique em **Começar o tutorial** na página inicial. Ele guia você em cerca de 5 minutos e não precisa de chave de API.
 
-### Vários agentes com Docker
+### Agentes em outros computadores
 
-Você precisa do Docker com Compose.
+Se um computador só não gera carga suficiente, instale o sgrinder em outros da mesma forma. Use aqui o endereço do primeiro computador:
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # o primeiro computador
+sgrinder agent --controller http://192.168.0.10:7777 # cada um dos outros computadores
 ```
 
-Abra <http://localhost:7777>, crie um teste com o script `examples/basic.lua` e inicie. O perfil demo inclui um servidor de prática, então você pode experimentar tudo sem tocar em um sistema real.
+Depois, aprove cada agente novo na tela **Agentes**. O [guia (em inglês)](../guide.md#agents-on-other-servers) mostra como dispensar isso com uma chave compartilhada.
 
 O controlador ainda não tem login. Deixe a porta 7777 acessível apenas em uma rede confiável.
 

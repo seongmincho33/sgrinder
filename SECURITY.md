@@ -12,7 +12,7 @@ Please include:
 
 - what an attacker could do
 - the steps to reproduce it, as small as possible
-- the version or commit, and how you run sgrinder (Docker, binary, which commands)
+- the version or commit, and how you run sgrinder (installer or your own build, which commands)
 
 ## What happens next
 

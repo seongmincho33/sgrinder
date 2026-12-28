@@ -31,9 +31,9 @@ body:
     attributes:
       label: How do you run it?
       options:
-        - Docker
+        - sgrinder start
         - Command line (sgrinder run)
-        - Controller and agents without Docker
+        - Controller and agents started separately (sgrinder serve, sgrinder agent)
         - Other or not sure
     validations:
       required: true

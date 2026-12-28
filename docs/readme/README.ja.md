@@ -33,7 +33,7 @@ sgrinder は Rust で書かれた負荷テストツールです。テストは L
 
 コアあたりの最大スループットは互角で、差は測定誤差の範囲内です。実際の利用者のようにリクエストの合間に待ち時間があるテストでは、sgrinder のほうが CPU を使いません。10,000 ユーザー時のメモリは Gatling のほうが少なく済みます。
 
-この数値は、Docker イメージと同じ方法でビルドした sgrinder のコミット `2d35631` のものです。`cargo build --release` だけでビルドすると、最大スループットは約 10% 低くなります。以前のバージョンを k6、JMeter、Locust と比較した結果もあります。[ベンチマークの詳細と限界 (英語)](../benchmarks.md)
+この数値は、`scripts/build-pgo.sh` でビルドした sgrinder のコミット `2d35631` のものです。ダウンロード版と、`cargo build --release` だけでビルドしたものは、最大スループットが約 10% 低くなります。以前のバージョンを k6、JMeter、Locust と比較した結果もあります。[ベンチマークの詳細と限界 (英語)](../benchmarks.md)
 
 ## クイックスタート
 
@@ -57,17 +57,16 @@ sgrinder start
 
 負荷テストが初めてなら、ホーム画面の**チュートリアルを始める**を押してください。約5分で最初のテストまで案内します。APIキーは不要です。
 
-### Docker で複数のエージェントを動かす
+### ほかのコンピューターのエージェントを使う
 
-Docker と Compose が必要です。
+1 台では負荷が足りない場合は、ほかのコンピューターにも同じ方法で sgrinder をインストールしてください。アドレスには 1 台目のコンピューターのものを指定します。
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # 1 台目のコンピューター
+sgrinder agent --controller http://192.168.0.10:7777 # ほかの各コンピューター
 ```
 
-<http://localhost:7777> を開き、スクリプト `examples/basic.lua` でテストを作成して開始してください。demo プロファイルには練習用サーバーが含まれているので、実際のシステムに触れずにすべて試せます。
+その後、**エージェント**画面で新しいエージェントを承認してください。共有キーを使って承認を省く方法は[ガイド (英語)](../guide.md#agents-on-other-servers)にあります。
 
 コントローラーにはまだログイン機能がありません。ポート 7777 は信頼できるネットワーク内だけで公開してください。
 

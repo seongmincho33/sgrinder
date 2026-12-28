@@ -12,98 +12,54 @@ This guide covers deployment, scripts and AI connections in more detail than the
 - **Statistics stay correct.** Percentiles come from merged HDR histograms, never from averaging percentiles.
 - **Setup is simple.** One binary, no configuration file.
 
-## Docker Compose
+## Controller and agents
 
-There is one **controller** (web UI, script storage, results) and any number of **agents** that generate load.
-
-```bash
-docker compose up -d --build --scale agent=3          # http://localhost:7777
-docker compose --profile demo up -d --scale agent=3   # also starts a practice server (target:8080)
-docker compose logs -f controller
-docker compose down                                   # data stays in the sgrinder-data volume
-```
-
-- One image (`sgrinder:local`, about 50 MB) serves every role: `serve`, `agent`, `target` and `run`.
-- An agent opens a single outgoing WebSocket to the controller's port 7777. Nothing has to be open on the agent's side, so it can sit behind a firewall or NAT.
-- Agents send a histogram for every second and the controller merges them, so p95 and p99 stay correct with any number of agents.
-- An agent that loses its controller stops its test at once. Load never continues unattended.
-
-### Agents on other servers
-
-On a machine close to the system under test:
-
-```bash
-# Copy the image over (run this where the controller is)
-docker save sgrinder:local | ssh load-01 docker load
-# Or check out the repository on that machine and build with --build
-SGRINDER_CONTROLLER=http://controller.example:7777 SGRINDER_REGION=seoul \
-  docker compose -f compose.agent.yml up -d --scale agent=4
-```
-
-An agent's region lets you pick agents by location when you create a test. To name an agent, start it with `--name` or `SGRINDER_AGENT_NAME` (default: the host name).
-
-Agents receive your scripts and secret values, so the controller gives work only to agents it can trust. An agent is trusted if it shows the controller's **agent key**, or once you approve it on the Agents screen. The agents in `docker-compose.yml` and the one in `sgrinder start` get the key by themselves. For agents on other machines, either approve each one after it starts, or give both sides the same key:
-
-```bash
-openssl rand -hex 32     # put it in .env next to the compose file on both machines
-# SGRINDER_AGENT_KEY=...
-```
-
-With `SGRINDER_REQUIRE_APPROVAL=true` on the controller, every new agent waits for approval, even with the key. The key keeps unknown agents out. It is not a login: anyone who can open the web UI can also approve an agent, so keep the port on a network you trust.
-
-### Agents on the host's network (Linux)
-
-By default Docker gives every agent its own network and translates addresses (NAT) on the way out. That is fine for most tests. On a Linux server you can put the agents directly on the server's network instead:
-
-```bash
-SGRINDER_CONTROLLER=http://controller.example:7777 \
-  docker compose -f compose.agent.yml -f compose.host-network.yml up -d --scale agent=4
-# Everything on one machine:
-docker compose -f docker-compose.yml -f compose.host-network.yml up -d --scale agent=4
-```
-
-Our [measurements](benchmarks.md#docker-networks-december-27-2026) say when it is worth it:
-
-| Your test | Docker's network | Host network |
-|---|---|---|
-| Up to about 5,000 requests/s | Fine | No difference |
-| As much load as one core can produce | About 10% less | About 1% less than on the same server without a container |
-| **Several agents on one server, and the target closes the connection after every request** | **Don't use it: speed collapses and response times are wrong** | Use it |
-
-In the last case connection attempts get lost and are repeated after a second or more, and the report shows that wait as if the target were slow. The agents' connections most likely collide in Docker's address translation. One agent on a server did not have the problem.
-
-What changes on the host network:
-
-- Only the agents move. The web UI has no login, so it stays on its own network.
-- Compose service names such as `controller` and `target` don't resolve there. The file uses the published ports on `127.0.0.1` instead, also for `BASE_URL` and `TARGET_URL` unless you set them.
-- Scripts can reach services that listen only on that server, such as a database on `127.0.0.1`.
-- The nearby-servers page sees the server's real network, so you don't have to enter the range yourself.
-- All agents share the server's outgoing ports, by default about 28,000 connections at once to one target address. For more, widen the range on the server: `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`. In the default setup the compose files do this for each container.
-- It needs Docker Compose 2.24.4 or newer.
-
-Don't use it with Docker Desktop on a Mac or Windows. Docker runs in a small virtual machine there, so the agent would get that machine's network and not your computer's. Use `sgrinder start` or an agent without Docker.
-
-### Without Docker
+There is one **controller** (web UI, script storage, results) and any number of **agents** that generate load. One command runs the controller, the web UI and one agent on your machine and opens the browser:
 
 ```bash
 sgrinder start
 ```
 
-This runs the controller, the web UI and one agent on your machine and opens the browser. Scripts and results are kept in `.sgrinder` in your home folder (change it with `--data-dir`). Only your own machine can reach it, unless you pass `--listen 0.0.0.0:7777`. Agents on other machines can then join too.
+Scripts and results are kept in `.sgrinder` in your home folder (change it with `--data-dir`). Only your own machine can reach it, unless you pass `--listen 0.0.0.0:7777`. Agents on other machines can then join too.
+
+- An agent opens a single outgoing WebSocket to the controller's port 7777. Nothing has to be open on the agent's side, so it can sit behind a firewall or NAT.
+- Agents send a histogram for every second and the controller merges them, so p95 and p99 stay correct with any number of agents.
+- An agent that loses its controller stops its test at once. Load never continues unattended.
 
 The release archives include the web UI. If you build from source, build it once with `cd web && npm ci && VITE_API=http npm run build` and add `--web-dir web/dist`.
 
-To run the parts separately:
+### Agents on other servers
+
+Start the controller with `--listen 0.0.0.0:7777`. On a machine close to the system under test, [install sgrinder](../README.md#install-and-start) and start an agent:
 
 ```bash
-sgrinder serve --listen 0.0.0.0:7777 --web-dir web/dist --data-dir ./data
+sgrinder agent --controller http://controller.example:7777 --region seoul
+```
+
+An agent's region lets you pick agents by location when you create a test. To name an agent, start it with `--name` or `SGRINDER_AGENT_NAME` (default: the host name). To keep it running after you log out, start it with your system's service manager, such as systemd.
+
+Agents receive your scripts and secret values, so the controller gives work only to agents it can trust. An agent is trusted if it shows the controller's **agent key**, or once you approve it on the Agents screen. The agent in `sgrinder start` gets the key by itself. For agents on other machines, either approve each one after it starts, or give both sides the same key:
+
+```bash
+openssl rand -hex 32     # set it on both machines before you start sgrinder:
+# export SGRINDER_AGENT_KEY=...
+```
+
+With `SGRINDER_REQUIRE_APPROVAL=true` on `sgrinder serve`, every new agent waits for approval, even with the key. The key keeps unknown agents out. It is not a login: anyone who can open the web UI can also approve an agent, so keep the port on a network you trust.
+
+All agents on one Linux server share its outgoing ports, by default about 28,000 connections at once to one target address. For more, widen the range: `sudo sysctl -w net.ipv4.ip_local_port_range="1024 65535"`.
+
+### Running the parts separately
+
+```bash
+sgrinder serve --listen 0.0.0.0:7777 --data-dir ./data
 sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./data/agent.key
 ```
 
 | Environment variable | Command | Meaning |
 |---|---|---|
-| `SGRINDER_LISTEN` | start, serve | Address to listen on (default `127.0.0.1:7777`; the image uses `0.0.0.0:7777`) |
-| `SGRINDER_WEB_DIR` | start, serve | Folder with the built web UI. Without it, only the API is served |
+| `SGRINDER_LISTEN` | start, serve | Address to listen on (default `127.0.0.1:7777`) |
+| `SGRINDER_WEB_DIR` | start, serve | Folder with the built web UI. Default: the `web` folder next to the program. Without either, only the API is served |
 | `SGRINDER_DATA_DIR` | start, serve | Where scripts and finished tests are stored. Without it, they are kept in memory only |
 | `SGRINDER_AGENT_KEY` | start, serve, agent | Key that lets an agent join without approval. Without it, the controller generates one in `agent.key` in its data folder |
 | `SGRINDER_AGENT_KEY_FILE` | serve, agent | Another file to keep the key in, or to read it from |
@@ -114,9 +70,24 @@ sgrinder agent --controller http://127.0.0.1:7777 --region seoul --key-file ./da
 | `SGRINDER_REGION`, `SGRINDER_AGENT_NAME` | agent | Region and name |
 | `SGRINDER_NO_DISCOVERY` | agent | Refuse nearby-server discovery |
 
+### Moving from Docker
+
+Versions up to 0.3.0 could also run in Docker. To move your scripts, results and settings over, install sgrinder and copy the data folder out of the controller's container. If you already have a `.sgrinder` folder in your home folder, rename it first, because the copy overwrites files with the same name.
+
+```bash
+docker ps -a                                     # find the controller, usually sgrinder-controller-1
+docker stop $(docker ps -q --filter label=com.docker.compose.project=sgrinder)
+docker cp sgrinder-controller-1:/data/. ~/.sgrinder
+sgrinder start
+```
+
+- The Docker volume is not changed, so you can go back. Delete it only when you no longer need it.
+- If you had set `SGRINDER_SECRET_KEY`, set it to the same value for `sgrinder start`. Stored secrets can't be read without it.
+- The names `target`, `controller` and `host.docker.internal` only work inside Docker. Use `127.0.0.1` in scripts that contain them. If a script reads `BASE_URL` or `TARGET_URL`, which the compose files used to set, add them under **Settings > Variables and secrets** or set them where the agent starts.
+
 ### What the controller does not do yet
 
-It does not monitor the target server, and it cannot update agents. Watch the target with your own monitoring tool, and restart agents with the new image when you upgrade the controller. The controller refuses agents that speak a different protocol version, because an older agent could ignore a setting such as a pinned host and send load to the wrong server.
+It does not monitor the target server, and it cannot update agents. Watch the target with your own monitoring tool, and upgrade and restart the agents when you upgrade the controller. The controller refuses agents that speak a different protocol version, because an older agent could ignore a setting such as a pinned host and send load to the wrong server.
 
 Tests are saved to `data/tests/*.json`. If the controller restarts during a test, that test is recorded as failed. Scheduled tests stay scheduled. If the controller was off at the scheduled time (by more than a minute), the test is recorded as failed instead of running late.
 
@@ -270,7 +241,7 @@ From the Agents screen, an agent can look for servers on the computer it runs on
 - It is off by default. Once on, it still shows the range, ports and speed before every scan. For a network it also asks whether you manage it or were allowed to check it. Don't scan public Wi-Fi such as a library, café or school.
 - Only private IPv4 ranges (10/8, 172.16/12, 192.168/16) are allowed, up to a /22 at a time. The default is the agent's own /24. The controller and the agent both check this. Only GET requests are sent.
 - An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
-- An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (set in the compose files), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
+- An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (if the container was started with that name), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
 
 ## Security check
 
