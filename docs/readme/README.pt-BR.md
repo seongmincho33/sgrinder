@@ -33,7 +33,7 @@ Em 2026-12-26, executamos os mesmos cenários com o sgrinder e o [Gatling](https
 
 A vazão máxima por núcleo é um empate: a diferença está dentro do erro de medição. Quando os usuários fazem pausas entre as requisições, como pessoas reais, o sgrinder precisa de menos CPU. O Gatling usa menos memória com 10.000 usuários.
 
-Estes números são do commit `2d35631` do sgrinder, compilado com `scripts/build-pgo.sh`. Com os downloads e com um simples `cargo build --release`, a vazão máxima é cerca de 10% menor. Também comparamos uma versão anterior com k6, JMeter e Locust. [Detalhes e limites das medições (em inglês)](../benchmarks.md)
+Estes números são do commit `2d35631` do sgrinder, compilado com `scripts/build-pgo.sh`, como os downloads para Linux e macOS posteriores à versão 0.3.0. Com um simples `cargo build --release`, a vazão máxima é cerca de 10% menor. Também comparamos uma versão anterior com k6, JMeter e Locust. [Detalhes e limites das medições (em inglês)](../benchmarks.md)
 
 ## Início rápido
 

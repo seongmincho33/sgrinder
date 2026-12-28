@@ -11,6 +11,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 - `sgrinder tui`: choose a script, change its settings, watch the test live and read the report on a screen in the terminal, in English or Korean. It runs on this machine without a controller or a browser, and has a practice test to try it with. See the [guide](docs/guide.md#terminal-ui).
 - AI assistant in `sgrinder tui` (press `a`): explains the report, fills in the settings and writes scripts with your own Claude API key, the same one as in the web UI. It can't start a test, asks before saving a script, and is off while a test runs.
 
+### Changed
+
+- The downloads for Linux and macOS are built with profile-guided optimization, as only the Docker image was before. At maximum load they made about 4 to 10% more requests with the same CPU time than 0.3.0 (Intel Macs not measured). It made no difference on Windows, so that build stays as it is.
+
 ### Removed
 
 - **Breaking:** Docker is no longer a way to install or run sgrinder. The Dockerfile, the compose files and new images on `ghcr.io` are gone; images up to 0.3.0 stay where they are. Docker's network cost about 10% of the maximum load, and several agents on one server could report wrong response times. [Install sgrinder directly](README.md#quick-start) instead. To keep your scripts and results, see [Moving from Docker](docs/guide.md#moving-from-docker).
@@ -25,7 +29,7 @@ Nothing in this release breaks an existing setup. Agents from 0.2.0 still connec
 - Connection page: enter an address and an agent goes there step by step (name, port, encryption, answer, content), shows where it stops and why in plain words, and gives you a question to send to whoever looks after the server. It then tries 20 to 300 times more to see whether the connection is steady, and up to four agents can look at once. It is light, not a load test, and never runs beside one. Agents need this version for it.
 - Security page, separate from load tests: name a server and an agent next to it looks for open ports, HTTPS problems, missing web protections and old versions, with how to fix each. It only looks (no passwords, no attacks), asks you to confirm that you manage the server, and never runs during a load test. Agents need this version for it.
 - "Seen from outside" on the nearby-servers page: a drawing of your network as the internet sees it, with public and private, static and dynamic addresses explained in plain words. A button finds out your public IP by asking checkip.amazonaws.com. Agents need this version for the button.
-- `compose.host-network.yml`: puts Docker agents on a Linux server's own network. In our measurements it gave about 10% more load per core. It also avoids lost connections and wrong response times when several agents run on one server and the target closes every connection. It is optional, and the web UI stays where it is. See the [guide](docs/guide.md#agents-on-the-hosts-network-linux).
+- `compose.host-network.yml`: puts Docker agents on a Linux server's own network. In our measurements it gave about 10% more load per core. It also avoids lost connections and wrong response times when several agents run on one server and the target closes every connection. It is optional, and the web UI stays where it is. See the [guide](https://github.com/seongmincho33/sgrinder/blob/v0.3.0/docs/guide.md#agents-on-the-hosts-network-linux).
 
 ### Fixed
 

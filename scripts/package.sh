@@ -5,27 +5,31 @@
 # Archive names carry no version, so .../releases/latest/download/<name> always works.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exe=sgrinder
-build=build
 case "$1" in
   # cargo-zigbuild links against an old glibc, so the program also runs on old servers
   # (glibc 2.17: CentOS 7 and newer). A static musl build ran about 18% slower.
-  linux-x64)   out=x86_64-unknown-linux-gnu;  target=$out.2.17; build=zigbuild ;;
-  linux-arm64) out=aarch64-unknown-linux-gnu; target=$out.2.17; build=zigbuild ;;
-  macos-arm64) out=aarch64-apple-darwin; target=$out ;;
-  macos-x64)   out=x86_64-apple-darwin;  target=$out ;;
+  linux-x64)   out=x86_64-unknown-linux-gnu;  export PGO_ZIG=2.17 ;;
+  linux-arm64) out=aarch64-unknown-linux-gnu; export PGO_ZIG=2.17 ;;
+  macos-arm64) out=aarch64-apple-darwin ;;
+  macos-x64)   out=x86_64-apple-darwin ;;
   windows-x64)
-    out=x86_64-pc-windows-msvc; target=$out; exe=sgrinder.exe
+    out=x86_64-pc-windows-msvc
     # No Visual C++ runtime to install, and no assembler needed to build.
     export RUSTFLAGS="-C target-feature=+crt-static" AWS_LC_SYS_PREBUILT_NASM=1 ;;
   *) echo "unknown platform: $1" >&2; exit 2 ;;
 esac
 name="sgrinder-$1"
 (cd web && npm ci && VITE_API=http npm run build)
-cargo "$build" --release --locked -p sgrinder --target "$target"
 rm -rf "dist/$name"
 mkdir -p "dist/$name"
-cp "${CARGO_TARGET_DIR:-target}/$out/release/$exe" README.md LICENSE "dist/$name/"
+if [ "$1" = windows-x64 ]; then
+  # Profile-guided optimization made no measurable difference on Windows.
+  cargo build --release --locked -p sgrinder --target "$out"
+  cp "${CARGO_TARGET_DIR:-target}/$out/release/sgrinder.exe" "dist/$name/"
+else
+  PGO_TARGET=$out scripts/build-pgo.sh "dist/$name/sgrinder"
+fi
+cp README.md LICENSE "dist/$name/"
 cp -r examples "dist/$name/examples"
 cp -r web/dist "dist/$name/web"
 cd dist

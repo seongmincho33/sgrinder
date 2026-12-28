@@ -33,7 +33,7 @@ sgrinder는 Rust로 만든 부하 테스트 도구입니다. 테스트를 Lua로
 
 코어당 최대 처리량은 동률입니다. 차이가 측정 오차 안에 있습니다. 실제 사용자처럼 요청 사이에 쉬는 테스트에서는 sgrinder가 CPU를 덜 씁니다. 사용자 10,000명일 때 메모리는 Gatling이 적게 씁니다.
 
-이 수치는 `scripts/build-pgo.sh`로 빌드한 sgrinder 커밋 `2d35631` 기준입니다. 내려받는 설치본과 `cargo build --release`로만 빌드한 것은 최대 처리량이 약 10% 낮습니다. 이전 버전으로 k6, JMeter, Locust와 비교한 결과도 있습니다. [벤치마크 상세와 한계 (영어)](../benchmarks.md)
+이 수치는 `scripts/build-pgo.sh`로 빌드한 sgrinder 커밋 `2d35631` 기준입니다. 0.3.0 다음 버전부터 Linux와 macOS 설치본도 이렇게 빌드합니다. `cargo build --release`로만 빌드하면 최대 처리량이 약 10% 낮습니다. 이전 버전으로 k6, JMeter, Locust와 비교한 결과도 있습니다. [벤치마크 상세와 한계 (영어)](../benchmarks.md)
 
 ## 빠른 시작
 

@@ -33,7 +33,7 @@ On 2026-12-26 we ran sgrinder and [Gatling](https://gatling.io) with the same sc
 
 Maximum throughput per core is a tie: the gap is within measurement error. When users pause between requests, as real people do, sgrinder needs less CPU. Gatling uses less memory at 10,000 users.
 
-The figures are for sgrinder commit `2d35631`, built with `scripts/build-pgo.sh`. The downloads and a plain `cargo build --release` are about 10% slower at maximum throughput. We also compared an older version with k6, JMeter and Locust. [Benchmark details and limits](docs/benchmarks.md)
+The figures are for sgrinder commit `2d35631`, built with `scripts/build-pgo.sh`, like the Linux and macOS downloads after version 0.3.0. A plain `cargo build --release` is about 10% slower at maximum throughput. We also compared an older version with k6, JMeter and Locust. [Benchmark details and limits](docs/benchmarks.md)
 
 ## Quick start
 
