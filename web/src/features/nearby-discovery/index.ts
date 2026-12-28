@@ -1,5 +1,4 @@
 import './ui/discovery.css'
-import './ui/network-map.css'
 export { DiscoverySwitch } from './ui/discovery-switch'
-export { NearbyExplorer } from './ui/explorer'
+export { NearbySearch } from './ui/nearby-search'
 export { useDiscoveryOverview } from './model/queries'

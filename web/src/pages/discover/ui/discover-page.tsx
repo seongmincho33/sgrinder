@@ -1,6 +1,5 @@
 import { Link } from 'react-router'
-import { askAssistant } from '@/features/assistant-chat'
-import { DiscoverySwitch, NearbyExplorer, useDiscoveryOverview } from '@/features/nearby-discovery'
+import { DiscoverySwitch, NearbySearch, useDiscoveryOverview } from '@/features/nearby-discovery'
 import { tx } from '@/shared/i18n'
 import { API_MODE } from '@/shared/config'
 import { Alert, Term } from '@/shared/ui'
@@ -30,7 +29,7 @@ export function DiscoverPage() {
       ) : !overview.data.enabled ? (
         <DiscoverySwitch enabled={false} />
       ) : (
-        <NearbyExplorer overview={overview.data} onAsk={(text) => askAssistant({ text })} />
+        <NearbySearch overview={overview.data} />
       )}
     </main>
   )

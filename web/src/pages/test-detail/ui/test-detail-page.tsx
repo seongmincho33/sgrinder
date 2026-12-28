@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router'
 import { isActive } from '@/shared/api'
 import { ConfigSummary, LogList, StatusBadge, useLiveTest } from '@/entities/test-run'
 import { StopTestButton } from '@/features/stop-test'
-import { useSecurityOptions } from '@/entities/security'
 import { ExportButtons } from '@/features/export-report'
 import { LiveDashboard } from '@/widgets/live-dashboard'
 import { ReportView } from '@/widgets/report-view'
@@ -61,7 +60,6 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
         <div className="page__actions">
           {status === 'scheduled' && <StopTestButton id={test.id} scheduled />}
           {report && <ExportButtons test={full} />}
-          {report && !isActive(status) && <CheckSecurityLink testId={test.id} />}
           {status === 'ready' ? (
             <Link data-ui="test-edit" to={`/tests/${test.id}/edit`} className="btn">{tx('common.editSettings')}</Link>
           ) : (
@@ -117,10 +115,4 @@ function TestDetail({ id, onStarted }: { id: string; onStarted: () => void }) {
       )}
     </main>
   )
-}
-
-/** To the security check of the server this test was aimed at. Nothing for the practice server */
-function CheckSecurityLink({ testId }: { testId: string }) {
-  if (!useSecurityOptions(testId).data?.servers.length) return null
-  return <Link data-ui="check-security" to={`/security?test=${testId}`} className="btn">{tx('security.start')}</Link>
 }

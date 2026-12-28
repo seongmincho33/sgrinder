@@ -274,7 +274,7 @@ function GettingStarted() {
         <ol>
           <li>
             <Link to="/scripts">{tx('home.createAScript')}</Link>
-            <span>{tx('home.writeTheAddressToCall')} <Link to="/agents/discover">{tx('nearbyMap.dontKnowAddress')}</Link></span>
+            <span>{tx('home.writeTheAddressToCall')} <Link to="/agents/discover">{tx('nearbyDiscovery.dontKnowAddress')}</Link></span>
           </li>
           <li>
             <Link to="/tests/new">{tx('home.createATest')}</Link>

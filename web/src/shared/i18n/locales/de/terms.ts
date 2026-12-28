@@ -423,7 +423,7 @@ Die [[discovery|Suche nach Servern in der Nähe]] umfasst nur private Bereiche (
   discovery: {
     title: 'Suche nach Servern in der Nähe',
     summary: 'Ein Agent findet HTTP-Server im selben privaten Netzwerk und schlägt Ziele und Skripte vor',
-    body: `Ein [[agent|Agent]] prüft langsam die Web-Ports (80, 443, 8080 usw.) und einige Datenbank-Ports in seinem eigenen Netzwerk-[[cidr|Bereich]], etwa 50 pro Sekunde, und liest Startseite, Health-Check (/health usw.) und [[openapi|OpenAPI-Dokument]] der antwortenden Server. Es werden keine Cloud-APIs verwendet, daher funktioniert es auf AWS, GCP, NCP oder anderswo gleich.
+    body: `Ein [[agent|Agent]] prüft langsam die Web-Ports (80, 443, 8080 usw.) in seinem eigenen Netzwerk-[[cidr|Bereich]], etwa 50 pro Sekunde, und liest Startseite, Health-Check (/health usw.) und [[openapi|OpenAPI-Dokument]] der antwortenden Server. Es werden keine Cloud-APIs verwendet, daher funktioniert es auf AWS, GCP, NCP oder anderswo gleich.
 
 Sicherheitstools können Portprüfungen als Angriff werten. Deshalb ist die Suche standardmäßig aus, und auch eingeschaltet musst du den Bereich bei jeder Suche bestätigen. Teste nur Server, die du belasten darfst, auch wenn die Suche sie gefunden hat.`,
   },

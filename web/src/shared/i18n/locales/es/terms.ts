@@ -423,7 +423,7 @@ La [[discovery|búsqueda de servidores cercanos]] solo cubre rangos privados (10
   discovery: {
     title: 'Búsqueda de servidores cercanos',
     summary: 'Un agente encuentra servidores HTTP en la misma red privada y sugiere destinos y scripts',
-    body: `Un [[agent|agente]] sondea despacio los puertos web (80, 443, 8080, etc.) y algunos de bases de datos de su propio [[cidr|rango]] de red, unos 50 por segundo, y lee la página de inicio, la comprobación de estado (/health, etc.) y el [[openapi|documento OpenAPI]] de los servidores que responden. No usa API de la nube, así que funciona igual en AWS, GCP, NCP o cualquier otro sitio.
+    body: `Un [[agent|agente]] sondea despacio los puertos web (80, 443, 8080, etc.) de su propio [[cidr|rango]] de red, unos 50 por segundo, y lee la página de inicio, la comprobación de estado (/health, etc.) y el [[openapi|documento OpenAPI]] de los servidores que responden. No usa API de la nube, así que funciona igual en AWS, GCP, NCP o cualquier otro sitio.
 
 Las herramientas de seguridad pueden ver el sondeo de puertos como un ataque, por eso está desactivada por defecto y, aun activada, pide confirmar el rango en cada búsqueda. Prueba solo los servidores que tengas permiso para someter a carga, aunque la búsqueda los haya encontrado.`,
   },

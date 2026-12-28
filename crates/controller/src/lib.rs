@@ -14,7 +14,6 @@ pub mod agent;
 pub mod agent_key;
 pub mod api;
 pub mod assistant;
-pub mod connection;
 pub mod discovery;
 pub mod envvars;
 mod guard;
@@ -22,7 +21,6 @@ pub mod mcp;
 pub mod practice;
 pub mod protocol;
 pub mod scripts;
-pub mod security;
 pub mod server;
 mod sysmon;
 

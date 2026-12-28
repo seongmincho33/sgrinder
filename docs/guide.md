@@ -251,61 +251,13 @@ claude mcp add --transport http sgrinder http://localhost:7777/mcp --header "Aut
 
 ## Find nearby servers
 
-From the Agents screen, an agent can look for servers on the computer it runs on, or on its whole private network, and draw them on a map. Pick one to see the network layers a request passes through (address, port, encryption, HTTP, application) and a starter script. It checks common web ports (80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000) and a few ports that shouldn't be open to everyone (Telnet, Docker, MySQL, PostgreSQL, Redis, Elasticsearch, MongoDB) at 50 checks per second, then reads the home page, health check and OpenAPI document of web servers that answer. It uses no cloud API, so it works the same on any provider.
+If you don't know the address of the server to test, an agent can look for it. From the Agents screen, it searches the computer it runs on, or its whole private network, and lists the HTTP servers it finds, each with a starter script that one click turns into a test. It checks common web ports (80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000) at 50 checks per second, then reads the home page, health check and OpenAPI document of the servers that answer. It uses no cloud API, so it works the same on any provider.
 
-- It never puts load on a server: at most 17 small requests per open web port, at most 10 per second to one computer, and nothing at all to database ports. You choose which server to test.
-- Security hints point out what was visible anyway, such as a database reachable over the network or an open file list, and how to close it. It tries no passwords and no attacks, and it is not a security audit.
-- The map shows a network as the agent's computer sees it: devices in sight, devices behind a wall, and addresses it can't tell anything about. Another computer on the same network may see something else.
-- Devices without an open port are shown too, so that forgotten machines turn up. The scan sends nothing extra for this. It notices devices that refuse a connection, and devices the computer itself knows on its own network (its ARP table; hardware addresses are not sent to the controller).
-- Each checked port is shown as open, closed (nothing listens), turned away (a firewall says no) or without an answer (most often a firewall that drops requests, but it can also be a sleeping device). sgrinder only shows a block and never tries to get past it. "Can't tell" does not mean that nothing is there.
-- If a server tells its version in a normal answer (nginx, Apache, PHP, Tomcat, Elasticsearch, WordPress), it is compared with a list of known flaws (CVEs). Nothing is tried out. A match is a reason to check: Linux distributions fix flaws without changing the version number, and some flaws need a certain setting. No match doesn't mean safe.
-- The list is built in and compared on the controller, so your addresses and servers are never sent anywhere. **Get the latest data** downloads the whole public file (about 11 MB) from storage.googleapis.com. The data is the [Bitnami Vulnerability Database](https://github.com/bitnami/vulndb) (Apache License 2.0, © Broadcom) as published by [OSV.dev](https://osv.dev), and covers flaws from 2020 on.
-- First choose where to look from. An agent on your computer (`sgrinder start`) sees the devices on your network. An agent inside Docker sees other containers and the computer that runs Docker.
-- **Count the devices** shows only how many devices the agent's computer already knows (its ARP table). It sends nothing to the network and shows no addresses or names. Devices that haven't talked with that computer lately are missing. An agent in a Docker container can't count.
-- **Seen from outside** draws the same network as the internet sees it: one public IP in front, everything else behind address translation. It explains how that usually works and tries nothing from outside. Only when you press **Find out my public IP**, the agent sends one request to checkip.amazonaws.com. The answer is shown, not stored.
+- It never puts load on a server: at most 16 small requests per open web port, and at most 10 per second to one computer. If you add the port of a database, it only checks whether the port is open. You choose which server to test.
 - It is off by default. Once on, it still shows the range, ports and speed before every scan. For a network it also asks whether you manage it or were allowed to check it. Don't scan public Wi-Fi such as a library, café or school.
 - Only private IPv4 ranges (10/8, 172.16/12, 192.168/16) are allowed, up to a /22 at a time. The default is the agent's own /24. The controller and the agent both check this. Only GET requests are sent.
 - An agent does not scan while it is running a test. An agent started with `--no-discovery` (`SGRINDER_NO_DISCOVERY=true`) refuses to scan.
-- An agent inside a Docker bridge network finds other containers and, through `host.docker.internal` (if the container was started with that name), servers on the computer that runs Docker. It cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
-
-## Security check
-
-An agent usually sits next to your servers, so it can see what someone who got into that network would see. On the **Security** page an agent looks at one server and shows settings worth checking, with how to fix them. It is separate from load tests: it has its own start, results and history.
-
-- **Start it:** enter the server's address, confirm that you manage it or have permission, and press **Check security**. Servers you load tested recently are one click away, and a finished test has a **Check security** button that fills in its server. The AI assistant and MCP clients can read the results but can't start a check.
-- **More settings:** choose the agent, or connect to a particular IP to look at one server behind a name.
-- **`localhost`:** it means the computer that the agent runs on. The automatic choice takes an agent outside Docker if there is one. An agent in Docker looks at the computer around it, and may not reach servers that only listen on `localhost` there.
-- **Never beside a load test:** it doesn't start while a load test runs, and stops if one starts, so your measurements stay as they are.
-
-| Part | What it looks at |
-|---|---|
-| Open ports | FTP, Telnet, SMB, SQL Server, Docker, etcd, MySQL, remote desktop, PostgreSQL, VNC, Redis, Elasticsearch, kubelet, Memcached, RabbitMQ management and MongoDB. Only whether the port is open. Skipped for public addresses and for `127.0.0.1` |
-| Encryption | HTTP without a redirect to HTTPS, a certificate that has expired, expires soon, has another name or isn't trusted, and whether TLS 1.0 or 1.1 is still accepted |
-| Web settings | Missing protective headers, cookies without `HttpOnly` or `Secure` (only their names are kept), open management pages, file lists and API documents |
-| Versions | The version the server tells, compared with the list of known flaws described above |
-
-- It sends at most 19 small GET requests, 3 TLS connections and 16 connection attempts to a server, one after another. It tries no passwords and no attacks, and sends nothing to the other ports.
-- A finding is a reason to check, not proof of a hole. Parts that couldn't be checked are marked as such. Finding nothing doesn't mean the server is safe, and this doesn't replace a professional security audit.
-- An agent started with `--no-discovery` refuses to check.
-
-## Connection check
-
-Is a server well connected, and if not, where does it stop? On the **Connection** page you enter an address, and the agent goes the way a browser would, one step after the other. The first step that fails is where the problem is.
-
-| Step | What it looks at |
-|---|---|
-| Name (DNS) | Whether the name leads to an IP address |
-| Port (TCP) | Whether the port opens, refuses, or gives no answer |
-| Encryption (TLS) | Whether both sides agree on encryption, and whether the certificate is valid, trusted, and for this name |
-| Answer (HTTP) | The status code, redirects, and errors such as 404, 500 and 502 |
-| Content (body) | Whether the page is empty, a default page, or looks like an error page behind "200 OK". Enter a text the right page contains, and it looks for that |
-
-- **Steadiness:** it then tries 20, 60 or 300 times more with a new connection each time, and shows how many worked, how the time splits into connecting and waiting for the answer, and how many packets had to be sent again. A connection that breaks now and then is only seen this way.
-- **From several places:** with more than one agent, up to four look at the same time. If it works from one and not from another, the server is probably fine and something between is in the way.
-- **localhost** means the computer an agent runs on, so different agents may look at different places. With an agent outside Docker, only such agents are selected for it. An agent in Docker goes to the computer that runs Docker instead of its own container, and says so.
-- **What to ask:** each problem comes with its meaning in plain words and a question you can send to whoever looks after the server. Causes that look the same from outside, such as a firewall and a computer that is switched off, are said to be so.
-- **Not a load test:** each agent sends one small GET request at a time, at most two a second, and stops at once if the server answers 429. It doesn't start while a load test runs, and stops if one starts. The AI assistant and MCP clients can read the results but can't start a check.
-- Round-trip time and packets sent again can be read only by agents on Linux. Connections of agents inside Docker Desktop are passed on by Docker, so a refusal can look different there; the page says so.
+- An agent inside a container cannot see the real range by itself. Enter the private range yourself, for example `10.0.1.0/24`.
 
 ## Code layout
 

@@ -1,6 +1,4 @@
 import { serverText } from '@/shared/i18n'
-import type { ConnectionCheck, ConnectionOptions, ConnectionRequest, ConnectionSummary } from './connection'
-import type { SecurityCheck, SecurityOptions, SecurityRequest, SecuritySummary } from './security'
 import type {
   Agent,
   CreateTestRequest,
@@ -47,26 +45,6 @@ export interface SgrinderApi {
   /** Makes it the baseline run of its script, or removes it (one per script) */
   setBaseline(id: string, baseline: boolean): Promise<void>
   subscribe(id: string, h: LiveHandlers): LiveSubscription
-
-  // Security checks (separate from load tests)
-  /** Newest first */
-  listSecurity(): Promise<SecuritySummary[]>
-  getSecurity(id: string): Promise<SecurityCheck>
-  /** With a test, only its servers are suggested */
-  securityOptions(test?: string): Promise<SecurityOptions>
-  /** Call it only after the person confirmed that they may check this server */
-  startSecurity(r: SecurityRequest): Promise<SecurityCheck>
-  deleteSecurity(id: string): Promise<void>
-
-  // Connection checks (separate from load tests)
-  /** Newest first */
-  listConnections(): Promise<ConnectionSummary[]>
-  getConnection(id: string): Promise<ConnectionCheck>
-  connectionOptions(): Promise<ConnectionOptions>
-  startConnection(r: ConnectionRequest): Promise<ConnectionCheck>
-  /** Keeps what was seen until then */
-  stopConnection(id: string): Promise<void>
-  deleteConnection(id: string): Promise<void>
 
   // Script storage
   listScripts(): Promise<ScriptEntry[]>

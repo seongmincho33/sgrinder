@@ -2,19 +2,16 @@
 //!
 //! Gentle by design: TCP connection attempts are paced (default 50 per second) and go
 //! around all addresses before trying the next port, so one computer sees them seconds
-//! apart. Every open web port gets at most 17 small HTTP GETs, one after another with a
+//! apart. Every open web port gets at most 16 small HTTP GETs, one after another with a
 //! pause in between, and one computer is never read by two workers at once. Ports of
 //! databases and the like are only checked for being open: nothing is sent to them.
 //! Nothing but GET is ever sent, and only to private addresses (the range is checked
-//! again here, whatever the controller asked for) or to the agent's own computer. Which
-//! devices exist and what looks blocked is read from the same attempts ([`presence`]).
+//! again here, whatever the controller asked for) or to the agent's own computer.
 
-use super::flaws::{self, Software};
 use super::net::{check_scan_range, Vantage};
-use super::presence::{self, Answer, Answers};
 use super::{AgentEvent, ApiDoc, Endpoint, PathProbe, ScanRequest, Service};
 use sgrinder_engine::runner::CancelToken as CancellationToken;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,10 +20,8 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-/// Common web ports, then a few that shouldn't be open to a whole network.
-pub const DEFAULT_PORTS: [u16; 16] = [
-    80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000, 23, 2375, 3306, 5432, 6379, 9200, 27017,
-];
+/// Common web ports.
+pub const DEFAULT_PORTS: [u16; 9] = [80, 443, 3000, 5000, 8000, 8080, 8081, 8443, 9000];
 /// Ports that don't speak HTTP, or where a request could do more than read a page. Only
 /// the TCP connection is made. The name is what usually listens there.
 const CONNECT_ONLY: [(u16, &str); 8] = [
@@ -48,7 +43,7 @@ pub const MAX_PORTS: usize = 16;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 2500 } else { 800 });
 const CONNECT_PARALLEL: usize = if cfg!(windows) { 160 } else { 64 };
 const HTTP_WORKERS: usize = 4;
-pub(crate) const BODY_LIMIT: usize = 256 << 10;
+const BODY_LIMIT: usize = 256 << 10;
 const DOC_LIMIT: usize = 8 << 20;
 const MAX_ENDPOINTS: usize = 300;
 
@@ -176,11 +171,7 @@ async fn scan(
     };
 
     // 1. Paced TCP connects.
-    let started = Instant::now();
-    let mut answers = Answers::new();
-    let mut note = |(ip, port, answer): (Ipv4Addr, u16, Answer)| {
-        answers.entry(ip).or_default().insert(port, answer);
-    };
+    let mut open: Vec<(Ipv4Addr, u16)> = vec![];
     let mut tick = tokio::time::interval(Duration::from_secs_f64(1.0 / rate as f64));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let sem = Arc::new(Semaphore::new(CONNECT_PARALLEL));
@@ -196,51 +187,27 @@ async fn scan(
         let c = c.clone();
         set.spawn(async move {
             let r = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((ip, port))).await;
-            let answer = Answer::of(&r);
             c.done.fetch_add(1, Ordering::Relaxed);
-            if answer == Answer::Open {
+            let open = matches!(r, Ok(Ok(_)));
+            if open {
                 c.open.fetch_add(1, Ordering::Relaxed);
             }
             drop(permit);
-            (ip, port, answer)
+            open.then_some((ip, port))
         });
         while let Some(r) = set.try_join_next() {
-            r.into_iter().for_each(&mut note);
+            open.extend(r.ok().flatten());
         }
     }
     while let Some(r) = set.join_next().await {
-        r.into_iter().for_each(&mut note);
-    }
-    // Devices that are there although no door was open. Nothing more is sent for this.
-    let on_link = presence::on_link(&hosts, &from);
-    let mut neighbors = BTreeSet::new();
-    if !on_link.is_empty() {
-        tokio::select! {
-            _ = cancel.cancelled() => {}
-            _ = tokio::time::sleep(presence::SETTLE.saturating_sub(started.elapsed())) => {
-                neighbors = presence::neighbors(&on_link).await;
-            }
-        }
+        open.extend(r.ok().flatten());
     }
     if cancel.is_cancelled() {
         reporter.abort();
         return Ok(());
     }
 
-    if !req.cidr.is_empty() {
-        send(AgentEvent::Presence {
-            scan_id: req.scan_id.clone(),
-            presence: presence::look(&hosts, &answers, &neighbors, &from),
-        });
-    }
-
     // 2. A few GETs per open port, computer by computer.
-    let mut open: Vec<(Ipv4Addr, u16)> = answers
-        .iter()
-        .flat_map(|(ip, ports)| ports.iter().map(move |(p, a)| (*ip, *p, *a)))
-        .filter(|(_, _, a)| *a == Answer::Open)
-        .map(|(ip, port, _)| (ip, port))
-        .collect();
     open.sort();
     // A server listening on all addresses answers on 127.0.0.1 too: read it once, under
     // the address others can use.
@@ -276,7 +243,6 @@ async fn scan(
         );
         let this_computer = from.computer.contains(&ip);
         let is_self = ip.is_loopback() || from.own.contains(&ip);
-        let reach = from.reach(ip);
         set.spawn(async move {
             let _permit = permit;
             for port in ports {
@@ -290,7 +256,6 @@ async fn scan(
                     service: Box::new(Service {
                         is_self,
                         this_computer,
-                        reach,
                         ..svc
                     }),
                 });
@@ -313,17 +278,15 @@ fn client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
-pub(crate) struct Resp {
+struct Resp {
     pub status: u16,
     pub server: Option<String>,
     pub content_type: Option<String>,
-    pub software: Vec<Software>,
-    pub headers: reqwest::header::HeaderMap,
     pub body: Vec<u8>,
     pub latency_ms: f64,
 }
 
-pub(crate) async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, String> {
+async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Result<Resp, String> {
     tokio::time::sleep(GET_PAUSE).await;
     let t = Instant::now();
     let mut r = client.get(url).send().await.map_err(|e| short_err(&e))?;
@@ -335,12 +298,7 @@ pub(crate) async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Re
             .map(|s| s.chars().take(120).collect::<String>())
     };
     let (server, content_type) = (h("server"), h("content-type"));
-    let mut software = vec![];
-    for text in [&server, &h("x-powered-by")].into_iter().flatten() {
-        flaws::merge(&mut software, flaws::from_header(text));
-    }
     let status = r.status().as_u16();
-    let headers = r.headers().clone();
     let mut body = vec![];
     while let Ok(Some(chunk)) = r.chunk().await {
         body.extend_from_slice(&chunk);
@@ -349,13 +307,10 @@ pub(crate) async fn get(client: &reqwest::Client, url: &str, limit: usize) -> Re
             break;
         }
     }
-    flaws::merge(&mut software, flaws::from_page(&body));
     Ok(Resp {
         status,
         server,
         content_type,
-        software,
-        headers,
         body,
         latency_ms,
     })
@@ -371,7 +326,7 @@ fn short_err(e: &reqwest::Error) -> String {
     }
 }
 
-pub(crate) fn round1(v: f64) -> f64 {
+fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
@@ -395,7 +350,6 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
                 svc.status = Some(r.status);
                 svc.title = html_title(&r.body);
                 svc.server = r.server;
-                svc.software = r.software;
                 svc.content_type = r.content_type;
                 svc.latency_ms = Some(round1(r.latency_ms));
                 break;
@@ -413,27 +367,17 @@ async fn probe(client: &reqwest::Client, ip: Ipv4Addr, port: u16) -> Service {
     svc
 }
 
-/// Reads the health check, management list and API document of a server whose home page
-/// answered: at most 15 small GETs, one after another.
-pub(crate) async fn look_inside(client: &reqwest::Client, svc: &mut Service) {
+/// Reads the health check and API document of a server whose home page answered: at most
+/// 14 small GETs, one after another.
+async fn look_inside(client: &reqwest::Client, svc: &mut Service) {
     for path in HEALTH_PATHS {
         if let Ok(r) = get(client, &format!("{}{path}", svc.base_url), 4096).await {
-            // An error page often names the program behind a proxy.
-            flaws::merge(&mut svc.software, r.software);
             if (200..300).contains(&r.status) {
                 svc.health.push(PathProbe {
                     path: path.to_string(),
                     status: r.status,
                     latency_ms: round1(r.latency_ms),
                 });
-            }
-        }
-    }
-    // Spring Boot lists its open management pages here. Only the list is read.
-    if svc.health.iter().any(|h| h.path == "/actuator/health") {
-        if let Ok(r) = get(client, &format!("{}/actuator", svc.base_url), BODY_LIMIT).await {
-            if r.status == 200 {
-                svc.actuator = actuator_links(&r.body);
             }
         }
     }
@@ -447,19 +391,6 @@ pub(crate) async fn look_inside(client: &reqwest::Client, svc: &mut Service) {
             }
         }
     }
-}
-
-/// Names in Spring Boot's `/actuator` index, such as `env` or `heapdump`.
-fn actuator_links(body: &[u8]) -> Vec<String> {
-    let v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-    v["_links"]
-        .as_object()
-        .into_iter()
-        .flat_map(|l| l.keys())
-        .filter(|k| *k != "self" && k.len() <= 40)
-        .take(40)
-        .cloned()
-        .collect()
 }
 
 pub fn html_title(body: &[u8]) -> Option<String> {
@@ -557,7 +488,6 @@ pub fn parse_openapi(body: &[u8], source: &str) -> Option<ApiDoc> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Reach;
     use super::*;
 
     #[test]
@@ -662,16 +592,11 @@ mod tests {
         ));
     }
 
-    /// "This computer" reads a server that only listens on loopback, says that others
-    /// can't reach it, and sends nothing to a database port.
+    /// "This computer" reads a server that only listens on loopback.
     #[tokio::test]
     async fn scans_this_computer_without_a_range() {
-        let app = axum::Router::new()
-            .route("/actuator/health", axum::routing::get(|| async { "UP" }))
-            .route(
-                "/actuator",
-                axum::routing::get(|| async { r#"{"_links":{"self":{},"health":{},"env":{}}}"# }),
-            );
+        let app =
+            axum::Router::new().route("/actuator/health", axum::routing::get(|| async { "UP" }));
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
@@ -701,8 +626,7 @@ mod tests {
         .unwrap();
         let s = found.lock().unwrap().pop().unwrap();
         assert!(s.this_computer);
-        assert_eq!(s.reach, Reach::LocalOnly);
-        assert_eq!(s.actuator, ["env", "health"]);
+        assert_eq!(s.health.len(), 1);
         assert!(scan(req(false), from, CancellationToken::new(), send)
             .await
             .is_err());
