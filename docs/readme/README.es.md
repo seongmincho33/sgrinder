@@ -33,7 +33,7 @@ El 2026-12-26 ejecutamos los mismos escenarios con sgrinder y [Gatling](https://
 
 El rendimiento máximo por núcleo es un empate: la diferencia está dentro del error de medición. Cuando los usuarios hacen pausas entre peticiones, como las personas reales, sgrinder necesita menos CPU. Gatling usa menos memoria con 10.000 usuarios.
 
-Estas cifras corresponden al commit `2d35631` de sgrinder, compilado igual que la imagen de Docker. Con un simple `cargo build --release`, el rendimiento máximo es cerca de un 10 % menor. También comparamos una versión anterior con k6, JMeter y Locust. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
+Estas cifras corresponden al commit `2d35631` de sgrinder, compilado con `scripts/build-pgo.sh`. Con las descargas y con un simple `cargo build --release`, el rendimiento máximo es cerca de un 10 % menor. También comparamos una versión anterior con k6, JMeter y Locust. [Detalles y límites de las mediciones (en inglés)](../benchmarks.md)
 
 ## Inicio rápido
 
@@ -57,17 +57,16 @@ La interfaz web se abre en <http://localhost:7777> con un agente listo para usar
 
 ¿Es tu primera prueba de carga? Pulsa **Empezar el tutorial** en la página de inicio. Te guía en unos 5 minutos y no necesita clave de API.
 
-### Varios agentes con Docker
+### Agentes en otros equipos
 
-Necesitas Docker con Compose.
+Si un solo equipo no genera carga suficiente, instala sgrinder en otros de la misma forma. Usa aquí la dirección del primer equipo:
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # el primer equipo
+sgrinder agent --controller http://192.168.0.10:7777 # cada uno de los demás equipos
 ```
 
-Abre <http://localhost:7777>, crea una prueba con el script `examples/basic.lua` e iníciala. El perfil demo incluye un servidor de práctica, así que puedes probarlo todo sin tocar un sistema real.
+Después, aprueba cada agente nuevo en la pantalla **Agentes**. La [guía (en inglés)](../guide.md#agents-on-other-servers) explica cómo evitarlo con una clave compartida.
 
 El controlador todavía no tiene inicio de sesión. Abre el puerto 7777 solo en una red de confianza.
 

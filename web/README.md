@@ -111,7 +111,7 @@ The engine does not send an event for every request. It sends one **Tick, aggreg
 
 ## Control API contract
 
-The screens can run on a mock (`src/shared/api/mock`) that keeps the contract below, and `sgrinder serve` (`crates/controller`) implements the same contract. Start `sgrinder serve` and connect with `npm run dev:engine`, or run `docker compose up` in the root of the repository, where the controller serves the built UI itself. Types are defined in `src/shared/api/types.ts` and the methods are listed in `src/shared/api/client.ts`. `Tick`, `Report`, `LatencySummary` and `Options` are the engine's structures serialized with serde, with some fields added.
+The screens can run on a mock (`src/shared/api/mock`) that keeps the contract below, and `sgrinder serve` (`crates/controller`) implements the same contract. Start `sgrinder serve` and connect with `npm run dev:engine`, or build the UI with `VITE_API=http npm run build` and run `cargo run -- start --web-dir web/dist` in the root of the repository, where the controller serves it itself. Types are defined in `src/shared/api/types.ts` and the methods are listed in `src/shared/api/client.ts`. `Tick`, `Report`, `LatencySummary` and `Options` are the engine's structures serialized with serde, with some fields added.
 
 The routes for nearby-server discovery and MCP are not listed here. See `crates/controller/src/server.rs`.
 

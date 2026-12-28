@@ -33,7 +33,7 @@ sgrinder는 Rust로 만든 부하 테스트 도구입니다. 테스트를 Lua로
 
 코어당 최대 처리량은 동률입니다. 차이가 측정 오차 안에 있습니다. 실제 사용자처럼 요청 사이에 쉬는 테스트에서는 sgrinder가 CPU를 덜 씁니다. 사용자 10,000명일 때 메모리는 Gatling이 적게 씁니다.
 
-이 수치는 Docker 이미지와 같은 방식으로 빌드한 sgrinder 커밋 `2d35631` 기준입니다. `cargo build --release`로만 빌드하면 최대 처리량이 약 10% 낮습니다. 이전 버전으로 k6, JMeter, Locust와 비교한 결과도 있습니다. [벤치마크 상세와 한계 (영어)](../benchmarks.md)
+이 수치는 `scripts/build-pgo.sh`로 빌드한 sgrinder 커밋 `2d35631` 기준입니다. 내려받는 설치본과 `cargo build --release`로만 빌드한 것은 최대 처리량이 약 10% 낮습니다. 이전 버전으로 k6, JMeter, Locust와 비교한 결과도 있습니다. [벤치마크 상세와 한계 (영어)](../benchmarks.md)
 
 ## 빠른 시작
 
@@ -57,17 +57,16 @@ sgrinder start
 
 부하 테스트가 처음이라면 홈 화면의 **튜토리얼 시작**을 누르세요. 5분쯤이면 첫 테스트를 끝까지 해 볼 수 있고, API 키는 필요 없습니다.
 
-### Docker로 에이전트 여러 개 띄우기
+### 다른 컴퓨터의 에이전트 붙이기
 
-Docker와 Compose가 필요합니다.
+컴퓨터 한 대로 부족하면 다른 컴퓨터에도 같은 방법으로 sgrinder를 설치하세요. 주소에는 첫 번째 컴퓨터의 주소를 넣습니다.
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # 첫 번째 컴퓨터
+sgrinder agent --controller http://192.168.0.10:7777 # 나머지 컴퓨터마다
 ```
 
-<http://localhost:7777>을 열고 `examples/basic.lua` 스크립트로 테스트를 만들어 시작하세요. demo 프로필에 연습용 서버가 들어 있어서 실제 시스템을 건드리지 않고 모든 기능을 써 볼 수 있습니다.
+그다음 **에이전트** 화면에서 새 에이전트를 승인하세요. 같은 키를 나눠 주면 승인 없이 붙습니다. 방법은 [가이드](../guide.ko.md#다른-서버에서-에이전트만-띄우기)에 있습니다.
 
 컨트롤러에는 아직 로그인이 없습니다. 7777 포트는 믿을 수 있는 네트워크에서만 여세요.
 

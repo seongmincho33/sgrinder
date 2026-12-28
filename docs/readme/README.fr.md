@@ -33,7 +33,7 @@ Le 2026-12-26, nous avons exécuté les mêmes scénarios avec sgrinder et [Gatl
 
 Le débit maximal par cœur est à égalité : l'écart reste dans la marge d'erreur. Quand les utilisateurs font des pauses entre les requêtes, comme de vraies personnes, sgrinder consomme moins de CPU. Gatling utilise moins de mémoire avec 10 000 utilisateurs.
 
-Ces chiffres correspondent au commit `2d35631` de sgrinder, compilé comme l'image Docker. Avec un simple `cargo build --release`, le débit maximal est inférieur d'environ 10 %. Nous avons aussi comparé une version antérieure avec k6, JMeter et Locust. [Détails et limites des mesures (en anglais)](../benchmarks.md)
+Ces chiffres correspondent au commit `2d35631` de sgrinder, compilé avec `scripts/build-pgo.sh`. Avec les versions à télécharger et un simple `cargo build --release`, le débit maximal est inférieur d'environ 10 %. Nous avons aussi comparé une version antérieure avec k6, JMeter et Locust. [Détails et limites des mesures (en anglais)](../benchmarks.md)
 
 ## Démarrage rapide
 
@@ -57,17 +57,16 @@ L'interface web s'ouvre sur <http://localhost:7777> avec un agent prêt à l'emp
 
 Premier test de charge ? Cliquez sur **Commencer le tutoriel** sur la page d'accueil. Il vous guide en 5 minutes environ, sans clé API.
 
-### Plusieurs agents avec Docker
+### Des agents sur d'autres ordinateurs
 
-Il vous faut Docker avec Compose.
+Si un seul ordinateur ne produit pas assez de charge, installez sgrinder sur d'autres de la même façon. Indiquez ici l'adresse du premier ordinateur :
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # le premier ordinateur
+sgrinder agent --controller http://192.168.0.10:7777 # chacun des autres ordinateurs
 ```
 
-Ouvrez <http://localhost:7777>, créez un test avec le script `examples/basic.lua` et lancez-le. Le profil demo comprend un serveur d'entraînement : vous pouvez tout essayer sans toucher à un vrai système.
+Approuvez ensuite chaque nouvel agent sur l'écran **Agents**. Le [guide (en anglais)](../guide.md#agents-on-other-servers) explique comment s'en passer avec une clé partagée.
 
 Le contrôleur n'a pas encore d'authentification. N'ouvrez le port 7777 que sur un réseau de confiance.
 

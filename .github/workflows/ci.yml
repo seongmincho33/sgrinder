@@ -32,29 +32,24 @@ jobs:
       - run: npm run lint:fsd
       - run: npm test
       - run: npm run build
-  docker:
+  # The optimized program with the real web UI, used the way a new user would.
+  start:
     strategy:
       fail-fast: false
       matrix:
-        # arm64 is what Docker builds on a Mac with Apple silicon.
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - run: docker compose config --quiet
-      - run: docker compose -f compose.agent.yml config --quiet
-        env:
-          SGRINDER_CONTROLLER: http://controller:7777
-      - run: docker build -t sgrinder:local .
-      - name: One container is enough to start
-        run: |
-          docker run -d --name one -p 127.0.0.1:7777:7777 sgrinder:local start
-          for i in $(seq 30); do
-            if curl -fs http://127.0.0.1:7777/api/agents | grep -q '"approved":true'; then break; fi
-            if [ "$i" = 30 ]; then docker logs one; exit 1; fi
-            sleep 1
-          done
-          curl -fs http://127.0.0.1:7777/ | grep -q '<div id="root">'
-          docker stop one
-          test "$(docker inspect -f '{{.State.ExitCode}}' one)" = 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci && VITE_API=http npm run build
+        working-directory: web
+      - run: scripts/build-pgo.sh dist/sgrinder
+      - run: cp -r web/dist dist/web && scripts/smoke.sh dist/sgrinder

@@ -147,7 +147,7 @@ pub enum ToAgent {
     Stop {
         test_id: String,
     },
-    /// Ask the agent process to exit (a supervisor such as Docker restarts it).
+    /// Ask the agent process to exit (a service manager may restart it).
     Shutdown,
     /// Look for HTTP services on a private range near the agent.
     Discover {

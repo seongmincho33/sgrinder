@@ -33,7 +33,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Resolves on Ctrl-C or SIGTERM (what `docker stop` sends).
+/// Resolves on Ctrl-C or SIGTERM (what service managers send).
 pub async fn shutdown_signal() {
     #[cfg(unix)]
     {

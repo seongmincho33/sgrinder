@@ -33,7 +33,7 @@ On 2026-12-26 we ran sgrinder and [Gatling](https://gatling.io) with the same sc
 
 Maximum throughput per core is a tie: the gap is within measurement error. When users pause between requests, as real people do, sgrinder needs less CPU. Gatling uses less memory at 10,000 users.
 
-The figures are for sgrinder commit `2d35631`, built the way the Docker image is. A plain `cargo build --release` is about 10% slower at maximum throughput. We also compared an older version with k6, JMeter and Locust. [Benchmark details and limits](docs/benchmarks.md)
+The figures are for sgrinder commit `2d35631`, built with `scripts/build-pgo.sh`. The downloads and a plain `cargo build --release` are about 10% slower at maximum throughput. We also compared an older version with k6, JMeter and Locust. [Benchmark details and limits](docs/benchmarks.md)
 
 ## Quick start
 
@@ -57,17 +57,16 @@ The web UI opens at <http://localhost:7777>, with one agent ready to use. Only y
 
 New to load testing? Click **Start the tutorial** on the home page. It walks you through a first test in about 5 minutes and needs no API key.
 
-### Several agents with Docker
+### Agents on other computers
 
-You need Docker with Compose.
+For more load than one computer can produce, install sgrinder on the others the same way. Use the address of the first computer here:
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # the first computer
+sgrinder agent --controller http://192.168.0.10:7777 # every other computer
 ```
 
-Open <http://localhost:7777>, create a test with the script `examples/basic.lua`, and start it. The demo profile includes a practice server, so you can try everything without touching a real system.
+Then approve each new agent on the **Agents** screen. The [guide](docs/guide.md#agents-on-other-servers) shows how to skip that with a shared key.
 
 The controller has no login yet. Keep port 7777 on a network you trust.
 

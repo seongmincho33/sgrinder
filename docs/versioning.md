@@ -37,7 +37,7 @@ For maintainers:
 1. In a pull request, set the new version in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, refresh the list of known flaws with `cargo run -p sgrinder-controller --example update_known_flaws`, and rename "Unreleased" in `CHANGELOG.md` to the version and date. Add a new, empty "Unreleased" above it.
 2. Merge it and wait until CI passes on `main`.
 3. Tag that commit with `v` and the version, such as `v0.1.0`, and push the tag. The release workflow stops if the tag and `Cargo.toml` differ.
-4. The workflow builds the archives and a **draft** release. It also pushes the image `ghcr.io/seongmincho33/sgrinder`, tagged with the version and `latest`. The image is pushed right away, before the draft is published.
+4. The workflow builds the archives and a **draft** release.
 5. Check the draft, copy in the changelog section, and publish it.
 
 Never move or reuse a tag. If a release is broken, release a new patch version.

@@ -33,7 +33,7 @@ Am 2026-12-26 haben wir mit sgrinder und [Gatling](https://gatling.io) dieselben
 
 Beim maximalen Durchsatz pro Kern herrscht Gleichstand: Der Unterschied liegt innerhalb der Messgenauigkeit. Wenn Nutzer wie echte Menschen zwischen den Anfragen pausieren, braucht sgrinder weniger CPU. Gatling braucht bei 10.000 Nutzern weniger Arbeitsspeicher.
 
-Die Zahlen gelten für den sgrinder-Commit `2d35631`, gebaut wie das Docker-Image. Mit einem einfachen `cargo build --release` ist der maximale Durchsatz etwa 10 % niedriger. Eine ältere Version haben wir auch mit k6, JMeter und Locust verglichen. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
+Die Zahlen gelten für den sgrinder-Commit `2d35631`, gebaut mit `scripts/build-pgo.sh`. Bei den Downloads und einem einfachen `cargo build --release` ist der maximale Durchsatz etwa 10 % niedriger. Eine ältere Version haben wir auch mit k6, JMeter und Locust verglichen. [Details und Grenzen der Messungen (Englisch)](../benchmarks.md)
 
 ## Schnellstart
 
@@ -57,17 +57,16 @@ Die Weboberfläche öffnet sich unter <http://localhost:7777>, ein Agent steht s
 
 Neu bei Lasttests? Klicken Sie auf der Startseite auf **Tutorial starten**. Es führt Sie in etwa 5 Minuten durch den ersten Test, ganz ohne API-Schlüssel.
 
-### Mehrere Agenten mit Docker
+### Agenten auf anderen Computern
 
-Sie brauchen Docker mit Compose.
+Reicht die Last eines Computers nicht aus, installieren Sie sgrinder auf weiteren Computern genauso. Tragen Sie hier die Adresse des ersten Computers ein:
 
 ```bash
-git clone https://github.com/seongmincho33/sgrinder.git
-cd sgrinder
-docker compose --profile demo up -d --build --scale agent=3
+sgrinder start --listen 0.0.0.0:7777                 # der erste Computer
+sgrinder agent --controller http://192.168.0.10:7777 # jeder weitere Computer
 ```
 
-Öffnen Sie <http://localhost:7777>, legen Sie einen Test mit dem Skript `examples/basic.lua` an und starten Sie ihn. Das Profil demo enthält einen Übungsserver, sodass Sie alles ausprobieren können, ohne ein echtes System zu berühren.
+Geben Sie danach jeden neuen Agenten in der Ansicht **Agenten** frei. Wie es mit einem gemeinsamen Schlüssel ohne Freigabe geht, steht in der [Anleitung (Englisch)](../guide.md#agents-on-other-servers).
 
 Der Controller hat noch keine Anmeldung. Geben Sie Port 7777 nur in einem vertrauenswürdigen Netzwerk frei.
 
