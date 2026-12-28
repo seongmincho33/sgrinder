@@ -72,22 +72,6 @@ pub fn definitions() -> Value {
             }
         },
         {
-            "name": "get_security_checks",
-            "description": "Reads security checks, which are separate from load tests: open ports, encryption, web settings and old versions of a server. Without check_id it lists the latest 20, with it it returns what was found. Only a person can start a check, on the Security page.",
-            "input_schema": {
-                "type": "object",
-                "properties": { "check_id": {"type": "string"} }
-            }
-        },
-        {
-            "name": "get_connection_checks",
-            "description": "Reads connection checks: whether agents can reach a web address, step by step (name, port, encryption, answer, content), and how steady it is over several tries. Without check_id it lists the latest 20, with it it returns what each agent saw. Only a person can start a check, on the Connection page.",
-            "input_schema": {
-                "type": "object",
-                "properties": { "check_id": {"type": "string"} }
-            }
-        },
-        {
             "name": "stop_test",
             "description": "Stops a running test or cancels a scheduled one. It only reduces load, so it runs right away without confirmation. Use it when the user asks to stop or the target server looks at risk.",
             "input_schema": {
@@ -161,12 +145,12 @@ pub fn definitions() -> Value {
         },
         {
             "name": "list_nearby_services",
-            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script, and `security_hints`: things worth checking that were visible anyway. `presence` tells which other devices exist, also without an open port (evidence: open, refused = it refused a connection, neighbor = seen on the network but no port answered). For each, `closed` ports have nothing listening, `rejected` ports were turned down by a firewall and `silent` ports gave no answer, most likely a firewall that drops requests. `unknown` counts addresses that may be empty or blocked, `unreachable` those a router turned down. `known_flaws` compares the version a server told with public CVEs. Nothing was tried out. `reach` says who can reach it: network, local_only (only that computer), docker_host (the computer running Docker, unknown who else), docker (a container network). While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
+            "description": "Shows the latest nearby server scan. For each server near the agent (same private range) that answered HTTP: address, home page status code, title, health check paths, endpoints from its OpenAPI document, the reason for the suggestion and a suggested script. While a scan is running it shows progress, so check again in a few seconds. To use a suggested script, save it with save_script.",
             "input_schema": {"type": "object", "properties": {}}
         },
         {
             "name": "discover_nearby",
-            "description": "An agent slowly checks common web ports and a few database ports on its own computer, or also on a private range, at about 50 per second over all addresses, and reads the home page, /health and the OpenAPI document of web servers that answer. It puts no load on anything and tries no logins, but it does send real requests, so the user has to approve it, and scanning must be turned on first. Before scanning a network, ask whether the user manages it or was allowed to check it, and never scan public Wi-Fi such as a library, café, school or hotel. After starting it, open `/agents/discover`, where the servers appear on a map, and see the results with list_nearby_services.",
+            "description": "An agent slowly checks common web ports on its own computer, or also on a private range, at about 50 per second over all addresses, and reads the home page, /health and the OpenAPI document of web servers that answer. It puts no load on anything and tries no logins, but it does send real requests, so the user has to approve it, and scanning must be turned on first. Before scanning a network, ask whether the user manages it or was allowed to check it, and never scan public Wi-Fi such as a library, café, school or hotel. After starting it, open `/agents/discover`, where the servers appear in a list, and see the results with list_nearby_services.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -521,7 +505,7 @@ pub async fn confirmation(
             ));
             item.details.push((
                 "What is sent".into(),
-                "Up to 17 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open".into(),
+                "Up to 16 small GET requests per open web port, at most 10 per second to one computer. Database ports are only checked for being open".into(),
             ));
             item.targets = vec![range];
             if !p.cidr.is_empty() {
@@ -583,22 +567,6 @@ pub async fn run(app: &Arc<App>, name: &str, input: &Value) -> Result<Value, Str
                 .map_err(err)?
                 .0;
             Ok(test_view(&t, i.include_timeline, i.include_script))
-        }
-        "get_security_checks" => {
-            #[derive(Deserialize)]
-            struct In {
-                check_id: Option<String>,
-            }
-            let i: In = parse(input)?;
-            crate::security::for_tool(app, i.check_id.as_deref())
-        }
-        "get_connection_checks" => {
-            #[derive(Deserialize)]
-            struct In {
-                check_id: Option<String>,
-            }
-            let i: In = parse(input)?;
-            crate::connection::for_tool(app, i.check_id.as_deref())
         }
         "get_live_stats" => {
             let i: TestIdIn = parse(input)?;

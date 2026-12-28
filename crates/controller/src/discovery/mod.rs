@@ -10,13 +10,10 @@
 //! - every scan is started by a person (UI form, or an AI tool call they approve);
 //! - an agent started with `--no-discovery` refuses scans;
 //! - an agent never scans while it runs a load test;
-//! - a scan only looks: no logins, no exploits, no request that changes anything. Security
-//!   hints ([`hints`]) come from what the scan sees anyway, and a person picks the target.
+//! - a scan only looks: no logins and no request that changes anything. A person picks the
+//!   target.
 
-pub mod flaws;
-pub mod hints;
 pub mod net;
-pub mod presence;
 pub mod recommend;
 pub mod scan;
 
@@ -36,7 +33,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::sync::oneshot;
 
 // ── wire types (agent ⇄ controller) ────────────────────────────────────
 
@@ -52,22 +48,6 @@ pub struct ScanRequest {
     pub this_computer: bool,
 }
 
-/// Who can reach a service, as far as the agent can tell.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Reach {
-    /// Answers on the network.
-    #[default]
-    Network,
-    /// Only listens on 127.0.0.1.
-    LocalOnly,
-    /// On the computer that runs Docker. From inside a container it can't be told whether
-    /// others reach it too.
-    DockerHost,
-    /// On a container network the agent is part of.
-    Docker,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEvent {
@@ -78,12 +58,6 @@ pub enum AgentEvent {
         /// Addresses of the computer the agent runs on. `None`: an agent too old to scan it.
         #[serde(default)]
         computer: Option<Vec<String>>,
-        /// Can check the security of a server.
-        #[serde(default)]
-        can_check: bool,
-        /// Can check the connection to a server.
-        #[serde(default)]
-        can_connect: bool,
     },
     Progress {
         scan_id: String,
@@ -97,76 +71,11 @@ pub enum AgentEvent {
         scan_id: String,
         service: Box<Service>,
     },
-    /// Sent once after the port check of a network.
-    Presence { scan_id: String, presence: Presence },
     Done {
         scan_id: String,
         error: Option<String>,
         cancelled: bool,
     },
-    /// Answers `ToAgent::CountNeighbors`.
-    Neighbors { request_id: String, known: Known },
-    /// Answers `ToAgent::PublicAddress`.
-    PublicAddress {
-        request_id: String,
-        address: Option<std::net::IpAddr>,
-    },
-}
-
-/// How many devices a computer already knows on its network, or why it can't tell.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "result", rename_all = "snake_case")]
-pub enum Known {
-    Counted {
-        /// Without this computer and the router.
-        devices: u64,
-        /// An address that looks like a router was among them.
-        router: bool,
-    },
-    /// The agent only sees its container network.
-    Container,
-    NoNetwork,
-    /// The system didn't hand out its list.
-    Unreadable,
-}
-
-/// Which devices are on a network, and what looks blocked. See [`presence`].
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct Presence {
-    /// Every other device that is certainly there.
-    pub devices: Vec<Device>,
-    /// Addresses that may be empty or blocked: the agent can't tell.
-    pub unknown: u64,
-    /// Those of them for which a router on the way said "no way" or "not allowed".
-    pub unreachable: u64,
-    /// The agent's computer is itself part of the scanned network.
-    pub on_link: bool,
-    /// Something in between seems to refuse for everyone, so refusals were ignored.
-    pub unreliable: bool,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Device {
-    pub host: String,
-    pub evidence: Evidence,
-    pub reach: Reach,
-    /// Ports that said "nothing listens here".
-    pub closed: Vec<u16>,
-    /// Ports where a firewall said "not allowed".
-    pub rejected: Vec<u16>,
-    /// Ports that said nothing at all.
-    pub silent: Vec<u16>,
-}
-
-/// How the agent knows that a device exists.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Evidence {
-    Open,
-    /// It refused a connection.
-    Refused,
-    /// The agent's computer knows its hardware address, but no port answered.
-    Neighbor,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -191,14 +100,6 @@ pub struct Service {
     /// Runs on the same computer as the agent.
     #[serde(default)]
     pub this_computer: bool,
-    #[serde(default)]
-    pub reach: Reach,
-    /// Management pages a Spring Boot server lists under `/actuator`.
-    #[serde(default)]
-    pub actuator: Vec<String>,
-    /// Programs that told their version.
-    #[serde(default)]
-    pub software: Vec<flaws::Software>,
 }
 
 impl Service {
@@ -219,20 +120,7 @@ impl Service {
             error: None,
             is_self: false,
             this_computer: false,
-            reach: Reach::Network,
-            actuator: vec![],
-            software: vec![],
         }
-    }
-
-    /// What the list of known flaws says about each program that told its version.
-    pub(crate) fn reports(&self, list: &flaws::FlawList) -> Vec<flaws::Report> {
-        let mut software = self.software.clone();
-        // An agent from before this was added sends only the header.
-        if let Some(h) = &self.server {
-            flaws::merge(&mut software, flaws::from_header(h));
-        }
-        software.iter().filter_map(|x| list.report(x)).collect()
     }
 }
 
@@ -298,8 +186,6 @@ pub struct Scan {
     pub total: u64,
     pub open: u64,
     pub services: Vec<Service>,
-    /// `None`: the scan is not that far, no network was scanned, or the agent is too old.
-    pub presence: Option<Presence>,
     #[serde(skip)]
     last_event: Option<Instant>,
 }
@@ -308,8 +194,6 @@ struct AgentNet {
     networks: Vec<NetInfo>,
     allowed: bool,
     computer: Option<Vec<String>>,
-    can_check: bool,
-    can_connect: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -322,17 +206,11 @@ struct DState {
     agents: HashMap<String, AgentNet>,
     scans: Vec<Scan>,
     seq: u64,
-    /// Who waits for an answer to a question, by (agent, request).
-    asking: HashMap<(String, String), oneshot::Sender<AgentEvent>>,
-    flaws: Arc<flaws::FlawList>,
 }
 
 pub struct Discovery {
     st: Mutex<DState>,
     file: Option<PathBuf>,
-    /// A list of known flaws fetched after this version was built.
-    flaws_file: Option<PathBuf>,
-    fetching: tokio::sync::Mutex<()>,
 }
 
 impl Discovery {
@@ -343,27 +221,14 @@ impl Discovery {
             .and_then(|f| std::fs::read(f).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let flaws_file = data_dir.map(|d| d.join("known-flaws.json"));
-        let mut list = flaws::FlawList::built_in();
-        let fetched = flaws_file
-            .as_ref()
-            .and_then(|f| std::fs::read(f).ok())
-            .and_then(|b| flaws::FlawList::parse(&b));
-        if let Some(f) = fetched.filter(|f| f.date > list.date) {
-            list = f;
-        }
         Self {
             st: Mutex::new(DState {
                 enabled: saved.enabled,
                 agents: HashMap::new(),
                 scans: vec![],
                 seq: 0,
-                asking: HashMap::new(),
-                flaws: Arc::new(list),
             }),
             file,
-            flaws_file,
-            fetching: Default::default(),
         }
     }
 
@@ -382,45 +247,6 @@ impl Discovery {
             }
         }
         st
-    }
-
-    /// Whether an agent can check the security of a server, and agreed to.
-    pub(crate) fn can_check(&self, agent_id: &str) -> bool {
-        let st = self.lock();
-        st.agents
-            .get(agent_id)
-            .is_some_and(|n| n.allowed && n.can_check)
-    }
-
-    /// Whether an agent is new enough to check a connection. That is no scan: it is one
-    /// address that a person named, as in a load test.
-    pub(crate) fn can_connect(&self, agent_id: &str) -> bool {
-        self.lock()
-            .agents
-            .get(agent_id)
-            .is_some_and(|n| n.can_connect)
-    }
-
-    /// Whether `localhost` on this agent is the computer it runs on, not a container.
-    pub(crate) fn localhost_is_computer(&self, agent_id: &str) -> bool {
-        self.computer_of(agent_id)
-            .iter()
-            .any(|a| net::is_loopback(a))
-    }
-
-    /// Whether the agent reaches the computer it runs on, from a container too.
-    pub(crate) fn reaches_computer(&self, agent_id: &str) -> bool {
-        !self.computer_of(agent_id).is_empty()
-    }
-
-    fn computer_of(&self, agent_id: &str) -> Vec<String> {
-        let st = self.lock();
-        let n = st.agents.get(agent_id);
-        n.and_then(|n| n.computer.clone()).unwrap_or_default()
-    }
-
-    pub(crate) fn flaws(&self) -> Arc<flaws::FlawList> {
-        self.lock().flaws.clone()
     }
 
     pub fn enabled(&self) -> bool {
@@ -452,8 +278,6 @@ impl Discovery {
                 networks,
                 allowed,
                 computer,
-                can_check,
-                can_connect,
             } => {
                 st.agents.insert(
                     agent_id.to_string(),
@@ -461,8 +285,6 @@ impl Discovery {
                         networks,
                         allowed,
                         computer,
-                        can_check,
-                        can_connect,
                     },
                 );
             }
@@ -491,20 +313,6 @@ impl Discovery {
                         (ip(&a.host), a.port).cmp(&(ip(&b.host), b.port))
                     });
                     s.last_event = Some(Instant::now());
-                }
-            }
-            AgentEvent::Presence { scan_id, presence } => {
-                if let Some(i) = scan(&mut st, &scan_id) {
-                    let s = &mut st.scans[i];
-                    s.presence = Some(presence);
-                    s.last_event = Some(Instant::now());
-                }
-            }
-            AgentEvent::Neighbors { ref request_id, .. }
-            | AgentEvent::PublicAddress { ref request_id, .. } => {
-                let key = (agent_id.to_string(), request_id.clone());
-                if let Some(tx) = st.asking.remove(&key) {
-                    let _ = tx.send(ev);
                 }
             }
             AgentEvent::Done {
@@ -670,7 +478,7 @@ pub async fn plan(app: &Arc<App>, i: &ScanInput) -> Result<Plan, String> {
             )
         }
         (Scope::Computer, _) if computer.is_empty() => {
-            return Err("The agent runs in a container and can't reach the computer it runs on. Start it with docker compose from this version, or run sgrinder without Docker".into())
+            return Err("The agent runs in a container and can't reach the computer it runs on. Run sgrinder without Docker".into())
         }
         (Scope::Computer, _) => None,
         (Scope::Network, Some(c)) => Some(check_scan_range(c)?),
@@ -728,7 +536,6 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
             total: p.hosts * p.ports.len() as u64,
             open: 0,
             services: vec![],
-            presence: None,
             last_event: Some(Instant::now()),
         };
         st.scans.insert(0, scan.clone());
@@ -755,7 +562,7 @@ pub async fn start(app: &Arc<App>, i: &ScanInput) -> Result<Scan, String> {
 }
 
 /// A scan with a suggestion for every service.
-fn scan_view(s: &Scan, list: &flaws::FlawList) -> Value {
+fn scan_view(s: &Scan) -> Value {
     let mut v = json!(s);
     v["services"] = json!(s
         .services
@@ -763,9 +570,6 @@ fn scan_view(s: &Scan, list: &flaws::FlawList) -> Value {
         .map(|svc| {
             let mut x = json!(svc);
             x["recommendation"] = json!(recommend::recommend(svc));
-            let reports = svc.reports(list);
-            x["hints"] = json!(hints::hints(svc, &reports));
-            x["flaws"] = json!(reports);
             x
         })
         .collect::<Vec<_>>());
@@ -785,7 +589,6 @@ pub fn latest_for_tool(app: &App) -> Value {
             "progress": format!("{} {}/{}", s.phase, s.done, s.total),
             "services": s.services.iter().map(|svc| {
                 let r = recommend::recommend(svc);
-                let reports = svc.reports(&st.flaws);
                 json!({
                     "base_url": svc.base_url, "host": svc.host, "port": svc.port, "is_agent_itself": svc.is_self,
                     "status_of_root": svc.status, "title": svc.title, "server": svc.server, "error": svc.error,
@@ -794,18 +597,10 @@ pub fn latest_for_tool(app: &App) -> Value {
                         "source": d.source, "title": d.title, "total_endpoints": d.total_endpoints,
                         "endpoints": d.endpoints.iter().take(30).map(|e| format!("{} {}{}", e.method, e.path, if e.needs_input { " (needs input)" } else { "" })).collect::<Vec<_>>(),
                     })),
-                    "runs_on_agents_computer": svc.this_computer, "reach": svc.reach,
-                    "security_hints": hints::hints(svc, &reports).iter().map(|h| json!({ "level": h.level, "about": h.about(), "detail": h.detail })).collect::<Vec<_>>(),
-                    "known_flaws": reports.iter().map(|r| json!({
-                        "program": r.name, "version": r.version, "distribution": r.distro, "total": r.total,
-                        "used_in_real_attacks": r.exploited, "worst": r.worst, "fixed_in_version": r.fixed_in,
-                        "examples": r.flaws.iter().take(5).collect::<Vec<_>>(),
-                    })).collect::<Vec<_>>(),
+                    "runs_on_agents_computer": svc.this_computer,
                     "kind": r.kind, "reason": r.reason, "suggested_script_path": r.script_path, "suggested_script": r.script,
                 })
             }).collect::<Vec<_>>(),
-            "presence": s.presence,
-            "known_flaws_list_from": st.flaws.date,
         }
     })
 }
@@ -817,9 +612,6 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/discovery", get(overview))
         .route("/api/discovery/settings", put(put_settings))
         .route("/api/discovery/plan", post(post_plan))
-        .route("/api/discovery/neighbors", post(count_neighbors))
-        .route("/api/discovery/public-address", post(public_address))
-        .route("/api/discovery/flaws/update", post(update_flaws))
         .route("/api/discovery/scans", post(post_scan))
         .route("/api/discovery/scans/{id}", get(get_scan))
         .route("/api/discovery/scans/{id}/cancel", post(cancel_scan))
@@ -837,7 +629,6 @@ async fn overview(State(app): State<Arc<App>>) -> Json<Value> {
         "persisted": app.discovery.file.is_some(),
         "default_ports": scan::DEFAULT_PORTS,
         "rate": scan::DEFAULT_RATE,
-        "flaws_date": st.flaws.date,
         "agents": agents.iter().filter(|a| a.state != AgentState::Offline).map(|a| agent_view(a, st.agents.get(&a.id))).collect::<Vec<_>>(),
         "scans": st.scans.iter().map(|s| json!({
             "id": s.id, "agent_id": s.agent_id, "cidr": s.cidr, "this_computer": s.this_computer, "status": s.status,
@@ -857,132 +648,6 @@ async fn put_settings(State(app): State<Arc<App>>, Json(b): Json<SettingsBody>) 
         Ok(()) => Json(json!({ "enabled": b.enabled })).into_response(),
         Err(e) => bad(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
-}
-
-#[derive(Deserialize)]
-struct AskBody {
-    agent_id: String,
-}
-
-/// Asks one agent a question and waits for its answer. `None`: it didn't answer in time.
-/// Nothing about the answer is kept.
-async fn ask(
-    app: &App,
-    agent_id: String,
-    question: impl FnOnce(String) -> ToAgent,
-) -> Result<Option<AgentEvent>, String> {
-    let (tx, rx) = oneshot::channel();
-    let key = {
-        let mut st = app.discovery.lock();
-        if !st.enabled {
-            return Err("Nearby server scan is off. Turn it on first under [Find nearby servers] on the Agents page".into());
-        }
-        match st.agents.get(&agent_id) {
-            None => return Err(format!("No such agent: {agent_id}")),
-            Some(n) if !n.allowed => {
-                return Err("This agent was started with --no-discovery and refuses scans".into())
-            }
-            Some(_) => {}
-        }
-        st.seq += 1;
-        let key = (agent_id, format!("ask-{}", st.seq));
-        st.asking.insert(key.clone(), tx);
-        key
-    };
-    let answer = if app.send_to_agent(&key.0, question(key.1.clone())) {
-        let answer = tokio::time::timeout(Duration::from_secs(8), rx).await;
-        answer.ok().and_then(Result::ok)
-    } else {
-        None
-    };
-    app.discovery.lock().asking.remove(&key);
-    Ok(answer)
-}
-
-/// How many devices an agent's computer already knows. Sends nothing to the network, so it
-/// needs no confirmation.
-async fn count_neighbors(State(app): State<Arc<App>>, Json(b): Json<AskBody>) -> Response {
-    let question = |request_id| ToAgent::CountNeighbors { request_id };
-    match ask(&app, b.agent_id, question).await {
-        Err(e) => bad(StatusCode::BAD_REQUEST, e),
-        Ok(Some(AgentEvent::Neighbors { known, .. })) => Json(known).into_response(),
-        Ok(_) => bad(
-            StatusCode::BAD_GATEWAY,
-            "The agent didn't respond. It may be disconnected, or an older version that can't count",
-        ),
-    }
-}
-
-/// The address an agent's network shows to the internet. The agent asks an outside service,
-/// so this only runs when a person presses the button that names it. Not logged or stored.
-async fn public_address(State(app): State<Arc<App>>, Json(b): Json<AskBody>) -> Response {
-    let question = |request_id| ToAgent::PublicAddress { request_id };
-    match ask(&app, b.agent_id, question).await {
-        Err(e) => bad(StatusCode::BAD_REQUEST, e),
-        Ok(Some(AgentEvent::PublicAddress {
-            address: Some(a), ..
-        })) => Json(json!({ "address": a })).into_response(),
-        Ok(_) => bad(
-            StatusCode::BAD_GATEWAY,
-            "Couldn't find out the public IP. This network may block checkip.amazonaws.com, or the agent is an older version",
-        ),
-    }
-}
-
-/// Fetches the public list of known flaws. The request is the same for everyone and says
-/// nothing about the servers found.
-async fn update_flaws(State(app): State<Arc<App>>) -> Response {
-    let d = &app.discovery;
-    let Ok(_one_at_a_time) = d.fetching.try_lock() else {
-        return bad(StatusCode::CONFLICT, "The list is already being downloaded");
-    };
-    match fetch_flaws().await {
-        Ok(list) => {
-            let mut st = d.lock();
-            if list.date >= st.flaws.date {
-                if let Some(f) = &d.flaws_file {
-                    let saved = serde_json::to_vec(&list)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| std::fs::write(f, b).map_err(|e| e.to_string()));
-                    if let Err(e) = saved {
-                        eprintln!("couldn't save the list of known flaws: {e}");
-                    }
-                }
-                st.flaws = Arc::new(list);
-            }
-            Json(json!({ "flaws_date": st.flaws.date })).into_response()
-        }
-        Err(e) => {
-            eprintln!("list of known flaws: {e}");
-            bad(
-                StatusCode::BAD_GATEWAY,
-                "Couldn't download the list. This computer may have no internet access",
-            )
-        }
-    }
-}
-
-async fn fetch_flaws() -> Result<flaws::FlawList, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut r = client
-        .get(flaws::SOURCE)
-        .send()
-        .await
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| e.to_string())?;
-    let mut bytes = vec![];
-    while let Some(chunk) = r.chunk().await.map_err(|e| e.to_string())? {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() > flaws::MAX_DOWNLOAD {
-            return Err("the file is too large".into());
-        }
-    }
-    tokio::task::spawn_blocking(move || flaws::FlawList::from_osv_zip(&bytes))
-        .await
-        .map_err(|e| e.to_string())?
 }
 
 async fn post_plan(State(app): State<Arc<App>>, Json(i): Json<ScanInput>) -> Response {
@@ -1023,7 +688,7 @@ async fn post_scan(State(app): State<Arc<App>>, Json(b): Json<StartBody>) -> Res
         ports: b.input.ports,
     };
     match start(&app, &i).await {
-        Ok(s) => Json(scan_view(&s, &app.discovery.lock().flaws)).into_response(),
+        Ok(s) => Json(scan_view(&s)).into_response(),
         Err(e) => bad(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -1031,7 +696,7 @@ async fn post_scan(State(app): State<Arc<App>>, Json(b): Json<StartBody>) -> Res
 async fn get_scan(State(app): State<Arc<App>>, Path(id): Path<String>) -> Response {
     let st = app.discovery.lock();
     match st.scans.iter().find(|s| s.id == id) {
-        Some(s) => Json(scan_view(s, &st.flaws)).into_response(),
+        Some(s) => Json(scan_view(s)).into_response(),
         None => bad(StatusCode::NOT_FOUND, "No such scan"),
     }
 }
@@ -1118,15 +783,6 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
 
-        let count = |id: &str| {
-            count_neighbors(
-                State(app.clone()),
-                Json(AskBody {
-                    agent_id: id.into(),
-                }),
-            )
-        };
-        assert_eq!(count("a1").await.status(), StatusCode::BAD_REQUEST);
         let input = ScanInput {
             scope: Some(Scope::Network),
             agent_id: Some("a1".into()),
@@ -1135,30 +791,6 @@ mod tests {
         };
         assert!(start(&app, &input).await.unwrap_err().contains("is off"));
         app.discovery.set_enabled(true).unwrap();
-        assert_eq!(count("a1").await.status(), StatusCode::OK);
-        assert_eq!(count("nobody").await.status(), StatusCode::BAD_REQUEST);
-        assert!(app.discovery.lock().asking.is_empty());
-        // Answers of an agent reach only the question they belong to.
-        let (tx, mut rx) = oneshot::channel();
-        let key = ("a1".to_string(), "ask-x".to_string());
-        app.discovery.lock().asking.insert(key, tx);
-        let says = |agent: &str| {
-            let event = AgentEvent::PublicAddress {
-                request_id: "ask-x".into(),
-                address: Some("203.0.113.7".parse().unwrap()),
-            };
-            app.discovery.on_event(agent, event);
-        };
-        says("a2");
-        assert!(rx.try_recv().is_err());
-        says("a1");
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(AgentEvent::PublicAddress {
-                address: Some(_),
-                ..
-            })
-        ));
         let scan = start(&app, &input).await.unwrap();
         let mut done = None;
         for _ in 0..200 {
@@ -1173,11 +805,7 @@ mod tests {
         assert_eq!(s.id, scan.id);
         assert_eq!(s.status, ScanStatus::Done, "{:?}", s.error);
         assert_eq!(s.services.len(), 1);
-        assert_eq!(
-            s.presence.as_ref().map(|p| (p.devices.len(), p.unknown)),
-            Some((0, 0))
-        );
-        let v = scan_view(&s, &flaws::FlawList::built_in());
+        let v = scan_view(&s);
         let rec = &v["services"][0]["recommendation"];
         assert_eq!(rec["kind"], "API server (OpenAPI)");
         assert_eq!(rec["endpoints"], json!(["/books", "/health"]));

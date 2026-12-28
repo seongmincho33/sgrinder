@@ -116,8 +116,6 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
             networks: vantage.networks.clone(),
             allowed: cfg.allow_discovery,
             computer: Some(vantage.computer.iter().map(|a| a.to_string()).collect()),
-            can_check: cfg.allow_discovery,
-            can_connect: true,
         },
     })?;
 
@@ -158,8 +156,6 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
 
     let mut running: Option<Running> = None;
     let mut scanning: Option<(String, CancelToken)> = None;
-    let mut checking: Option<(String, CancelToken)> = None;
-    let mut connecting: Option<(String, CancelToken)> = None;
     let mut shutdown = false;
     let mut pinged = false;
     loop {
@@ -223,10 +219,6 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                         });
                         continue;
                     }
-                }
-                // A check would add its own requests to the measurement.
-                for (_, c) in checking.take().into_iter().chain(connecting.take()) {
-                    c.cancel();
                 }
                 let cancel = CancelToken::new();
                 running = Some(Running {
@@ -329,112 +321,9 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
                     cancel.cancel();
                 });
             }
-            ToAgent::CountNeighbors { request_id } => {
-                if !cfg.allow_discovery {
-                    continue;
-                }
-                let (tx, from) = (out_tx.clone(), vantage.clone());
-                tokio::spawn(async move {
-                    let known = crate::discovery::presence::count_known(&from).await;
-                    let _ = tx.send(ToController::Discovery {
-                        event: AgentEvent::Neighbors { request_id, known },
-                    });
-                });
-            }
-            ToAgent::PublicAddress { request_id } => {
-                if !cfg.allow_discovery {
-                    continue;
-                }
-                let tx = out_tx.clone();
-                tokio::spawn(async move {
-                    let address = crate::discovery::net::public_address().await;
-                    let _ = tx.send(ToController::Discovery {
-                        event: AgentEvent::PublicAddress {
-                            request_id,
-                            address,
-                        },
-                    });
-                });
-            }
             ToAgent::CancelDiscover { scan_id } => {
                 if let Some((id, c)) = &scanning {
                     if *id == scan_id {
-                        c.cancel();
-                    }
-                }
-            }
-            ToAgent::CheckSecurity { request } => {
-                let check_id = request.check_id.clone();
-                let refuse = if !cfg.allow_discovery {
-                    Some("This agent was started with --no-discovery and refuses scans")
-                } else if running.as_ref().is_some_and(|r| !r.cancel.is_cancelled()) {
-                    Some("A security check doesn't run during a load test")
-                } else {
-                    None
-                };
-                if let Some(why) = refuse {
-                    let _ = out_tx.send(ToController::Security {
-                        check_id,
-                        result: Err(why.into()),
-                    });
-                    continue;
-                }
-                let cancel = CancelToken::new();
-                if let Some((_, old)) = checking.replace((check_id.clone(), cancel.clone())) {
-                    old.cancel();
-                }
-                let (tx, from) = (out_tx.clone(), vantage.clone());
-                tokio::spawn(async move {
-                    tokio::select! {
-                        // Dropping the check ends its connections at once.
-                        _ = cancel.cancelled() => {}
-                        result = crate::security::look::run(request, from) => {
-                            let result = result.map(Box::new);
-                            let _ = tx.send(ToController::Security { check_id, result });
-                        }
-                    }
-                });
-            }
-            ToAgent::CancelSecurity { check_id } => {
-                if let Some((id, c)) = &checking {
-                    if *id == check_id {
-                        c.cancel();
-                    }
-                }
-            }
-            ToAgent::CheckConnection { request } => {
-                use crate::connection::{look, Event};
-                let check_id = request.check_id.clone();
-                let tx = out_tx.clone();
-                let send = move |event| {
-                    let check_id = check_id.clone();
-                    let _ = tx.send(ToController::Connection { check_id, event });
-                };
-                if running.as_ref().is_some_and(|r| !r.cancel.is_cancelled()) {
-                    let error = "A connection check doesn't run during a load test";
-                    send(Event::Done {
-                        error: Some(error.into()),
-                    });
-                    continue;
-                }
-                let cancel = CancelToken::new();
-                if let Some((_, old)) =
-                    connecting.replace((request.check_id.clone(), cancel.clone()))
-                {
-                    old.cancel();
-                }
-                let from = vantage.clone();
-                tokio::spawn(async move {
-                    tokio::select! {
-                        // Dropping the check ends its connections at once.
-                        _ = cancel.cancelled() => {}
-                        _ = look::run(request, from, send) => {}
-                    }
-                });
-            }
-            ToAgent::CancelConnection { check_id } => {
-                if let Some((id, c)) = &connecting {
-                    if *id == check_id {
                         c.cancel();
                     }
                 }
@@ -449,7 +338,7 @@ async fn session(url: &str, cfg: &AgentConfig, instance: &str) -> Result<bool> {
     if let Some(r) = running {
         r.cancel.cancel();
     }
-    for (_, c) in scanning.into_iter().chain(checking).chain(connecting) {
+    if let Some((_, c)) = scanning {
         c.cancel();
     }
     reporter.abort();

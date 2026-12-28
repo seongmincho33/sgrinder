@@ -423,7 +423,7 @@ A [[discovery|varredura de servidores próximos]] só cobre faixas privadas (10.
   discovery: {
     title: 'Varredura de servidores próximos',
     summary: 'Um agente encontra servidores HTTP na mesma rede privada e sugere destinos e scripts',
-    body: `Um [[agent|agente]] sonda devagar as portas web (80, 443, 8080 etc.) e algumas de bancos de dados da sua própria [[cidr|faixa]] de rede, cerca de 50 por segundo, e lê a página inicial, o health check (/health etc.) e o [[openapi|documento OpenAPI]] dos servidores que respondem. Não usa APIs de nuvem, então funciona do mesmo jeito na AWS, GCP, NCP ou em qualquer lugar.
+    body: `Um [[agent|agente]] sonda devagar as portas web (80, 443, 8080 etc.) da sua própria [[cidr|faixa]] de rede, cerca de 50 por segundo, e lê a página inicial, o health check (/health etc.) e o [[openapi|documento OpenAPI]] dos servidores que respondem. Não usa APIs de nuvem, então funciona do mesmo jeito na AWS, GCP, NCP ou em qualquer lugar.
 
 Ferramentas de segurança podem ver a sondagem de portas como um ataque, por isso ela vem desativada e, mesmo ativada, pede confirmação da faixa a cada varredura. Teste somente servidores em que você tem permissão para aplicar carga, mesmo que a varredura os tenha encontrado.`,
   },

@@ -32,8 +32,6 @@ export interface DiscoveryOverview {
   persisted: boolean
   default_ports: number[]
   rate: number
-  /** Newest entry of the list of known flaws, YYYY-MM-DD */
-  flaws_date: string
   agents: DiscoveryAgent[]
   scans: {
     id: string
@@ -70,55 +68,6 @@ export interface Recommendation {
   script_path: string
 }
 
-export type HintId =
-  | 'docker_api_open'
-  | 'telnet_open'
-  | 'db_open'
-  | 'search_open'
-  | 'actuator_open'
-  | 'directory_listing'
-  | 'api_docs_visible'
-  | 'version_visible'
-  | 'old_version'
-  // Only from the security check of a tested server
-  | 'remote_open'
-  | 'admin_open'
-  | 'plain_http'
-  | 'cert_expired'
-  | 'cert_expiring'
-  | 'cert_name'
-  | 'cert_untrusted'
-  | 'old_tls'
-  | 'missing_headers'
-  | 'cookie_flags'
-
-/** Something worth checking that a scan or a security check saw. Never proof of a hole. */
-export interface SecurityHint {
-  id: HintId
-  level: 'check' | 'note'
-  detail: string | null
-}
-
-export type FlawSeverity = 'critical' | 'high' | 'medium' | 'low'
-
-/** What the list of known flaws says about one program that told its version */
-export interface FlawReport {
-  name: string
-  version: string
-  /** Linux distribution it was packaged by: may be patched without a new number */
-  distro: string | null
-  total: number
-  /** How many of them were used in real attacks */
-  exploited: number
-  worst: FlawSeverity | null
-  fixed_in: string | null
-  /** The most serious ones first, not always all */
-  flaws: { id: string; severity: FlawSeverity; summary: string; exploited: boolean; fixed: string | null }[]
-}
-
-/** Devices the agent's computer already knows, or why it can't tell */
-export type KnownNeighbors = { result: 'counted'; devices: number; router: boolean } | { result: 'container' | 'no_network' | 'unreadable' }
-
 export interface DiscoveredService {
   host: string
   port: number
@@ -142,38 +91,7 @@ export interface DiscoveredService {
   is_self: boolean
   /** Runs on the same computer as the agent */
   this_computer: boolean
-  /** Who can reach it, as far as the agent can tell */
-  reach: 'network' | 'local_only' | 'docker_host' | 'docker'
-  hints: SecurityHint[]
-  /** Empty: no program told a version that the list covers */
-  flaws: FlawReport[]
   recommendation: Recommendation
-}
-
-/** Another device that is certainly there, and how each checked port without a server answered */
-export interface NearbyDevice {
-  host: string
-  /** open: a port was open. refused: it refused a connection. neighbor: seen on the network, but no port answered */
-  evidence: 'open' | 'refused' | 'neighbor'
-  reach: DiscoveredService['reach']
-  /** Nothing listens here */
-  closed: number[]
-  /** A firewall said "not allowed" */
-  rejected: number[]
-  /** No answer at all */
-  silent: number[]
-}
-
-export interface NetworkPresence {
-  devices: NearbyDevice[]
-  /** Addresses that may be empty, off or blocked */
-  unknown: number
-  /** Those of them that a router on the way turned down */
-  unreachable: number
-  /** The agent's computer is part of the scanned network */
-  on_link: boolean
-  /** Something in between refuses for nearly everyone, so refusals were ignored */
-  unreliable: boolean
 }
 
 export interface Scan {
@@ -193,8 +111,6 @@ export interface Scan {
   total: number
   open: number
   services: DiscoveredService[]
-  /** null: not that far yet, no network was scanned, or an older agent */
-  presence: NetworkPresence | null
 }
 
 export interface ScanInput {
@@ -207,9 +123,6 @@ export interface ScanInput {
 export const discoveryApi = {
   overview: () => requestJson<DiscoveryOverview>('GET', '/api/discovery'),
   setEnabled: (enabled: boolean) => requestJson<{ enabled: boolean }>('PUT', '/api/discovery/settings', { enabled }),
-  countNeighbors: (agent_id: string) => requestJson<KnownNeighbors>('POST', '/api/discovery/neighbors', { agent_id }),
-  publicAddress: (agent_id: string) => requestJson<{ address: string }>('POST', '/api/discovery/public-address', { agent_id }),
-  updateFlaws: () => requestJson<{ flaws_date: string }>('POST', '/api/discovery/flaws/update'),
   plan: (i: ScanInput) => requestJson<ScanPlan>('POST', '/api/discovery/plan', i),
   start: (i: ScanInput) => requestJson<Scan>('POST', '/api/discovery/scans', { ...i, authorized: true }),
   get: (id: string) => requestJson<Scan>('GET', `/api/discovery/scans/${encodeURIComponent(id)}`),

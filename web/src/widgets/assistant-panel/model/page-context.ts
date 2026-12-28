@@ -40,7 +40,7 @@ export function pageInfo(pathname: string, search: string): PageInfo {
   if (m('/agents/discover'))
     return {
       context: { path, title: tx('common.findNearbyServers') },
-      suggestions: [tx('nearbyMap.askFind'), tx('nearbyMap.askMap'), tx('nearbyMap.askLayers')],
+      suggestions: [tx('nearbyDiscovery.askFind'), tx('nearbyDiscovery.askFound'), tx('nearbyDiscovery.askLayers')],
     }
   const agent = m('/agents/:id')
   if (agent)

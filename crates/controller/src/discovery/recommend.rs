@@ -207,9 +207,6 @@ mod tests {
             error: None,
             is_self: false,
             this_computer: false,
-            reach: Default::default(),
-            actuator: vec![],
-            software: vec![],
         }
     }
 

@@ -422,7 +422,7 @@ The [[discovery|nearby server scan]] only covers private ranges (10.x, 172.16–
   discovery: {
     title: 'Nearby server scan',
     summary: 'An agent finds HTTP servers on the same private network and suggests test targets and scripts',
-    body: `An [[agent|agent]] slowly probes web ports (80, 443, 8080 and so on) and a few database ports on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
+    body: `An [[agent|agent]] slowly probes web ports (80, 443, 8080 and so on) on its own network [[cidr|range]] at about 50 per second, and reads the home page, health check (/health and so on) and [[openapi|OpenAPI document]] of servers that answer. It doesn't use cloud APIs, so it works the same on AWS, GCP, NCP or anywhere else.
 
 Security tools may see port probes as an attack, so it is off by default, and even when on it asks you to confirm the range for each scan. Only test servers you have permission to load test, even if the scan found them.`,
   },

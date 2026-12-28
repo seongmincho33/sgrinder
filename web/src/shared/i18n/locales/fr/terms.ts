@@ -423,7 +423,7 @@ Le [[discovery|scan des serveurs proches]] ne couvre que les plages privées (10
   discovery: {
     title: 'Scan des serveurs proches',
     summary: 'Un agent trouve les serveurs HTTP du même réseau privé et suggère des cibles et des scripts',
-    body: `Un [[agent|agent]] sonde lentement les ports web (80, 443, 8080, etc.) et quelques ports de bases de données de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
+    body: `Un [[agent|agent]] sonde lentement les ports web (80, 443, 8080, etc.) de sa propre [[cidr|plage]] réseau, environ 50 par seconde, et lit la page d'accueil, le contrôle de santé (/health, etc.) et le [[openapi|document OpenAPI]] des serveurs qui répondent. Il n'utilise pas d'API cloud et fonctionne donc de la même façon sur AWS, GCP, NCP ou ailleurs.
 
 Des outils de sécurité peuvent voir le sondage de ports comme une attaque : il est donc désactivé par défaut et, même activé, vous demande de confirmer la plage à chaque scan. Ne testez que les serveurs que vous êtes autorisé à charger, même si le scan les a trouvés.`,
   },

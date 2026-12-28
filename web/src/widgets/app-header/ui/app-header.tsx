@@ -12,8 +12,6 @@ import './app-header.css'
 const PLACES = [
   { to: '/', label: tx('common.home'), match: (p: string) => p === '/' },
   { to: '/tests', label: tx('common.tests'), match: (p: string) => p.startsWith('/tests') && p !== '/tests/new' },
-  { to: '/security', label: tx('security.nav'), match: (p: string) => p.startsWith('/security') },
-  { to: '/connection', label: tx('conn.nav'), match: (p: string) => p.startsWith('/connection') },
   { to: '/scripts', label: tx('common.scripts'), match: (p: string) => p.startsWith('/scripts') },
   { to: '/agents', label: tx('common.agents'), match: (p: string) => p.startsWith('/agents') },
 ]

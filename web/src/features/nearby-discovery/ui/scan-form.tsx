@@ -1,13 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { discoveryApi, type DiscoveryAgent, type DiscoveryOverview, type ScanPlan, type ScanScope } from '@/shared/api'
-import { tr, tx } from '@/shared/i18n'
+import { tx } from '@/shared/i18n'
 import { Alert, Button, Card, Checkbox, Field, Labeled, Term } from '@/shared/ui'
-import { wholeNetwork } from '../model/map'
+import { inContainer, ownRange, wholeNetwork } from '../model/agents'
 import { checkCidr, parsePorts } from '../model/ports'
 import { useStartScan } from '../model/queries'
 import { scanLabel } from '../model/scan-label'
-import { ownRange, tasksOf, viewpointOf, type Task } from '../model/viewpoint'
 import { NetworkConfirm, type Permission } from './network-confirm'
 import { Refusing } from './refusing'
 
@@ -16,29 +15,22 @@ interface Props {
   /** Agents that can look around */
   able: DiscoveryAgent[]
   agent: DiscoveryAgent
-  task: Task
   onAgent(id: string): void
-  onTask(t: Task): void
-  counting: boolean
-  countError: string | null
-  onCount(): void
   onStarted(id: string): void
 }
 
-/** Choose where to look from and what to do there. A scan is confirmed first, counting sends nothing and starts at once */
-export function ScanForm({ overview, able, agent, task, onAgent, onTask, counting, countError, onCount, onStarted }: Props) {
-  const from = viewpointOf(agent)
-  const docker = from === 'docker'
+/** Choose what to scan. Nothing is sent before the person has seen the range and confirmed it */
+export function ScanForm({ overview, able, agent, onAgent, onStarted }: Props) {
+  const container = inContainer(agent)
   const [cidr, setCidr] = useState(() => ownRange(agent))
   const canSelf = !!agent.computer?.length
-  const tasks = tasksOf(agent)
-  const now = (!tasks.includes(task) || (task === 'computer' && !canSelf)) ? 'network' : task
+  const [task, setTask] = useState<ScanScope>('computer')
+  const scope = canSelf ? task : 'network'
   const [ports, setPorts] = useState(overview.default_ports.join(', '))
   const [plan, setPlan] = useState<ScanPlan | null>(null)
   const [authorized, setAuthorized] = useState(false)
   const [permission, setPermission] = useState<Permission | null>(null)
 
-  const scope: ScanScope = now === 'network' ? 'network' : 'computer'
   const cidrErr = scope === 'network' && cidr.trim() ? checkCidr(cidr) : null
   const whole = !cidrErr && wholeNetwork(cidr)
   const parsed = parsePorts(ports)
@@ -46,60 +38,39 @@ export function ScanForm({ overview, able, agent, task, onAgent, onTask, countin
   const input = { agent_id: agent.id, scope, cidr: scope === 'network' ? cidr.trim() : undefined, ports: parsed.ports }
   const check = useMutation({ mutationFn: discoveryApi.plan, onSuccess: (p) => { setPlan(p); setAuthorized(false); setPermission(null) } })
   const start = useStartScan()
-  const pickTask = (t: Task) => { onTask(t); setPlan(null) }
+  const pickTask = (t: ScanScope) => { setTask(t); setPlan(null) }
   const refusing = overview.agents.filter((a) => !able.includes(a))
-  const outside = able.some((a) => viewpointOf(a) === 'network')
   const TASKS = {
-    count: [tx('nearbyMap.doCount'), tx('nearbyMap.doCountHint')],
-    computer: [tx(docker ? 'nearbyMap.doDockerHost' : 'nearbyMap.doComputer'), tx(canSelf ? 'nearbyMap.doComputerHint' : 'nearbyMap.thisComputerUnavailable')],
-    network: docker ? [tx('nearbyMap.doDocker'), tx('nearbyMap.doDockerHint')] : [tx('nearbyMap.doNetwork'), tx('nearbyMap.doNetworkHint')],
+    computer: [tx('nearbyDiscovery.doComputer'), tx(canSelf ? 'nearbyDiscovery.doComputerHint' : 'nearbyDiscovery.thisComputerUnavailable')],
+    network: [tx('nearbyDiscovery.doNetwork'), tx('nearbyDiscovery.doNetworkHint')],
   }
 
   return (
-    <Card title={tx('nearbyMap.lookAround')} sub={tx('nearbyMap.noLoad')}>
+    <Card title={tx('nearbyDiscovery.lookAround')} sub={tx('nearbyDiscovery.noLoad')}>
       <div className="discovery__form">
-        <fieldset className="scopes">
-          <legend>{tx('nearbyMap.lookFrom')}</legend>
-          {(['network', 'docker'] as const).map((v) => {
-            const here = able.filter((a) => viewpointOf(a) === v)
-            if (!here.length && v === 'docker') return null
-            const a = v === from ? agent : here[0]
-            const range = a ? ownRange(a) : ''
-            return (
-              <label key={v} className="scopes__item">
-                <input type="radio" name="scan-from" data-ui={`nearby-from-${v}`} checked={from === v} disabled={!a} onChange={() => a && onAgent(a.id)} />
-                <strong>{v === 'docker' ? tx('nearbyMap.fromDocker') : a ? tx('nearbyMap.fromNetwork', { name: a.name }) : tx('nearbyMap.fromNetworkMissing')}</strong>
-                <span>
-                  {!a ? tr('nearbyMap.withoutDocker', { code: <code>sgrinder start</code> }) : tx(v === 'docker' ? 'nearbyMap.fromDockerHint' : 'nearbyMap.fromNetworkHint')}
-                  {range && <> <code>{range}</code></>}
-                </span>
-              </label>
-            )
-          })}
-        </fieldset>
-        {able.filter((a) => viewpointOf(a) === from).length > 1 && (
+        {able.length > 1 && (
           <Labeled label={tx('common.agent')}>
             <select className="input" value={agent.id} onChange={(e) => onAgent(e.target.value)}>
-              {able.filter((a) => viewpointOf(a) === from).map((a) => (
+              {able.map((a) => (
                 <option key={a.id} value={a.id}>{a.name} ({a.host}){a.state !== 'ready' ? tx('nearbyDiscovery.busy') : ''}</option>
               ))}
             </select>
           </Labeled>
         )}
         {refusing.length > 0 && <div className="discovery__hint"><Refusing agents={refusing} /></div>}
-        <fieldset className="scopes scopes--steps">
-          <legend>{tx('nearbyMap.whatToDo')}</legend>
-          {tasks.map((t) => (
+        <fieldset className="scopes">
+          <legend>{tx('nearbyDiscovery.whatToDo')}</legend>
+          {(['computer', 'network'] as const).map((t) => (
             <label key={t} className="scopes__item">
-              <input type="radio" name="scan-task" data-ui={`nearby-task-${t}`} checked={now === t} disabled={t === 'computer' && !canSelf} onChange={() => pickTask(t)} />
+              <input type="radio" name="scan-task" data-ui={`nearby-task-${t}`} checked={scope === t} disabled={t === 'computer' && !canSelf} onChange={() => pickTask(t)} />
               <strong>{TASKS[t][0]}</strong>
               <span>{TASKS[t][1]}</span>
             </label>
           ))}
         </fieldset>
-        {now === 'network' && (
+        {scope === 'network' && (
           <>
-            {docker && !outside && <Alert>{tx('nearbyDiscovery.theAgentRunsInsideA')}</Alert>}
+            {container && <Alert>{tx('nearbyDiscovery.theAgentRunsInsideA')}</Alert>}
             {agent.networks.length > 1 && (
               <div className="discovery__nets">
                 <span className="discovery__nets-label">{tx('nearbyDiscovery.agentNetworks')}</span>
@@ -129,43 +100,35 @@ export function ScanForm({ overview, able, agent, task, onAgent, onTask, countin
             />
             {whole && (
               <div className="discovery__nets">
-                <button type="button" className="chip discovery__net" onClick={() => { setCidr(whole); setPlan(null) }}>{tx('nearbyMap.useWholeNetwork', { cidr: whole })}</button>
+                <button type="button" className="chip discovery__net" onClick={() => { setCidr(whole); setPlan(null) }}>{tx('nearbyDiscovery.useWholeNetwork', { cidr: whole })}</button>
               </div>
             )}
-            {(docker ? !outside : !ownRange(agent)) && (
+            {(container || !ownRange(agent)) && (
               <details className="advanced">
-                <summary>{tx('nearbyMap.findMyAddress')}</summary>
+                <summary>{tx('nearbyDiscovery.findMyAddress')}</summary>
                 <ul className="settings-list">
-                  <li>{tx('nearbyMap.findOnMac')}</li>
-                  <li>{tx('nearbyMap.findOnWindows')}</li>
-                  <li>{tx('nearbyMap.findOnLinux')}</li>
-                  <li>{tx('nearbyMap.findThen')}</li>
+                  <li>{tx('nearbyDiscovery.findOnMac')}</li>
+                  <li>{tx('nearbyDiscovery.findOnWindows')}</li>
+                  <li>{tx('nearbyDiscovery.findOnLinux')}</li>
+                  <li>{tx('nearbyDiscovery.findThen')}</li>
                 </ul>
               </details>
             )}
           </>
         )}
-        {now !== 'count' && (
-          <details className="advanced" open={!!portsErr || undefined}>
-            <summary>{tx('nearbyDiscovery.ports')}</summary>
-            <Field
-              label={tx('nearbyDiscovery.ports')}
-              value={ports}
-              spellCheck={false}
-              onChange={(e) => { setPorts(e.target.value); setPlan(null) }}
-              error={portsErr ?? undefined}
-              hint={tx('nearbyDiscovery.separatedByCommasUpTo')}
-            />
-          </details>
-        )}
+        <details className="advanced" open={!!portsErr || undefined}>
+          <summary>{tx('nearbyDiscovery.ports')}</summary>
+          <Field
+            label={tx('nearbyDiscovery.ports')}
+            value={ports}
+            spellCheck={false}
+            onChange={(e) => { setPorts(e.target.value); setPlan(null) }}
+            error={portsErr ?? undefined}
+            hint={tx('nearbyDiscovery.separatedByCommasUpTo')}
+          />
+        </details>
       </div>
-      {now === 'count' && (
-        <div className="discovery__actions">
-          <Button variant="primary" data-ui="nearby-count-start" disabled={counting} onClick={onCount}>{tx('nearbyMap.quietButton')}</Button>
-        </div>
-      )}
-      {now === 'count' && countError && <Alert tone="critical">{countError}</Alert>}
-      {now !== 'count' && !plan && (
+      {!plan && (
         <div className="discovery__actions">
           <Button
             variant="primary"
@@ -174,7 +137,7 @@ export function ScanForm({ overview, able, agent, task, onAgent, onTask, countin
           >{tx('nearbyDiscovery.checkRange')}</Button>
         </div>
       )}
-      {now !== 'count' && check.error && !plan && <Alert tone="critical">{check.error.message}</Alert>}
+      {check.error && !plan && <Alert tone="critical">{check.error.message}</Alert>}
       {plan && (
         <div className="confirm-card discovery__confirm" role="group" aria-label={tx('nearbyDiscovery.confirmScan')}>
           <div className="confirm-card__head">
@@ -185,7 +148,7 @@ export function ScanForm({ overview, able, agent, task, onAgent, onTask, countin
             <div><dt>{tx('common.agent')}</dt><dd>{plan.agent_name}</dd></div>
             <div><dt>{tx('nearbyDiscovery.range2')}</dt><dd>{tx('nearbyDiscovery.addressesPorts', { hosts: plan.hosts, n: plan.ports.length, list: plan.ports.join(', ') })}</dd></div>
             <div><dt>{tx('nearbyDiscovery.speed')}</dt><dd>{tx('nearbyDiscovery.connectionAttemptsPerSecondPort', { rate: plan.rate, secs: plan.estimated_secs })}</dd></div>
-            <div><dt>{tx('nearbyDiscovery.whatIsSent')}</dt><dd>{tx('nearbyMap.whatIsSent')}</dd></div>
+            <div><dt>{tx('nearbyDiscovery.whatIsSent')}</dt><dd>{tx('nearbyDiscovery.sentDetails')}</dd></div>
           </dl>
           {plan.cidr ? (
             <NetworkConfirm
