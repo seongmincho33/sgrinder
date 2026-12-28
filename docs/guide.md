@@ -181,6 +181,23 @@ How to read the numbers:
 
 The tutorial sends its requests to a practice server inside the controller (`/api/practice/products`). Scripts read its address from `env.SGRINDER_PRACTICE_URL`, which each agent sets from the controller address it is connected to. It is for learning, not benchmarking: responses take 20 to 79 ms on purpose, and over 100 requests at once it answers 429.
 
+## Terminal UI
+
+`sgrinder tui` runs a test on this machine and shows it in the terminal. It needs no controller, agent or browser, so it also works over SSH.
+
+```bash
+sgrinder tui                                                  # choose from the .lua files here
+sgrinder tui login.lua -e BASE_URL=https://staging.example.com # start with this one
+```
+
+1. **Set up:** choose a script and change its settings. The values come from the script's `options`, and every `env.NAME` the script reads gets a field. The file itself is never changed. "Practice" runs against a small server that sgrinder starts on this machine.
+2. **Run:** requests per second, response times, failed requests and virtual users, updated every second. `s` stops the test.
+3. **Report:** summary and goals, a table by request, where the time went, and errors. `w` saves the same JSON as `sgrinder run --out`, `r` runs again.
+
+`l` switches between English and Korean, `?` opens the help and `q` quits. The first language comes from `LC_ALL`, `LC_MESSAGES` or `LANG`, or from `--lang en|ko`.
+
+Drawing happens once per second on a thread of its own, and the engine never waits for it. We measured about 0.4 ms of CPU time per second. Use `sgrinder run` in scripts and CI.
+
 ## Use it in CI
 
 `sgrinder run` ends with an exit code, so a pipeline can stop on a bad result.
@@ -298,5 +315,6 @@ crates/controller  controller (`serve`: web UI and API) and agent (`agent`)
   protocol.rs      messages between agents and the controller
   scripts.rs       script storage with revisions
 crates/cli         the `sgrinder` command
+  tui/             the terminal UI (`tui`); its texts are in tui/locales
 web                web UI (React, TypeScript)
 ```

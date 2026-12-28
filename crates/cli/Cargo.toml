@@ -19,3 +19,5 @@ serde_json.workspace = true
 mimalloc.workspace = true
 rlimit.workspace = true
 serde = { workspace = true, features = ["derive"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }
+unicode-width = "0.2"

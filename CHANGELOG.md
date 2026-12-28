@@ -6,6 +6,10 @@ Add new lines under "Unreleased", in one of these groups: Added, Changed, Fixed,
 
 ## Unreleased
 
+### Added
+
+- `sgrinder tui`: choose a script, change its settings, watch the test live and read the report on a screen in the terminal, in English or Korean. It runs on this machine without a controller or a browser, and has a practice test to try it with. See the [guide](docs/guide.md#terminal-ui).
+
 ### Removed
 
 - **Breaking:** Docker is no longer a way to install or run sgrinder. The Dockerfile, the compose files and new images on `ghcr.io` are gone; images up to 0.3.0 stay where they are. Docker's network cost about 10% of the maximum load, and several agents on one server could report wrong response times. [Install sgrinder directly](README.md#quick-start) instead. To keep your scripts and results, see [Moving from Docker](docs/guide.md#moving-from-docker).

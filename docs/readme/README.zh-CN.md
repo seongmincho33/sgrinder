@@ -87,6 +87,8 @@ sgrinder target                                  # terminal 1
 sgrinder run first.lua -u 200 -d 1m --ramp-up 10s # terminal 2
 ```
 
+想在终端里用界面操作？运行 `sgrinder tui`，可以选择脚本、实时查看数据并阅读报告。它自带练习测试，无需编写任何内容即可试用。
+
 如需从源代码构建，请准备 [Rust 工具链](https://rustup.rs)和 C 编译器，然后运行 `cargo build --release`。
 
 ## 编写测试
