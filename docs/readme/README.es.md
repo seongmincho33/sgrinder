@@ -6,9 +6,13 @@
 
 **Pruebas de carga HTTP distribuidas, con cifras fiables y en el hardware que ya tienes.**
 
-sgrinder es una herramienta de pruebas de carga escrita en Rust. Escribes las pruebas en Lua, las ejecutas con un solo binario o desde una interfaz web con varios agentes, y ves los resultados en directo. Está inspirada en [nGrinder](https://github.com/naver/ngrinder).
+sgrinder es una herramienta de pruebas de carga escrita en Rust. Escribes las pruebas en Lua, las ejecutas desde la línea de comandos, una interfaz de terminal (TUI) o una interfaz web con varios agentes, y ves los resultados en directo. Está inspirada en [nGrinder](https://github.com/naver/ngrinder).
 
 ![Informe de una prueba terminada en la interfaz web: todos los objetivos cumplidos, 2.595 peticiones por segundo de media, p95 de 74,2 ms](../images/report.png)
+
+¿Prefieres quedarte en la terminal? `sgrinder tui` no necesita navegador, así que también funciona por SSH:
+
+![Una prueba en curso en la interfaz de terminal: peticiones por segundo, tiempos de respuesta, peticiones fallidas y usuarios virtuales, en directo](../images/tui.png)
 
 ## Por qué sgrinder
 
@@ -123,6 +127,7 @@ Añade `--rate 500` para iniciar 500 iteraciones por segundo, por muy lento que 
 ## Qué incluye
 
 - **Interfaz web:** editor de scripts con revisiones, gráficos en directo, informes, ejecuciones programadas y comparación de ejecuciones en paralelo.
+- **Interfaz de terminal (TUI):** prepara una prueba, síguela en directo y lee el informe con `sgrinder tui`. La prueba se ejecuta en la máquina en la que estás, y la pantalla está en inglés o coreano. [Más en la guía (en inglés)](../guide.md#terminal-ui)
 - **Aprobado o fallido:** fija objetivos de tasa de errores y p95, y detén la prueba automáticamente si no se cumplen.
 - **Importación de scripts:** empieza desde una URL, un comando `curl` o un archivo HAR.
 - **Agentes sencillos:** los agentes solo abren conexiones salientes hacia el controlador, así que funcionan detrás de NAT y cortafuegos sin puertos abiertos.
@@ -130,7 +135,7 @@ Añade `--rate 500` para iniciar 500 iteraciones por segundo, por muy lento que 
 
 ## Estado del proyecto
 
-sgrinder es un proyecto joven (versión 0.1.0), así que pruébalo primero en un entorno de staging. Todavía no incluye:
+sgrinder es un proyecto joven, así que pruébalo primero en un entorno de staging. Todavía no incluye:
 
 - protocolos distintos de HTTP/1.1 (como HTTP/2, gRPC y WebSocket)
 - cuentas de usuario y permisos

@@ -6,9 +6,13 @@
 
 **Verteilte HTTP-Lasttests mit verlässlichen Zahlen, auf der Hardware, die Sie schon haben.**
 
-sgrinder ist ein in Rust geschriebenes Werkzeug für Lasttests. Sie schreiben Tests in Lua, starten sie mit einer einzigen Programmdatei oder über eine Weboberfläche mit mehreren Agenten und verfolgen die Ergebnisse live. Vorbild ist [nGrinder](https://github.com/naver/ngrinder).
+sgrinder ist ein in Rust geschriebenes Werkzeug für Lasttests. Sie schreiben Tests in Lua, starten sie über die Kommandozeile, eine Terminal-Oberfläche (TUI) oder eine Weboberfläche mit mehreren Agenten und verfolgen die Ergebnisse live. Vorbild ist [nGrinder](https://github.com/naver/ngrinder).
 
 ![Bericht eines abgeschlossenen Tests in der Weboberfläche: alle Ziele erreicht, im Schnitt 2.595 Anfragen pro Sekunde, p95 von 74,2 ms](../images/report.png)
+
+Sie bleiben lieber im Terminal? `sgrinder tui` braucht keinen Browser und funktioniert daher auch über SSH:
+
+![Ein laufender Test in der Terminal-Oberfläche: Anfragen pro Sekunde, Antwortzeiten, fehlgeschlagene Anfragen und virtuelle Nutzer, live aktualisiert](../images/tui.png)
 
 ## Warum sgrinder
 
@@ -123,6 +127,7 @@ Mit `--rate 500` starten pro Sekunde 500 Durchläufe, egal wie langsam der Serve
 ## Was Sie bekommen
 
 - **Weboberfläche:** Skripteditor mit Revisionen, Live-Diagramme, Berichte, geplante Läufe und der direkte Vergleich mehrerer Läufe.
+- **Terminal-Oberfläche (TUI):** Mit `sgrinder tui` richten Sie einen Test ein, verfolgen ihn live und lesen den Bericht. Der Test läuft auf dem Rechner, an dem Sie arbeiten, und die Oberfläche gibt es auf Englisch und Koreanisch. [Mehr im Handbuch (Englisch)](../guide.md#terminal-ui)
 - **Bestanden oder nicht:** Legen Sie Ziele für Fehlerrate und p95 fest und stoppen Sie einen Test automatisch, wenn er sie verfehlt.
 - **Skripte importieren:** Beginnen Sie mit einer URL, einem `curl`-Befehl oder einer HAR-Datei.
 - **Einfache Agenten:** Agenten bauen nur ausgehende Verbindungen zum Controller auf. Sie funktionieren daher hinter NAT und Firewalls ohne offene Ports.
@@ -130,7 +135,7 @@ Mit `--rate 500` starten pro Sekunde 500 Durchläufe, egal wie langsam der Serve
 
 ## Stand des Projekts
 
-sgrinder ist noch jung (Version 0.1.0). Probieren Sie es zuerst auf einem Staging-System aus. Noch nicht verfügbar sind:
+sgrinder ist noch jung. Probieren Sie es zuerst auf einem Staging-System aus. Noch nicht verfügbar sind:
 
 - andere Protokolle als HTTP/1.1 (etwa HTTP/2, gRPC und WebSocket)
 - Benutzerkonten und Berechtigungen
