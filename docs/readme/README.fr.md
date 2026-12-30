@@ -6,9 +6,13 @@
 
 **Des tests de charge HTTP distribués, avec des chiffres fiables, sur le matériel que vous avez déjà.**
 
-sgrinder est un outil de test de charge écrit en Rust. Vous écrivez vos tests en Lua, vous les lancez avec un seul binaire ou depuis une interface web avec plusieurs agents, et vous suivez les résultats en direct. Il s'inspire de [nGrinder](https://github.com/naver/ngrinder).
+sgrinder est un outil de test de charge écrit en Rust. Vous écrivez vos tests en Lua, vous les lancez depuis la ligne de commande, une interface en terminal (TUI) ou une interface web avec plusieurs agents, et vous suivez les résultats en direct. Il s'inspire de [nGrinder](https://github.com/naver/ngrinder).
 
 ![Rapport d'un test terminé dans l'interface web : tous les objectifs atteints, 2 595 requêtes par seconde en moyenne, p95 de 74,2 ms](../images/report.png)
+
+Vous préférez rester dans le terminal ? `sgrinder tui` n'a pas besoin de navigateur et fonctionne donc aussi via SSH :
+
+![Un test en cours dans l'interface en terminal : requêtes par seconde, temps de réponse, requêtes en échec et utilisateurs virtuels, en direct](../images/tui.png)
 
 ## Pourquoi sgrinder
 
@@ -123,6 +127,7 @@ Ajoutez `--rate 500` pour démarrer 500 itérations par seconde, même si le ser
 ## Fonctionnalités
 
 - **Interface web :** éditeur de scripts avec révisions, graphiques en direct, rapports, exécutions planifiées et comparaison d'exécutions côte à côte.
+- **Interface en terminal (TUI) :** préparez un test, suivez-le en direct et lisez le rapport avec `sgrinder tui`. Le test s'exécute sur la machine où vous êtes, et l'écran est en anglais ou en coréen. [En savoir plus (en anglais)](../guide.md#terminal-ui)
 - **Réussite ou échec :** fixez des objectifs de taux d'erreur et de p95, et arrêtez automatiquement le test s'ils ne sont pas tenus.
 - **Import de scripts :** partez d'une URL, d'une commande `curl` ou d'un fichier HAR.
 - **Agents simples :** les agents n'ouvrent que des connexions sortantes vers le contrôleur. Ils fonctionnent donc derrière un NAT ou un pare-feu, sans port ouvert.
@@ -130,7 +135,7 @@ Ajoutez `--rate 500` pour démarrer 500 itérations par seconde, même si le ser
 
 ## État du projet
 
-sgrinder est un projet jeune (version 0.1.0) : essayez-le d'abord sur un environnement de préproduction. Ne sont pas encore disponibles :
+sgrinder est un projet jeune : essayez-le d'abord sur un environnement de préproduction. Ne sont pas encore disponibles :
 
 - les protocoles autres que HTTP/1.1 (comme HTTP/2, gRPC et WebSocket)
 - les comptes utilisateur et les droits d'accès

@@ -6,9 +6,13 @@
 
 **Distributed HTTP load testing with numbers you can trust, on hardware you already have.**
 
-sgrinder is an open source load testing tool written in Rust. You write tests in Lua, run them from one binary or from a web UI with many agents, and read the results live. It is inspired by [nGrinder](https://github.com/naver/ngrinder).
+sgrinder is an open source load testing tool written in Rust. You write tests in Lua and run them from the command line, a terminal UI (TUI), or a web UI with many agents. Results appear live. It is inspired by [nGrinder](https://github.com/naver/ngrinder).
 
 ![Report of a finished test in the web UI: all goals met, 2,595 requests per second on average, p95 of 74.2 ms](docs/images/report.png)
+
+Prefer to stay in the terminal? `sgrinder tui` needs no browser, so it also works over SSH:
+
+![A test running in the terminal UI: requests per second, response times, failed requests and virtual users, updated live](docs/images/tui.png)
 
 ## Why sgrinder
 
@@ -121,6 +125,7 @@ Add `--rate 500` to start 500 iterations every second no matter how slow the ser
 ## What you get
 
 - **Web UI:** a script editor with revisions, live charts, reports, scheduled runs, and side-by-side comparison of runs.
+- **Terminal UI (TUI):** set up a test, watch it live and read the report with `sgrinder tui`. It runs the test on the machine you are on, and its screen is in English or Korean. [More in the guide](docs/guide.md#terminal-ui)
 - **Pass or fail:** set goals for error rate and p95, and stop a test automatically when it breaks them.
 - **Script import:** start from a URL, a `curl` command, or a HAR file.
 - **Easy agents:** agents only connect out to the controller, so they work behind NAT and firewalls with no open ports.
@@ -128,7 +133,7 @@ Add `--rate 500` to start 500 iterations every second no matter how slow the ser
 
 ## Status
 
-sgrinder is young (version 0.1.0), so try it on a staging system first. Not available yet:
+sgrinder is young, so try it on a staging system first. Not available yet:
 
 - protocols other than HTTP/1.1 (such as HTTP/2, gRPC and WebSocket)
 - user accounts and permissions

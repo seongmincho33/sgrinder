@@ -6,9 +6,13 @@
 
 **分布式 HTTP 负载测试工具：用您现有的硬件，得到可以信赖的数据。**
 
-sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写测试，通过单个可执行文件运行，也可以在 Web 界面中调度多个代理运行，并实时查看结果。它的灵感来自 [nGrinder](https://github.com/naver/ngrinder)。
+sgrinder 是一款用 Rust 编写的负载测试工具。您可以用 Lua 编写测试，通过命令行、终端界面（TUI）或可调度多个代理的 Web 界面运行，并实时查看结果。它的灵感来自 [nGrinder](https://github.com/naver/ngrinder)。
 
 ![Web 界面中的测试报告：全部目标达成，平均每秒 2,595 个请求，p95 为 74.2 ms](../images/report.png)
+
+更喜欢待在终端里？`sgrinder tui` 不需要浏览器，因此通过 SSH 也能使用：
+
+![终端界面中正在运行的测试：实时显示每秒请求数、响应时间、失败请求和虚拟用户数](../images/tui.png)
 
 ## 为什么选择 sgrinder
 
@@ -123,6 +127,7 @@ sgrinder run login.lua -e BASE_URL=https://staging.example.com
 ## 主要功能
 
 - **Web 界面：** 带版本记录的脚本编辑器、实时图表、报告、定时运行，以及多次运行结果的并排比较。
+- **终端界面（TUI）：** 使用 `sgrinder tui` 设置测试、实时观察并阅读报告。测试在当前机器上运行，界面支持英语和韩语。[详细说明（英文）](../guide.md#terminal-ui)
 - **通过或失败：** 为错误率和 p95 设定目标，超出目标时自动停止测试。
 - **导入脚本：** 可以从 URL、`curl` 命令或 HAR 文件开始。
 - **代理部署简单：** 代理只需主动连接控制器，因此无需开放端口，在 NAT 和防火墙后也能工作。
@@ -130,7 +135,7 @@ sgrinder run login.lua -e BASE_URL=https://staging.example.com
 
 ## 当前状态
 
-sgrinder 还很年轻（版本 0.1.0），请先在预发布环境中试用。以下功能尚未提供：
+sgrinder 还很年轻，请先在预发布环境中试用。以下功能尚未提供：
 
 - HTTP/1.1 以外的协议（如 HTTP/2、gRPC 和 WebSocket）
 - 用户账号和权限
